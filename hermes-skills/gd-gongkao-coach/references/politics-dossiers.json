@@ -1,0 +1,134 @@
+{
+  "note": "考点预热的文件/会议/事件索引。只放‘上次笔试之后到本次笔试之前’窗口内的时政与常青主题；keywords 在题干与选项里做包含匹配；date 用事件本身时间，年度素材写‘每年 X’；recency 用于同题数时的新旧排序（YYYYMMDD）。新档案同时补知识页。",
+  "items": [
+    {
+      "id": "fourth-plenum-2025",
+      "kind": "文件",
+      "title": "十五五规划",
+      "date": "2026-03",
+      "topic": "政治理论-时事政治-重要文件",
+      "nodeId": "fourth-plenum-2025",
+      "keywords": [
+        "二十届四中全会",
+        "十五五",
+        "新兴产业",
+        "未来产业"
+      ],
+      "recency": 202603
+    },
+    {
+      "id": "gd-conference",
+      "kind": "会议",
+      "title": "广东省高质量发展大会",
+      "date": "每年 2 月",
+      "topic": "政治理论-时事政治-重要会议讲话",
+      "nodeId": "gd-high-quality-conference",
+      "keywords": [
+        "高质量发展大会",
+        "三来一补",
+        "智造基地",
+        "制造业当家"
+      ],
+      "recency": 202602
+    },
+    {
+      "id": "xi-new-year",
+      "kind": "讲话",
+      "title": "新年贺词",
+      "date": "每年 12-31",
+      "topic": "政治理论-时事政治-重要会议讲话",
+      "nodeId": "xi-new-year",
+      "keywords": [
+        "新年贺词"
+      ],
+      "recency": 202612
+    },
+    {
+      "id": "xi-long-march-90",
+      "kind": "讲话",
+      "title": "纪念长征胜利 90 周年大会",
+      "date": "2026-10-22",
+      "topic": "政治理论-时事政治-重要会议讲话",
+      "nodeId": "xi-long-march-90",
+      "keywords": [
+        "长征",
+        "纪念大会",
+        "遵义会议"
+      ],
+      "recency": 20261022
+    },
+    {
+      "id": "five-year-plan",
+      "kind": "事件",
+      "title": "五年规划（计划）时间线",
+      "date": "1953 起",
+      "topic": "政治理论-时事政治-重要事件",
+      "nodeId": "five-year-plan-history",
+      "keywords": [
+        "五年规划",
+        "五年计划",
+        "第一个五年"
+      ],
+      "recency": 202510
+    },
+    {
+      "id": "gba-crossings",
+      "kind": "事件",
+      "title": "大湾区跨江跨海通道",
+      "date": "1997 起",
+      "topic": "政治理论-时事政治-重要事件",
+      "nodeId": "gba-crossings",
+      "keywords": [
+        "深中通道",
+        "港珠澳",
+        "黄茅海",
+        "虎门大桥",
+        "跨江跨海",
+        "跨海通道"
+      ],
+      "recency": 202406
+    },
+    {
+      "id": "fifth-plenum-2026",
+      "kind": "文件",
+      "title": "二十届五中全会公报",
+      "date": "2026-10-29",
+      "topic": "政治理论-时事政治-重要文件",
+      "nodeId": "fifth-plenum-2026",
+      "keywords": [
+        "二十届五中全会",
+        "第二十届中央委员会第五次全体会议",
+        "中共中央关于持之以恒推进全面从严治党若干重大问题的决定"
+      ],
+      "recency": 20261029
+    },
+    {
+      "id": "central-no1-2026",
+      "kind": "文件",
+      "title": "2026年中央一号文件",
+      "date": "2026-02-03",
+      "topic": "政治理论-时事政治-重要文件",
+      "nodeId": "central-no1-2026",
+      "keywords": [
+        "2026年中央一号文件",
+        "锚定农业农村现代化 扎实推进乡村全面振兴",
+        "锚定农业农村现代化扎实推进乡村全面振兴"
+      ],
+      "recency": 20260203
+    },
+    {
+      "id": "xi-cpc-105",
+      "kind": "讲话",
+      "title": "建党105周年大会讲话",
+      "date": "2026-07-01",
+      "topic": "政治理论-时事政治-重要会议讲话",
+      "nodeId": "xi-cpc-105",
+      "keywords": [
+        "成立105周年",
+        "成立一百零五周年",
+        "建党105周年"
+      ],
+      "recency": 20260701
+    }
+  ]
+}

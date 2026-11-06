@@ -57,20 +57,26 @@ class PolicyWorkflow(unittest.TestCase):
             result = policy_quiz.validate_review(run, q, run['slots'][0], row, row, lambda _: [], quiz_lite.tier_of)
             self.assertEqual(result['verdict'], 'PASS')
             for role in ('blind', 'examiner'):
-                for actual in ('easy', 'hard'):
+                # 2026-11-06 用户确认：政治/常识日常卷 easy 与 mid 都接受，hard 仍退回。
+                for actual in ('hard',):
                     bad = {**row, 'actual_difficulty': actual}
                     args = (bad, row) if role == 'blind' else (row, bad)
                     with self.subTest(module=module, role=role, actual=actual):
                         self.assertEqual(policy_quiz.validate_review(run, q, run['slots'][0], *args,
                                          lambda _: [], quiz_lite.tier_of)['verdict'], 'REJECT')
+                easy = {**row, 'actual_difficulty': 'easy'}
+                args = (easy, row) if role == 'blind' else (row, easy)
+                with self.subTest(module=module, role=role, actual='easy'):
+                    self.assertEqual(policy_quiz.validate_review(run, dict(q), run['slots'][0], *args,
+                                     lambda _: [], quiz_lite.tier_of)['verdict'], 'PASS')
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 quiz_lite.write_batch(run, root, [q], 'test')
                 quiz_lite.sign(root, run, {q['external_id']: result}, [])
                 evidence = json.loads((root / 'evidence/lite-review.json').read_text())
                 generation_gate.validate_lite_review(root, evidence, [q['external_id']])
-                evidence['results'][0]['blind']['actual_difficulty'] = 'easy'
-                with self.assertRaisesRegex(ValueError, '难度核验失败'):
+                evidence['results'][0]['blind']['actual_difficulty'] = 'hard'
+                with self.assertRaises(ValueError):
                     generation_gate.validate_lite_review(root, evidence, [q['external_id']])
 
     def test_law_refresh_keeps_complete_articles_and_short_items_before_focus(self):
@@ -710,6 +716,58 @@ class PolicyResumeTest(unittest.TestCase):
                                              'source_evidence': expected_evidence}])
                 self.assertEqual(results['resume_01']['verdict'], 'PASS')
                 self.assertEqual(len(log), 1)
+
+
+class PoliticsTeachingDesign(unittest.TestCase):
+    def test_daily_briefs_preserve_sources_retests_and_two_six_two(self):
+        types = policy_quiz.daily_question_types(10)
+        slots = [{'tag': TAG, 'count': 1, 'question_type': kind, 'difficulty': 'mid',
+                  'source_id': f's{i}', 'brief': f'原文要求{i}。',
+                  'policy_point': {'id': f's{i}:p{i}', 'paragraph_id': f'p{i}',
+                                   'role': 'weak' if i == 7 else 'coverage', 'reason': '原有选点依据'},
+                  'plan_audit': {'gd': i == 5}} for i, kind in enumerate(types)]
+        before = copy.deepcopy(slots)
+        with patch('policy_daily_plan.build_slots', return_value=slots) as build, \
+                patch.object(policy_quiz, '_hotspot_weights', return_value={}):
+            result = policy_quiz.module_slots('政治理论', 10, 'mid', layout=policy_quiz.daily_question_types)
+        build.assert_called_once_with('政治理论', 10, 'mid', {}, types)
+        self.assertEqual([s['question_type'] for s in result], types)
+        for original, current in zip(before, result):
+            self.assertEqual({k: v for k, v in current.items() if k != 'brief'},
+                             {k: v for k, v in original.items() if k != 'brief'})
+            self.assertTrue(current['brief'].startswith(original['brief']))
+            self.assertIn('复测目的为先', current['brief'])
+            self.assertLessEqual(len(current['brief']), 600)
+        singles = [s['brief'] for s in result if s['question_type'] == 'single']
+        self.assertEqual(sum('参考考法：概念关系辨析' in s for s in singles), 2)
+        self.assertEqual(sum('参考考法：古语主旨匹配' in s for s in singles), 1)
+        self.assertEqual(sum('参考考法：理论情境应用' in s for s in singles), 2)
+        self.assertEqual(sum('参考考法：近期政策理解' in s for s in singles), 1)
+        self.assertIn('仅在指定段落含可核验古语及其释义', singles[2])
+        self.assertTrue(all('不跨段凑配比' in s for s in singles))
+
+    def test_reference_mix_does_not_override_drills_custom_layout_or_common(self):
+        for module, count, layout in [('政治理论', 10, None), ('政治理论', 5, policy_quiz.daily_question_types),
+                                      ('政治理论', 10, lambda n: ['multi'] * n),
+                                      ('常识判断', 5, policy_quiz.daily_question_types)]:
+            with self.subTest(module=module, count=count, layout=layout):
+                types = (layout or policy_quiz.default_question_types)(count) if module == '政治理论' else ['single'] * count
+                slots = [{'question_type': kind, 'brief': '用户或选点要求'} for kind in types]
+                before = copy.deepcopy(slots)
+                with patch('policy_daily_plan.build_slots', return_value=slots), \
+                        patch.object(policy_quiz, '_hotspot_weights', return_value={}):
+                    actual = policy_quiz.module_slots(module, count, 'mid', layout=layout)
+                self.assertEqual(actual, before)
+
+    def test_teaching_requirements_reach_writer_and_independent_reviewers(self):
+        with patch.object(policy_quiz, 'references', return_value=[]):
+            writer = policy_quiz.writer_prompt({'module': '政治理论', 'source_pack': pack()}, [], [])
+        for prompt in (writer, policy_quiz.BLIND, policy_quiz.EXAMINER):
+            for requirement in ('先明确本题要辨清', '相近的语义层级', '古语及解释都须有原文依据',
+                                '情境条件影响选择', '不能擅加这些限定再判错', '最易误选项混淆点'):
+                self.assertIn(requirement, prompt)
+        self.assertIn('style_ok=false', policy_quiz.EXAMINER)
+        self.assertIn('原文适配回落', policy_quiz.EXAMINER)
 
 
 if __name__ == '__main__':
