@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""每日复习卷选点：按遗忘曲线、薄弱、用时和知识债给考点打分，配出当天的题。
+"""每日数量加练：在三年广东真题考法和难度配比内，优先复习薄弱与遗忘点。
 
 只读作答记录（练题作答 + 录屏复盘的 exam 证据），不写画像。选中的考点、题量和
 原因存进 daily_review_plans，练题页「考点预热」按 batch_id 读它。
@@ -19,24 +19,22 @@ import os
 import random
 import sqlite3
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from fenbi_taxonomy import fenbi_l3_of, fenbi_modules
 from kaodian_profile import blank_weight
 from kaodian_taxonomy import canonicalize, parse_tags
 from scheduler_common import DB, TZ, local_today
+from quantity_exam import REFERENCE, parent, reference_slots, recent_history, daily_core
 
-# 每个模块一份口径：count 整卷题量；points 一天覆盖几个三级考点；per_point 单点题量上下限；
-# target_seconds 考场单题预算，只用来算“慢”；must 优先分前几名必进。
+# target_seconds 是考场单题预算，只用来算“慢”；单点最多3题。
 POLICIES = {
     "数量关系": {
         "scope": "数量关系-数学运算",
         "count": 20,
-        "points": (6, 10),
         "per_point": (1, 3),
         "target_seconds": 90,
-        "must": 3,
     },
 }
 
@@ -200,8 +198,14 @@ def load_flags(conn, scope: str, aliases: dict[str, str]) -> tuple[set[str], set
 
 
 def exam_frequency(conn, scope: str, points: list[tuple[str, str]], aliases: dict[str, str]) -> dict[str, float]:
-    """考频系数：题库里的广东省考真题每道记 1，其他省份记 0.5，各加 1 平滑后线性折到 0.7–1.3。"""
+    """数学运算只用三年真题主标签频数；样本未出现为0，不再给范围外考点保底。"""
     weight = {tag: 1.0 for tag, _ in points}
+    if scope == '数量关系-数学运算':
+        path = Path(__file__).resolve().parents[1] / 'hermes-skills/quiz-pipeline/references/gd-exam-distribution.json'
+        evidence = json.loads(path.read_text(encoding='utf-8'))['math_counts']
+        values = {tag: evidence.get(tag, {}).get('true', 0) for tag in weight}
+        peak = max(values.values(), default=0)
+        return {tag: value / peak if peak else 0.0 for tag, value in values.items()}
     module, _, group = scope.partition("-")
     if "reference_questions" in _tables(conn):
         for raw_tags, source in conn.execute("SELECT tags, source FROM reference_questions WHERE category=?", (module,)):
@@ -296,61 +300,6 @@ def point_state(tag: str, title: str, attempts: list[dict], today: dt.date, poli
     }
 
 
-def weighted_order(states: list[dict], rng: random.Random) -> list[dict]:
-    """按优先分平方加权的随机排序（Efraimidis–Spirakis：key = u^(1/w) 从大到小）。"""
-    return sorted(states, key=lambda s: -(rng.random() ** (1 / max(s["priority"] ** 2, 1e-9))))
-
-
-def choose(states: list[dict], policy: dict, rng: random.Random) -> list[dict]:
-    """优先分前 must 名必进；其余先在“到期”的点（不低于榜首一半）里加权随机，不够再从剩下的补。
-
-    随机只在该复习的点之间发生：每天组合不同，但不会抽中刚练过、明显不急的点。
-    """
-    ranked = sorted(states, key=lambda s: (-s["priority"], s["tag"]))
-    must = ranked[: policy["must"]]
-    top = ranked[0]["priority"] if ranked else 0
-    due = [s for s in ranked[policy["must"]:] if s["priority"] >= 0.5 * top]
-    rest = [s for s in ranked[policy["must"]:] if s["priority"] < 0.5 * top]
-    queue = must + weighted_order(due, rng) + weighted_order(rest, rng)
-    low, high = policy["points"]
-    chosen = queue[: min(len(queue), max(low, min(high, len(must) + len(due))))]
-    while sum(s["cap"] for s in chosen) < policy["count"] and len(chosen) < len(queue):
-        chosen.append(queue[len(chosen)])
-    for state in chosen:
-        state["must"] = state in must
-    return chosen
-
-
-def allocate(chosen: list[dict], total: int, rng: random.Random) -> dict[str, int]:
-    """每点先 1 题，余下按优先分做圣拉古分配（P/(2n+1) 最大者得下一题），不超过各点上限。"""
-    counts = {s["tag"]: 1 for s in chosen}
-    tie = {s["tag"]: rng.random() for s in chosen}
-    left = total - len(chosen)
-    while left > 0:
-        open_points = [s for s in chosen if counts[s["tag"]] < s["cap"]]
-        if not open_points:
-            break
-        best = max(open_points, key=lambda s: (s["priority"] / (2 * counts[s["tag"]] + 1), tie[s["tag"]]))
-        counts[best["tag"]] += 1
-        left -= 1
-    return counts
-
-
-def spread(attempts: list[dict], leaves: list[dict], count: int, today: dt.date, rng: random.Random) -> list[dict]:
-    """一个考点的题分到子考法：忘得多、做得差、没练过的先上，同一子考法尽量不重复。"""
-    scored = []
-    for leaf in leaves:
-        items = [a for a in attempts if a["leaf"] == leaf["tag"]]
-        retention, _gap, _stability = retention_of(items, today)
-        _n, _c, accuracy, _median = recent_record(items)
-        score = 0.6 * (1 - retention) + 0.4 * _clamp((0.9 - accuracy) / 0.5) + 0.05 * rng.random()
-        scored.append({"tag": leaf["tag"], "title": leaf["title"], "score": score, "count": 0})
-    for _ in range(count):
-        best = max(scored, key=lambda leaf: leaf["score"] / (2 * leaf["count"] + 1))
-        best["count"] += 1
-    return [{"tag": leaf["tag"], "title": leaf["title"], "count": leaf["count"]} for leaf in scored if leaf["count"]]
-
-
 def interleave(items: list[dict], rng: random.Random) -> list[dict]:
     """题目顺序打散：同一考点尽量不连着出，考场第一步就是认出这是什么题。"""
     buckets: dict[str, list[dict]] = defaultdict(list)
@@ -373,6 +322,8 @@ def reason_of(state: dict, policy: dict) -> str:
     gap = state["days_since"]
     if gap is None:
         head = "还没有作答记录"
+    elif state.get('must'):
+        head = f"真题重点每日练；{gap} 天前练过"
     elif gap == 0:
         head = "今天练过，只放 1 题"
     elif gap == 1:
@@ -420,40 +371,57 @@ def build_plan(conn, module: str, today: dt.date, *, leaves_loader=content_leave
             "params": {"target_seconds": policy["target_seconds"], "weights": WEIGHTS,
                        "first_stability": FIRST_STABILITY, "cooldown_days": COOLDOWN_DAYS},
             "points": [], "others": [], "slots": []}
-    points = scope_points(scope)
+    reference_tags = {r['tag'] for r in REFERENCE['references'] if '-数学运算-' in r['tag']}
+    points = [(tag, title) for tag, title in scope_points(scope) if tag in {parent(t) for t in reference_tags}]
     aliases = alias_map(conn)
     attempts = load_attempts(conn, scope, aliases) if conn is not None else {}
-    eligible = [(tag, title) for tag, title in points if any(not a["repeat"] for a in attempts.get(tag, []))]
-    if not eligible:
+    if not any(not a['repeat'] for tag, _ in points for a in attempts.get(tag, [])):
         plan["note"] = "还没有练过的考点，无从复习"
         return plan
-    leaves, leaf_of = leaves_loader(module, [tag for tag, _ in eligible])
+    leaves, leaf_of = leaves_loader(module, [tag for tag, _ in points])
+    allowed = {leaf['tag'] for items in leaves.values() for leaf in items} & reference_tags
     for items in attempts.values():
         for item in items:
             item["leaf"] = leaf_of.get(item["tag"]) or leaf_of.get(item["raw"])
     freq = exam_frequency(conn, scope, points, aliases)
     debts, plateaus = load_flags(conn, scope, aliases)
-    states = [point_state(tag, title, attempts[tag], today, policy, freq.get(tag, 1.0), tag in debts, tag in plateaus)
-              for tag, title in eligible]
+    states = [point_state(tag, title, attempts.get(tag, []), today, policy, freq.get(tag, 0), tag in debts, tag in plateaus)
+              for tag, title in points]
+    for state in states:
+        state['must'] = state['tag'] in daily_core()
+        # 三年均出现的重点每日练，停滞点仍最多2题。
+        if state['must']:
+            state['cap'] = PLATEAU_CAP if state['plateau'] else policy['per_point'][1]
+    priorities = {s['tag']: s['freq'] + s['priority'] for s in states}
+    for state in states:
+        for leaf in leaves.get(state['tag'], []):
+            if leaf['tag'] in allowed:
+                records = [a for a in attempts.get(state['tag'], []) if a['leaf'] == leaf['tag']]
+                score = point_state(leaf['tag'], leaf['title'], records, today, policy,
+                                    state['freq'], state['debt'], state['plateau'])
+                priorities[leaf['tag']] = state['freq'] + score['priority']
+    slots = reference_slots(today, 'extra_math', allowed=allowed, seed=seed, priorities=priorities,
+                            caps={s['tag']: s['cap'] for s in states},
+                            history=recent_history(conn, today) if conn is not None else ())
+    plan['reference_policy'] = REFERENCE['id']
     rng = random.Random(seed or f"{today}:{module}")
-    chosen = choose(states, policy, rng)
-    counts = allocate(chosen, policy["count"], rng)
+    counts = Counter(parent(s['tag']) for s in slots)
+    chosen = [s for s in sorted(states, key=lambda s: -s['priority']) if counts[s['tag']]]
     items = []
     for state in chosen:
         state["count"] = counts[state["tag"]]
-        state["difficulty"] = ("hard" if state["retention"] >= 0.6 and state["accuracy"] >= 0.85
-                               and state["recent"]["n"] >= 5 else "auto")
-        state["leaves"] = spread(attempts[state["tag"]], leaves.get(state["tag"]) or [{"tag": state["tag"], "title": state["title"]}],
-                                 state["count"], today, rng)
+        point_slots = [s for s in slots if parent(s['tag']) == state['tag']]
+        state['difficulty_counts'] = dict(Counter(s['difficulty'] for s in point_slots))
+        state['difficulty'] = next(iter(state['difficulty_counts'])) if len(state['difficulty_counts']) == 1 else 'auto'
+        leaf_counts = Counter(s['tag'] for s in point_slots)
+        state['leaves'] = [{**leaf, 'count': leaf_counts[leaf['tag']]} for leaf in leaves[state['tag']] if leaf_counts[leaf['tag']]]
         state["reason"] = reason_of(state, policy)
-        for leaf in state["leaves"]:
-            items.extend({"point": state["tag"], "tag": leaf["tag"], "difficulty": state["difficulty"]}
-                         for _ in range(leaf["count"]))
+        items.extend({**slot, 'point': state['tag']} for slot in point_slots)
     picked = {s["tag"] for s in chosen}
     plan["points"] = chosen
     plan["others"] = [{"tag": s["tag"], "title": s["title"], "priority": s["priority"], "reason": reason_of(s, policy)}
                       for s in sorted(states, key=lambda s: -s["priority"]) if s["tag"] not in picked]
-    plan["slots"] = [{"tag": item["tag"], "count": 1, "difficulty": item["difficulty"]} for item in interleave(items, rng)]
+    plan["slots"] = [{k: v for k, v in item.items() if k != 'point'} for item in interleave(items, rng)]
     plan["count"] = len(plan["slots"])
     return plan
 

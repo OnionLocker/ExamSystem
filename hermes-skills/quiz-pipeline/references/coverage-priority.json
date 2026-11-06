@@ -1,0 +1,29 @@
+{
+  "id": "gd-coverage-20261102",
+  "starts": "2026-11-02",
+  "ends": "2026-11-30",
+  "initial_multiplier": 3,
+  "taper_questions": 24,
+  "tags": [
+    "数量关系-数字推理-机械划分-@grid-relations",
+    "数量关系-数字推理-机械划分-@cyclic-digit-shift",
+    "数量关系-数字推理-多重数列-@triple-grouping",
+    "数量关系-数学运算-概率问题-@total-probability",
+    "言语理解与表达-片段阅读-词句理解题-@poetry-view-match",
+    "言语理解与表达-片段阅读-词句理解题-@poetry-scene-match",
+    "言语理解与表达-片段阅读-词句理解题-@quoted-argument-intent",
+    "言语理解与表达-片段阅读-词句理解题-@evidence-thesis-match",
+    "言语理解与表达-片段阅读-词句理解题-@local-subject-summary",
+    "言语理解与表达-语句表达-语句填空题-@yy-yu-ju-tian-ru"
+  ],
+  "kinds": [
+    "detail_lookup",
+    "text_reading",
+    "chart_match"
+  ],
+  "record": "data/manual-coverage-completion-20261102/补漏记录.md",
+  "excluded": [
+    "图形推理：只学习不出题",
+    "科学推理：粉笔或已有外采真题"
+  ]
+}

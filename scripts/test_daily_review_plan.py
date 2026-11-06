@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -19,6 +20,7 @@ import daily_review_plan as plan_mod
 from daily_review_plan import (POLICIES, build_plan, exam_frequency, recall, save_plan, scope_points,
                                stability_of)
 from kaodian_profile import ensure_schema
+from quantity_exam import REFERENCE, parent, tier_counts
 
 TODAY = dt.date(2026, 10, 16)
 SCOPE = POLICIES["数量关系"]["scope"]
@@ -26,8 +28,10 @@ POINT = {title: tag for tag, title in scope_points(SCOPE)}
 
 
 def leaves(module, tags):
-    """测试不读知识点目录：每个考点两个子考法 a、b。"""
-    table = {tag: [{"tag": f"{tag}-@a", "title": "子考法A"}, {"tag": f"{tag}-@b", "title": "子考法B"}] for tag in tags}
+    """包含真题叶子和范围外叶子，验证补弱不能把范围重新铺开。"""
+    table = {tag: [{'tag': t, 'title': t.rsplit('-@', 1)[-1]} for t in sorted({
+        r['tag'] for r in REFERENCE['references'] if parent(r['tag']) == tag})] +
+        [{'tag': f'{tag}-@wide', 'title': '范围外考法'}] for tag in tags}
     return table, {leaf["tag"]: leaf["tag"] for items in table.values() for leaf in items}
 
 
@@ -105,44 +109,32 @@ conn.commit()
 plan = build_plan(conn, "数量关系", TODAY, leaves_loader=leaves)
 points = {p["title"]: p for p in plan["points"]}
 assert plan["count"] == 20 == len(plan["slots"]) == sum(p["count"] for p in plan["points"]), plan["count"]
-assert 6 <= len(plan["points"]) <= 10, len(plan["points"])
 assert all(1 <= p["count"] <= 3 for p in plan["points"])
-assert "计数模型问题" not in points and all(o["title"] != "计数模型问题" for o in plan["others"])  # 只有秒翻的空题
 ranked = sorted(plan["points"] + plan["others"], key=lambda p: -p["priority"])
-assert [p["title"] for p in plan["points"] if p.get("must")] == [p["title"] for p in ranked[:3]]
-assert "工程问题" in points and "概率问题" in points
-assert points.get("数列问题", {"count": 1})["count"] == 1    # 同族距上次 ≤1 天：最多 1 题
-if "数列问题" in points:
-    assert "昨天练过" in points["数列问题"]["reason"]
+assert {p['tag'] for p in plan['points'] if p.get('must')} == set(REFERENCE['math_core'])
+assert not {'数列问题', '溶液问题', '钟表问题'} & points.keys()
 assert points.get("平均数问题", {"count": 2})["count"] <= 2  # 两轮没改善：最多 2 题
 assert "知识债未清" in points["年龄问题"]["reason"] if "年龄问题" in points else True
-assert "20 天没练" in points["工程问题"]["reason"] and "估计还记得" in points["工程问题"]["reason"]
+assert '真题重点每日练' in points['工程问题']['reason'] and '20 天前练过' in points['工程问题']['reason']
 
-# 子考法：只练过 a，第一题先给没练过的 b；两题以上 a、b 都覆盖
+# 只分配真题出现的子考法，不因目录有其他子点就扩围。
+reference_tags = {r['tag'] for r in REFERENCE['references'] if '-数学运算-' in r['tag']}
+assert all(s['tag'] in reference_tags and s['brief'].startswith('只考：') for s in plan['slots'])
 for point in plan["points"]:
-    titles = [leaf["tag"].rsplit("-@", 1)[1] for leaf in point["leaves"]]
     assert sum(leaf["count"] for leaf in point["leaves"]) == point["count"]
-    if point["count"] == 1:
-        assert titles == ["b"], (point["title"], titles)
-    else:
-        assert set(titles) == {"a", "b"}, (point["title"], titles)
+    assert all(leaf['tag'] in reference_tags for leaf in point['leaves'])
 
 # 出题顺序打散：能避开时同一考点不连着出
 order = [slot["tag"].rsplit("-@", 1)[0] for slot in plan["slots"]]
 assert all(a != b for a, b in zip(order, order[1:])), order
-assert all(slot["count"] == 1 and slot["difficulty"] in {"auto", "hard"} for slot in plan["slots"])
+assert all(slot['count'] == 1 for slot in plan['slots'])
+assert Counter(s['difficulty'] for s in plan['slots']) == Counter(tier_counts(TODAY, 'extra_math'))
 
 # 同一天同一份数据：结果完全一样；随机只在到期的点之间
 again = build_plan(conn, "数量关系", TODAY, leaves_loader=leaves)
 assert again["slots"] == plan["slots"]
-top = ranked[0]["priority"]
-due_points = [p for p in plan["points"] if p.get("must") or p["priority"] >= 0.5 * top]
-for point in plan["points"]:
-    # 不到期的点只在到期点按单点上限装不下整卷时补进来
-    assert (point in due_points or len(plan["points"]) == 6
-            or sum(p["cap"] for p in due_points) < plan["count"]), point["title"]
 
-# 昨天刚练过的点哪怕又弱又有债、排进前三，也只放 1 题
+# 范围外知识债不能扩围；非重点保留冷却，重点按用户要求每日练。
 conn3 = make_db()
 for title, ago in (("钟表问题", 1), ("工程问题", 12), ("行程问题", 10), ("几何问题", 9), ("最值问题", 8),
                    ("容斥原理问题", 7), ("溶液问题", 6), ("年龄问题", 11)):
@@ -150,8 +142,13 @@ for title, ago in (("钟表问题", 1), ("工程问题", 12), ("行程问题", 1
 conn3.execute("INSERT INTO kaodian_debts(kaodian, wrong_count, recovery_streak, mastered) VALUES (?,5,0,0)", (POINT["钟表问题"],))
 conn3.execute("INSERT INTO kaodian_learning(kaodian, status) VALUES (?, 'learned')", (POINT["钟表问题"],))
 cooled = {p["title"]: p for p in build_plan(conn3, "数量关系", TODAY, leaves_loader=leaves)["points"]}
-assert cooled["钟表问题"]["count"] == 1 and "昨天练过" in cooled["钟表问题"]["reason"], cooled["钟表问题"]
+assert cooled.get('钟表问题', {'count': 0})['count'] <= 1
+if '钟表问题' in cooled:
+    assert '昨天练过' in cooled['钟表问题']['reason']
 assert sum(p["count"] for p in cooled.values()) == 20
+assert all(cooled[t.rsplit('-',1)[-1]]['count'] >= 1 for t in REFERENCE['math_core'])
+assert not cooled.get('概率问题', {}).get('must', False)
+assert '钟表问题' not in cooled and '溶液问题' not in cooled
 
 # 重做旧题也算练过（刷新“上次”），但只算一半的巩固
 conn2 = make_db()
@@ -172,7 +169,9 @@ assert build_plan(None, "数量关系", TODAY, leaves_loader=boom)["slots"] == [
 
 # ── 考频 ─────────────────────────────────────────────────
 points_all = scope_points(SCOPE)
-assert set(exam_frequency(make_db(), SCOPE, points_all, {}).values()) == {1.0}
+baseline_freq = exam_frequency(make_db(), SCOPE, points_all, {})
+assert min(baseline_freq.values()) == 0 and max(baseline_freq.values()) == 1
+assert all(baseline_freq[POINT[t]] == 0 for t in ['数列问题', '溶液问题', '钟表问题'])
 freq_db = make_db()
 for _ in range(4):
     freq_db.execute("INSERT INTO reference_questions(category, sub_category, tags, source) VALUES (?,?,?,?)",
@@ -180,8 +179,9 @@ for _ in range(4):
 freq_db.execute("INSERT INTO reference_questions(category, sub_category, tags, source) VALUES (?,?,?,?)",
                 ("数量关系", "数学运算", json.dumps([POINT["工程问题"]], ensure_ascii=False), "2024年浙江省公务员录用考试"))
 freq = exam_frequency(freq_db, SCOPE, points_all, {})
-assert freq[POINT["行程问题"]] == 1.3 and freq[POINT["年龄问题"]] == 0.7
-assert 0.7 < freq[POINT["工程问题"]] < freq[POINT["行程问题"]]
+assert freq == baseline_freq  # 库存增删、外省真题不能改写此次广东八卷的考频。
+assert freq[POINT['行程问题']] > freq[POINT['年龄问题']]
+assert freq[POINT['排列组合问题']] > freq[POINT['溶液问题']]
 
 # ── 存档与命令行只读 ──────────────────────────────────────
 save_plan(conn, "daily-20261016-shuliang-x", plan)

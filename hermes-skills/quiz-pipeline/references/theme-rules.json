@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "policy": "scenario-diversity-v1",
+  "note": "题材分布是独立于考点训练的维度：配额只限制题材分布，不改变已定考点、考法、题型、题量、难度和答案。表中大领域上限用于数量关系；普通言语与判断推理批次每个独立题材单位的大领域唯一。dedicated_topic 放宽大领域上限，但仍要求每个独立题目使用不同具体场景和不同核心问题。",
+  "scope_modules": ["数量关系", "言语理解与表达", "判断推理"],
+  "quotas": [
+    {
+      "max_questions": 5,
+      "min_distinct_scenes": 4,
+      "max_per_domain": 2
+    },
+    {
+      "max_questions": 10,
+      "min_distinct_scenes": 7,
+      "max_per_domain": 3
+    },
+    {
+      "max_questions": 20,
+      "min_distinct_scenes": 12,
+      "max_per_domain": 4
+    }
+  ],
+  "dedicated_topic": {
+    "relax_domain_cap": true,
+    "still_require_distinct_scene": true,
+    "still_require_distinct_core_issue": true
+  },
+  "similarity": {
+    "scene": 0.86,
+    "core_issue": 0.8,
+    "structure": 0.9
+  },
+  "semantic_audit": {
+    "enabled": true,
+    "pairs_per_call": 48,
+    "item_excerpt_chars": 260
+  },
+  "logic_mix": {
+    "note": "广东2024—2026逻辑判断45题中科研实验类约6题（13%），且只出现在加强、削弱、原因解释。普通判断推理批次只给这三类题按 research_share_of_eligible 抽科研训练情境（logic-research.json），其余题抽通用社会生活场景；硬科技领域沿用 verbal_register.downweight_domains 降权。",
+    "research_families": ["加强题型", "削弱题型", "原因解释"],
+    "research_share_of_eligible": 0.25,
+    "downweight": 0.15
+  },
+  "verbal_register": {
+    "note": "广东2024—2026言语材料约一半为政论语体，且集中在逻辑填空与语句填空。普通言语批次按题型以 share 的期望比例抽政论领域（theme-seeds.json 的 domain_modules），其余抽普通领域；downweight_domains 为真题几乎不用的硬科技领域，按 downweight 权重降低被抽中概率。点名 --theme 的专项不受此配比约束。",
+    "share_by_family": {
+      "逻辑填空": 0.8,
+      "语句填空": 0.75,
+      "中心理解": 0.5,
+      "标题填入": 0.5,
+      "词句理解": 0.5,
+      "细节判断": 0.3,
+      "语句排序": 0.3
+    },
+    "downweight": 0.15,
+    "downweight_domains": [
+      "天文学与宇宙观测", "行星科学与空间探测", "航天工程与在轨运行", "基础物理与精密测量",
+      "数学思想与形式证明", "化学反应与分子设计", "材料性能与失效机理", "微生物与发酵工程",
+      "遗传变异与基因表达", "细胞活动与发育过程", "脑科学与神经机制", "地球内部与板块运动",
+      "古环境与地球历史", "高分子与软物质", "声学与振动控制", "光学与成像技术",
+      "半导体物理与微纳加工", "量子信息与计算", "测量标准与计量溯源", "可靠性工程与系统维护",
+      "运筹优化与资源排程", "软件工程与开源协作", "密码技术与信息验证", "数字取证与信息溯源"
+    ]
+  }
+}

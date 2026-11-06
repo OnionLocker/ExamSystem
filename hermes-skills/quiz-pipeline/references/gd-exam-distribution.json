@@ -1,0 +1,332 @@
+{
+  "id": "gd-eight-paper-distribution-20261102",
+  "evidence": {
+    "true_papers": [
+      "2024",
+      "2025",
+      "2026"
+    ],
+    "mock_papers": [
+      "M29",
+      "M30",
+      "M31",
+      "M32",
+      "M33"
+    ],
+    "true_weight": 0.7,
+    "mock_weight": 0.3,
+    "note": "70/30是训练选择，不冒充官方概率；数学每题以覆盖审计第一主标签计一次。"
+  },
+  "math_counts": {
+    "数量关系-数学运算-不定方程问题": {
+      "true": 1,
+      "mock": 1,
+      "weight": 0.029333
+    },
+    "数量关系-数学运算-几何问题": {
+      "true": 2,
+      "mock": 4,
+      "weight": 0.070667
+    },
+    "数量关系-数学运算-和差倍比问题": {
+      "true": 4,
+      "mock": 4,
+      "weight": 0.117333
+    },
+    "数量关系-数学运算-容斥原理问题": {
+      "true": 1,
+      "mock": 4,
+      "weight": 0.047333
+    },
+    "数量关系-数学运算-工程问题": {
+      "true": 3,
+      "mock": 8,
+      "weight": 0.118
+    },
+    "数量关系-数学运算-平均数问题": {
+      "true": 2,
+      "mock": 2,
+      "weight": 0.058667
+    },
+    "数量关系-数学运算-年龄问题": {
+      "true": 1,
+      "mock": 0,
+      "weight": 0.023333
+    },
+    "数量关系-数学运算-排列组合问题": {
+      "true": 3,
+      "mock": 2,
+      "weight": 0.082
+    },
+    "数量关系-数学运算-数列问题": {
+      "true": 0,
+      "mock": 2,
+      "weight": 0.012
+    },
+    "数量关系-数学运算-星期日期问题": {
+      "true": 1,
+      "mock": 0,
+      "weight": 0.023333
+    },
+    "数量关系-数学运算-最值问题": {
+      "true": 2,
+      "mock": 3,
+      "weight": 0.064667
+    },
+    "数量关系-数学运算-概率问题": {
+      "true": 2,
+      "mock": 3,
+      "weight": 0.064667
+    },
+    "数量关系-数学运算-溶液问题": {
+      "true": 0,
+      "mock": 1,
+      "weight": 0.006
+    },
+    "数量关系-数学运算-经济利润问题": {
+      "true": 2,
+      "mock": 4,
+      "weight": 0.070667
+    },
+    "数量关系-数学运算-统筹规划问题": {
+      "true": 2,
+      "mock": 0,
+      "weight": 0.046667
+    },
+    "数量关系-数学运算-行程问题": {
+      "true": 3,
+      "mock": 6,
+      "weight": 0.106
+    },
+    "数量关系-数学运算-计数模型问题": {
+      "true": 1,
+      "mock": 6,
+      "weight": 0.059333
+    }
+  },
+  "reading_cycle": [
+    "言语理解与表达-语句表达-语句排序题",
+    "言语理解与表达-片段阅读-细节判断题",
+    "言语理解与表达-片段阅读-词句理解题-@poetry-view-match",
+    "言语理解与表达-语句表达-语句排序题",
+    "言语理解与表达-片段阅读-细节判断题",
+    "言语理解与表达-片段阅读-中心理解题"
+  ],
+  "start": "2026-11-02",
+  "verbal_blank_cycles": [
+    [
+      1,
+      2,
+      2,
+      2,
+      3
+    ],
+    [
+      1,
+      1,
+      2,
+      2,
+      3
+    ],
+    [
+      1,
+      1,
+      1,
+      2,
+      2
+    ]
+  ],
+  "strengthen_cycles": [
+    [
+      {
+        "node": "strengthen-premise",
+        "variant": "explicit-required-premise"
+      },
+      {
+        "node": "strengthen-premise",
+        "variant": "implicit-assumption"
+      },
+      {
+        "node": "strengthen-premise",
+        "variant": "plan-compliance-premise"
+      },
+      {
+        "node": "strengthen-gap-bridge",
+        "variant": "means-goal-bridge"
+      }
+    ],
+    [
+      {
+        "node": "strengthen-premise",
+        "variant": "explicit-required-premise"
+      },
+      {
+        "node": "strengthen-premise",
+        "variant": "implicit-assumption"
+      },
+      {
+        "node": "strengthen-premise",
+        "variant": "plan-compliance-premise"
+      },
+      {
+        "node": "strengthen-causal",
+        "variant": "except-causal-support"
+      }
+    ],
+    [
+      {
+        "node": "strengthen-premise",
+        "variant": "explicit-required-premise"
+      },
+      {
+        "node": "strengthen-premise",
+        "variant": "implicit-assumption"
+      },
+      {
+        "node": "strengthen-gap-bridge",
+        "variant": "means-goal-bridge"
+      },
+      {
+        "node": "strengthen-experiment",
+        "variant": "single-variable-control"
+      }
+    ]
+  ],
+  "verbal_logic_evidence": {
+    "reference": "gd-verbal-logic-reference.json",
+    "interpretation": "仅2024—2026回忆卷作为风格基线；三天加强题12道中必要前提8道。填空单/双/三空按三年观察轮换；这属于训练配置，非下次考试预测。纯场景季节诗词不纳入每日默认轮换，按用户专项需求仍可出。",
+    "rotation_note": "2024—2026广东卷词句理解（指代、论据、比喻义）未出现，原词句理解位改为轮换：第二道排序约1/3、第二道细节约1/3、主旨或名言观点匹配约1/3，对齐三年排序与细节各约1.7道/年；排序4句与6句交替（真题5道中4句2道）；语句填空隔日一道为名言引语填句（真题5道中3道为名言、诗句或口语短句）。",
+    "fill_idiom_note": "广东2024—2026逻辑填空15道中约11道含成语；每日五道填空按fill_idiom_cycles指定成语位，顺序对应程度轻重、相反相对、搭配对象、成语实词综合、并列顺承，平均每天约3.3道含成语。"
+  },
+  "sentence_order_cycle": [
+    6,
+    4,
+    6,
+    4,
+    6
+  ],
+  "quote_fill_cycle": [
+    true,
+    false
+  ],
+  "fill_idiom_cycles": [
+    [
+      "all",
+      "all",
+      "none",
+      "some",
+      "none"
+    ],
+    [
+      "all",
+      "all",
+      "some",
+      "some",
+      "none"
+    ],
+    [
+      "none",
+      "all",
+      "some",
+      "all",
+      "none"
+    ]
+  ],
+  "logic_gap_cycle": [
+    [
+      {
+        "family": "组合排列-单题",
+        "node": "arr-max-info",
+        "variant": "linear-seat-position"
+      },
+      {
+        "family": "原因解释",
+        "node": "lp-explain-phenomenon",
+        "variant": "cannot-explain-except"
+      }
+    ],
+    [
+      {
+        "family": "组合排列-单题",
+        "node": "arr-cond",
+        "variant": "add-condition-must"
+      },
+      {
+        "family": "论证结构",
+        "node": "structure-parallel",
+        "variant": "affirm-consequent-parallel"
+      }
+    ],
+    [
+      {
+        "family": "翻译推理",
+        "node": "trans-dilemma",
+        "variant": "add-premise-derive"
+      },
+      {
+        "family": "原因解释",
+        "node": "lp-explain-phenomenon",
+        "variant": "cannot-explain-except"
+      },
+      {
+        "family": "组合排列-单题",
+        "node": "arr-elim-sub",
+        "variant": "impossible-option-substitution"
+      }
+    ],
+    [
+      {
+        "family": "组合排列-单题",
+        "node": "arr-max-info",
+        "variant": "linear-seat-position"
+      }
+    ],
+    [
+      {
+        "family": "组合排列-单题",
+        "node": "arr-cond",
+        "variant": "add-condition-must"
+      },
+      {
+        "family": "原因解释",
+        "node": "lp-explain-phenomenon",
+        "variant": "cannot-explain-except"
+      },
+      {
+        "family": "论证结构",
+        "node": "structure-parallel",
+        "variant": "deny-antecedent-parallel"
+      }
+    ],
+    [
+      {
+        "family": "翻译推理",
+        "node": "trans-dilemma",
+        "variant": "add-premise-derive"
+      },
+      {
+        "family": "组合排列-单题",
+        "node": "arr-elim-sub",
+        "variant": "impossible-option-substitution"
+      }
+    ]
+  ],
+  "logic_gap_note": "广东真题设问缺口保底：一排座位（粤2026第62题）、补充条件推出一定成立（粤2026第54题）、翻译补前提各每3套1题；原因解释“最不能解释”10套真题有5套考（2021—2024、2026），每2套1题。加强“最不能支持”已由 strengthen_cycles 每3套1题。分析推理选非（粤2025“以下判断错误的是”）每3套1题。论证结构“所犯逻辑错误与题干最相似”（粤2021、2023、2024、2026）肯后/否前各每6套1题，合计每3套1题。",
+  "detail_negative_cycle": [
+    true,
+    false
+  ],
+  "spirit_cycle": [
+    false,
+    false,
+    true,
+    false,
+    false
+  ],
+  "verbal_gap_note": "细节判断选非（不能得出/理解不准确）真题13题中4题，每2套保1题；精神表述提炼（粤2022乡镇卷“脱贫攻坚精神内涵”、粤2026“干事创业精神最贴合”）每5套1题。“作者最有可能认同”（粤2024、粤2026）每3套1题。",
+  "author_agree_cycle": [
+    false,
+    true,
+    false
+  ]
+}
