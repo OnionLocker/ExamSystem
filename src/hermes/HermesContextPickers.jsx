@@ -72,12 +72,20 @@ export default function HermesContextPickers({
   shenlunLoading = false,
   shenlunSubmissions = [],
   attachShenlun = () => {},
+  loadShenlun = () => {},
+  speedMathRuns = [],
+  speedMathLoading = false,
+  loadSpeedMath = () => {},
+  attachSpeedMath = () => {},
+  seedPracticeKind = 'practice',
+  practiceKind = seedPracticeKind,
+  setPracticeKind = () => {},
 }) {
   const [reviewKind, setReviewKind] = useState('zhenti');
-  const [practiceKind, setPracticeKind] = useState('practice');
-  const practiceRecords = practiceRuns.filter((run) => !run.audit_of_session_id);
-  const auditRecords = practiceRuns.filter((run) => run.audit_of_session_id);
-  const shownPracticeRuns = practiceKind === 'audit' ? auditRecords : practiceRecords;
+  const practiceRecords = useMemo(() => practiceRuns.filter((run) => !run.audit_of_session_id), [practiceRuns]);
+  const auditRecords = useMemo(() => practiceRuns.filter((run) => run.audit_of_session_id), [practiceRuns]);
+  const shownPracticeRuns = useMemo(() => (practiceKind === 'audit' ? auditRecords
+    : practiceKind === 'shenlun' ? [] : practiceRecords), [practiceKind, auditRecords, practiceRecords]);
   const shownReviews = examReviews.filter((r) => (r.kind || 'zhenti') === reviewKind);
   const [activeModule, setActiveModule] = useState(DEFAULT_TAB);
   const [chosenDate, setTimeDate] = useState('');
@@ -364,11 +372,18 @@ export default function HermesContextPickers({
               {[
                 { id: 'practice', label: '做题复盘', count: practiceRecords.length },
                 { id: 'audit', label: '复盘审核', count: auditRecords.length },
+                { id: 'shenlun', label: '申论复盘', count: shenlunSubmissions.length },
+                { id: 'speedMath', label: '速算复盘', count: speedMathRuns.length },
               ].map((kind) => (
                 <button
                   key={kind.id}
                   type="button"
-                  onClick={() => { setPracticeKind(kind.id); setActiveModule(DEFAULT_TAB); }}
+                  onClick={() => {
+                    setPracticeKind(kind.id);
+                    setActiveModule(DEFAULT_TAB);
+                    if (kind.id === 'shenlun') loadShenlun();
+                    if (kind.id === 'speedMath') loadSpeedMath();
+                  }}
                   className={`rounded-full px-3 py-1.5 text-[11px] font-black transition-colors ${
                     practiceKind === kind.id ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0]/60 text-slate-500 hover:bg-[#e8d5b0]'
                   }`}
@@ -378,6 +393,8 @@ export default function HermesContextPickers({
               ))}
             </div>
 
+            {!['shenlun', 'speedMath'].includes(practiceKind) && (
+            <>
             <div className="px-4 pt-3 overflow-x-auto">
               <div className="flex min-w-max gap-2 pb-1" role="tablist" aria-label="练题分类">
                 <button
@@ -450,8 +467,55 @@ export default function HermesContextPickers({
                 </div>
               </div>
             )}
+            </>
+            )}
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {practiceKind === 'speedMath' ? (
+                <>
+                  {speedMathLoading && <p className="text-xs text-center py-6">加载中…</p>}
+                  {!speedMathLoading && !speedMathRuns.length && <p className="text-xs text-center py-6">还没有速算交卷。去侧栏「速算练习」完成一组练习后交卷。</p>}
+                  {speedMathRuns.map(run => <button key={run.id} disabled={attaching} onClick={() => attachSpeedMath(run)} className="w-full text-left px-4 py-3 rounded-2xl border border-black/5 hover:bg-[#f4e6c8] flex items-center gap-3">
+                    <span className="flex-1"><span className="block text-xs font-black">{run.title}{run.parent_id ? ' · 新题验收' : ''}</span><span className="block text-[10px] mt-1 text-[#999]">{run.correct}/{run.count} · {fmtDateTime(run.created_at)} · {run.profile_reviewed_at ? '已复盘' : '待复盘'}</span></span><ChevronRight size={14} />
+                  </button>)}
+                </>
+              ) : practiceKind === 'shenlun' ? (
+                <>
+                  {shenlunLoading && shenlunSubmissions.length === 0 && (
+                    <p className="px-1 py-6 text-center text-[11px] font-bold text-[#bbb]">加载中…</p>
+                  )}
+                  {!shenlunLoading && shenlunSubmissions.length === 0 && (
+                    <p className="px-1 py-6 text-center text-[11px] font-bold text-[#bbb] leading-relaxed">
+                      还没有申论交卷。<br />去侧栏「申论」每题拍照上传，写完点「交卷」。
+                    </p>
+                  )}
+                  {shenlunSubmissions.map((sub) => (
+                    <button
+                      key={sub.id}
+                      onClick={() => attachShenlun(sub)}
+                      disabled={attaching}
+                      className="w-full text-left px-4 py-3 rounded-2xl border border-black/5 hover:border-[#6b5428] hover:bg-[#f4e6c8] transition-colors flex items-center gap-3 disabled:opacity-50"
+                    >
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="block text-xs font-black truncate">{sub.paper_title}</span>
+                          <span className={`shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full ${
+                            sub.status === 'reviewed' ? 'bg-black text-[#7dffb3]' : 'bg-[#f4e6c8] text-[#6b5428]'
+                          }`}>
+                            {{ submitted: '待复盘', grading: '评分中', graded: '已评分待点评', reviewed: '已复盘', failed: '评分失败' }[sub.status] || sub.status}
+                          </span>
+                        </span>
+                        <span className="block text-[10px] font-bold text-[#bbb] mt-0.5">
+                          交卷 #{sub.id} · {fmtDateTime(sub.created_at)} · 交了 {sub.answered}/{sub.question_count} 题（{sub.answered_labels}）
+                          {sub.score != null ? ` · ${sub.score}/${sub.max_score} 分` : ''}
+                        </span>
+                      </span>
+                      <ChevronRight size={14} className="shrink-0 text-[#ccc]" />
+                    </button>
+                  ))}
+                </>
+              ) : (
+              <>
               {runsLoading && shownPracticeRuns.length === 0 && (
                 <p className="px-1 py-6 text-center text-[11px] font-bold text-[#bbb]">加载中…</p>
               )}
@@ -503,10 +567,14 @@ export default function HermesContextPickers({
                   <ChevronRight size={14} className="shrink-0 text-[#ccc]" />
                 </button>
               ))}
+              </>
+              )}
             </div>
 
             <p className="px-5 py-3 border-t border-black/5 text-[10px] font-bold text-[#ccc] leading-relaxed">
-              做题复盘与复盘审核分开保存。审核记录只在完成首次 Hermes 复盘后出现；选择后会把对应记录单独带入 Hermes。
+              {practiceKind === 'speedMath' ? '选择速算场次，带上判分、演算草稿和备注。发送后 Hermes 逐题复盘，不直接认证资料分析考点掌握。' : practiceKind === 'shenlun'
+                ? '选一份申论交卷，发送后 Hermes 先评分，再逐题给解析和点评。没建要点表的题会现场按材料抽点。'
+                : '做题复盘与复盘审核分开保存。审核记录只在完成首次 Hermes 复盘后出现；选择后会把对应记录单独带入 Hermes。'}
             </p>
           </div>
         </ModalShell>,

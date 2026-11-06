@@ -56,6 +56,25 @@
   text-align: center;
 }
 
+/* 数阵使用紧凑卡片；普通分数、算式继续沿用原排版。 */
+.number-grid {
+  display: block;
+  max-width: 100%;
+}
+
+.number-grid > .katex-display,
+.katex-inline-host .katex-display:has(.mtable) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0.75em 0;
+  padding: 0.8em 1.1em;
+  border: 1px solid #c4aa6a;
+  border-radius: 12px;
+  background: #f2e4c4;
+}
+
 .katex-error {
   white-space: pre-wrap;
   word-break: break-all;

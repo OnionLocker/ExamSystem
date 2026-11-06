@@ -7,6 +7,12 @@ export const quizToolReceipt = (payload) => {
   if (payload?.name !== 'terminal') return null;
   const args = parseObject(payload.args);
   const command = String(args?.command || '');
+  if (/(?:^|&&\s*)(?:\S*\/)?node\s+['"]?(?:[^\s'"]*\/)?speed-math\.mjs['"]?\s+create\b/.test(command)) {
+    const result = parseObject(payload.result);
+    if (!result) return null;
+    const paper = String(result.output || '').split('\n').map(parseObject).find(row => row?.id && Array.isArray(row.questions));
+    return { speedMath: true, batchId: null, phase: result.error || (result.exit_code != null && result.exit_code !== 0) ? 'failed' : paper ? 'done' : 'unconfirmed', count: paper?.questions.length || 0 };
+  }
   if (!/(?:^|&&\s*)(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s+)*(?:\S*\/)?python(?:3(?:\.\d+)?)?\s+['"]?(?:[^\s'"]*\/)?(?:quiz_gm|quiz_lite|ziliao_material_pipeline|ziliao_agent_paper)\.py(?:['"]?\s|$)/.test(command)
       || /(?:^|\s)--plan-only(?:\s|$)/.test(command)) return null;
   const result = parseObject(payload.result);
@@ -27,6 +33,7 @@ export const quizToolReceipt = (payload) => {
 export const quizExecutionStatus = (receipts, jobs, requested = false) => {
   if (!receipts.length) return requested ? { phase: 'unconfirmed', text: '出题未确认启动，请勿按回复中的承诺等待。' } : null;
   const states = receipts.map((receipt) => {
+    if (receipt.speedMath) return { phase: receipt.phase, text: receipt.phase === 'done' ? `速算练习已生成 ${receipt.count} 题，请在侧栏“速算练习”打开。` : receipt.phase === 'failed' ? '速算出题失败。' : '速算生成结果尚未确认。' };
     const job = jobs.find((row) => row.batch_id === receipt.batchId);
     if (job?.status === 'failed') return { phase: 'failed', text: `出题失败（${job.batch_id}）。` };
     if (job?.status === 'done') return {

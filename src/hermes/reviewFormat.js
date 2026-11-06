@@ -195,14 +195,51 @@ function restoreQuoteCharts(block, materials) {
   ];
 }
 
+export function normalizeDisplayMath(raw = '') {
+  let fence = '';
+  const text = String(raw ?? '');
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  return text.split(newline).map(line => {
+    const match = line.match(/^((?: {0,3}> ?)* {0,3})(\S.*|)$/);
+    if (!match) return line;
+    const [, prefix, body] = match;
+    const marker = body.match(/^(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length
+               && !body.slice(marker[1].length).trim()) fence = '';
+      return line;
+    }
+    if (fence) return line;
+    // remark-math 将开标记同行的环境名当成元信息，闭标记同行则会吞掉后续正文。
+    let math = body.replace(/^(\$\$)[ \t]*(\\begin\{[A-Za-z]+\*?\})/,
+      (_, delimiter, environment) => `${delimiter}${newline}${prefix}${environment}`);
+    if (/^(?:\$\$[ \t]*\\begin\{|\\end\{)/.test(body)) {
+      math = math.replace(/(\\end\{[A-Za-z]+\*?\})[ \t]*\$\$[ \t]*$/,
+        (_, environment) => `${environment}${newline}${prefix}$$`);
+    }
+    return prefix + math;
+  }).join(newline);
+}
+
 export function normalizeOriginalQuestionOptions(raw = '') {
   return String(raw).replace(
     /^(?:>[^\n]*(?:\n|$))+/gm,
     (block) => {
       if (!block.includes('原题')) return block;
-      const text = block.split('\n').map((line) => line.replace(/^>\s?/, '')).join('\n');
+      const original = block.split('\n').map((line) => line.replace(/^>\s?/, '')).join('\n');
+      // remark-math 把 $$ 同行的内容当作标记信息，数阵必须使用独立的开闭行。
+      const text = original.replace(/\s*\$\$([\s\S]*?)\$\$\s*/g, (match, tex) => (
+        /\\begin\{(?:array|[pbvBV]?matrix)\}/.test(tex)
+          ? `\n\n$$\n${tex.trim()}\n$$\n\n`
+          : match
+      ));
       const split = splitStemOptions(text);
-      if (!split) return block;
+      if (!split) {
+        if (text === original) return block;
+        return text.trimEnd().split('\n').map((line) => `> ${line}`.trimEnd()).join('\n')
+          + (block.endsWith('\n') ? '\n' : '');
+      }
       const headLines = split.head.replace(/\s+$/g, '').split('\n').map((line) => `> ${line}`.replace(/> $/, '>'));
       const optionLines = split.chunks.map((chunk) => `> **${chunk.letter}.** ${chunk.body}`);
       const suffix = block.endsWith('\n') ? '\n' : '';

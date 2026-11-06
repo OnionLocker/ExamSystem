@@ -17,8 +17,9 @@ import {
   Undo2, Trash2, Send,
 } from 'lucide-react';
 import { api, getToken } from '../api.js';
+import { orderLikeGd2026 } from './dailyPaperOrder.js';
 import { openKnowledge } from '../knowledge/nav.js';
-import DraftLayer from './DraftLayer.jsx';
+import DraftPaper from './DraftPaper.jsx';
 import { paintStrokes } from './ink.js';
 import MathText from './MathText.jsx';
 import { normalizeAnswer, judgeOptions } from '../answers.js';
@@ -26,6 +27,16 @@ import { scrollHost } from './scrollHost.js';
 import { captureSnapshot, snapshotForCapture, warmUpCapture } from './captureNode.js';
 
 const PEN_COLOR = '#1a1a1a';
+
+const usesLegacyReading = strokes => (strokes || []).some(s => s.pts?.length && s.readingLayout !== 3);
+
+export const MaterialText = ({ content = '', legacy = false }) => (
+  <div className="ziliao-material quiz-material whitespace-pre-wrap break-words">
+    {legacy
+      ? <MathText text={content.replace(/\r?\n(?:[\t \u3000]*\r?\n)+/g, '\n')} />
+      : content.split(/\r?\n\s*\r?\n/).filter(p => p.trim()).map((p, i) => <p key={i}><MathText text={p} /></p>)}
+  </div>
+);
 
 // ─── 工具函数 ──────────────────────────────────────────────────
 
@@ -67,12 +78,13 @@ const keepMaterialGroups = (items, batchId = '') => {
     if (cat === '言语理解与表达') return text.includes('逻辑填空') ? 1 : 2;
     return 0;
   };
-  if (!daily && !items.some((q) => q.material_id)) return items;
-  return [...items].sort((a, b) =>
+  if (!daily && !items.some((q) => q.material_id)) return orderLikeGd2026(items);
+  const sorted = [...items].sort((a, b) =>
     (daily ? rank(a) - rank(b) : 0)
     || (a.material_id || 0) - (b.material_id || 0)
     || a.id - b.id
   );
+  return daily ? orderLikeGd2026(sorted) : sorted;
 };
 
 const isZhenti = (q) =>
@@ -135,7 +147,7 @@ const ImageList = ({ images, wide = false, figure = false }) => {
   );
 };
 
-const OptionRow = ({ option, state, onClick, disabled }) => {
+const OptionRow = ({ option, state, onClick, disabled, annotation }) => {
   const stateCls = {
     idle: 'bg-white border-[#e8d5b0]',
     selected: 'bg-[#f4e6c8] border-[#6b5428] shadow-sm',
@@ -168,6 +180,7 @@ const OptionRow = ({ option, state, onClick, disabled }) => {
           <MathText text={option.text} />
         </span>
         <ImageList images={option.images} />
+        {annotation && <span className="mt-1 block text-sm font-bold">{annotation}</span>}
       </span>
       {state === 'correct' && <Check size={20} className="shrink-0 text-[#4caf50] mt-2" />}
       {state === 'wrong' && <XIcon size={20} className="shrink-0 text-[#ef5350] mt-2" />}
@@ -178,7 +191,7 @@ const OptionRow = ({ option, state, onClick, disabled }) => {
 // 答题卡：哪些做了、哪些空着、哪些标记了，点一下直达。
 // 必须 portal 到 body —— 外层 <main> 带 backdrop-blur，会成为包含块，
 // 在它内部写 fixed inset-0 只能铺满 main、铺不满屏幕。
-const AnswerSheet = ({ questions, answers, index, onJump, onClose, onSubmit }) => createPortal(
+const AnswerSheet = ({ questions, answers = {}, index, onJump, onClose, onSubmit, review = false }) => createPortal(
   <div className="fixed inset-0 z-[9998] flex justify-end" data-capture-ignore="1">
     <button
       type="button"
@@ -191,7 +204,7 @@ const AnswerSheet = ({ questions, answers, index, onJump, onClose, onSubmit }) =
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-center justify-between px-5 py-4 border-b border-[#e8d5b0]">
-        <span className="text-sm font-black tracking-widest text-[#999]">答题卡</span>
+        <span className="text-sm font-black tracking-widest text-[#999]">{review ? '复盘答题卡' : '答题卡'}</span>
         <button onClick={onClose} className="p-2 -m-2 rounded-xl text-[#bbb] hover:text-[#1a1a1a]">
           <XIcon size={18} />
         </button>
@@ -199,14 +212,18 @@ const AnswerSheet = ({ questions, answers, index, onJump, onClose, onSubmit }) =
       <div className="flex-1 overflow-y-auto p-5">
         <div className="grid grid-cols-5 gap-2.5">
           {questions.map((q, i) => {
-            const done = (answers[q.id] || []).length > 0;
+            const done = review ? Boolean(q.user_answer) : (answers[q.id] || []).length > 0;
+            const status = !done ? '未作答' : review ? (q.is_correct ? '答对' : '答错') : '已作答';
+            const color = review && done
+              ? q.is_correct ? 'bg-[#e8f5e9] text-[#2e7d32] border-[#4caf50]' : 'bg-[#fdecea] text-[#c62828] border-[#ef5350]'
+              : done ? 'bg-[#1a1a1a] text-white border-[#1a1a1a]' : 'bg-transparent text-[#aaa] border-white/70';
             return (
               <button
-                key={q.id}
+                key={q.id ?? q.question_id}
+                aria-label={`第${i + 1}题，${status}`}
+                aria-current={i === index ? 'true' : undefined}
                 onClick={() => { onJump(i); onClose(); }}
-                className={`relative h-11 rounded-xl border-2 text-sm font-black tabular-nums transition-colors ${
-                  done ? 'bg-[#1a1a1a] text-white border-[#1a1a1a]' : 'bg-transparent text-[#aaa] border-white/70'
-                } ${i === index ? 'ring-2 ring-[#6b5428] ring-offset-2' : ''}`}
+                className={`relative h-11 rounded-xl border-2 text-sm font-black tabular-nums transition-colors ${color} ${i === index ? 'ring-2 ring-[#6b5428] ring-offset-2' : ''}`}
               >
                 {i + 1}
                 {isZhenti(q) && (
@@ -219,18 +236,20 @@ const AnswerSheet = ({ questions, answers, index, onJump, onClose, onSubmit }) =
           })}
         </div>
         <div className="mt-6 space-y-1.5 text-sm font-bold text-[#999]">
-          <p className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#1a1a1a]" />已作答</p>
+          {review ? <>
+            <p className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#4caf50]" />答对</p>
+            <p className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#ef5350]" />答错</p>
+          </> : <p className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#1a1a1a]" />已作答</p>}
           <p className="flex items-center gap-2"><span className="w-3 h-3 rounded border-2 border-[#eee]" />还没做</p>
         </div>
       </div>
       <div className="shrink-0 p-5">
         <button
           type="button"
-          onClick={onSubmit}
+          onClick={review ? onClose : onSubmit}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#1a1a1a] text-sm font-black tracking-widest text-white shadow-lg hover:bg-[#2c261c]"
         >
-          <Flag size={18} />
-          <span>交卷</span>
+          {review ? <><ArrowLeft size={18} /><span>返回解析</span></> : <><Flag size={18} /><span>交卷</span></>}
         </button>
       </div>
     </div>
@@ -361,11 +380,15 @@ const ScoreCard = ({ title, result, sessionId, onAnalyzeWithHermes, profileRevie
   );
 };
 
-const ReviewItem = ({ item, no, open, onToggle }) => {
+const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck }) => {
   const opts = optionsOf(item);
-  const mine = new Set(normalizeAnswer(item.user_answer, item.question_type).split(''));
+  const revealed = !redo || redo.checked;
+  const answer = redo ? redo.answer.join('') : item.user_answer;
+  const mine = new Set(normalizeAnswer(answer, item.question_type).split(''));
   const right = new Set(normalizeAnswer(item.correct_answer, item.question_type).split(''));
+  const correct = normalizeAnswer(answer, item.question_type) === normalizeAnswer(item.correct_answer, item.question_type);
   const stateOf = (key) => {
+    if (!revealed) return mine.has(key) ? 'selected' : 'idle';
     if (mine.has(key) && right.has(key)) return 'correct';
     if (mine.has(key)) return 'wrong';
     if (right.has(key)) return 'missed';
@@ -373,96 +396,207 @@ const ReviewItem = ({ item, no, open, onToggle }) => {
   };
 
   return (
-    <div className="bg-white rounded-[1.75rem] border border-[#e8d5b0] overflow-hidden">
-      <button
-        onClick={onToggle}
-        className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-[#f2e4c4] transition-colors"
-      >
-        <span className={`shrink-0 w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black ${
-          item.skipped ? 'bg-[#e8d5b0] text-[#bbb]'
-            : item.is_correct ? 'bg-[#e8f5e9] text-[#2e7d32]' : 'bg-[#fdecea] text-[#c62828]'
-        }`}>
-          {no}
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="flex items-center gap-2">
-            {isZhenti(item) && <ZhentiMark />}
-            <span className="block text-base font-bold truncate">{item.content}</span>
-          </span>
-          <span className="block text-sm font-bold text-[#bbb] mt-0.5">
-            我选 {item.user_answer || '—'} · 正确 {item.correct_answer} · 用时 {fmtDuration(item.time_spent_sec)}
-            {item.draft_url ? ' · 有草稿' : ''}
-          </span>
-        </span>
-        {item.skipped
-          ? <span className="shrink-0 text-sm font-black text-[#bbb]">空题</span>
-          : item.is_correct
-            ? <Check size={18} className="shrink-0 text-[#4caf50]" />
-            : <XIcon size={18} className="shrink-0 text-[#ef5350]" />}
-      </button>
+    <article className="mx-auto max-w-4xl space-y-5 p-5 sm:p-8 lg:px-10" aria-label={`第${no}题复盘`}>
+      <div className="flex flex-wrap items-center gap-3 text-sm font-bold text-[#888]">
+        <span className="rounded-full bg-[#1a1a1a] px-3.5 py-1 text-white">{typeLabelOf(item.question_type)}</span>
+        {isZhenti(item) && <ZhentiMark />}
+        <span>{item.sub_category}</span>
+        <span className="ml-auto tabular-nums">本题用时 {fmtDuration(item.time_spent_sec)}</span>
+        <button type="button" onClick={onRedo} className="rounded-xl px-3 py-2 font-bold text-[#6b5428] hover:bg-[#e8d5b0]">
+          {redo && !redo.checked ? '取消重做' : '原题重做'}
+        </button>
+      </div>
+      <div className="text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium">
+        <MathText text={item.content} />
+      </div>
+      <ImageList images={item.stem_images} figure={isFigureQuestion(item)} />
+      <div className="space-y-2.5">
+        {opts.map((o) => (
+          <OptionRow key={o.key} option={o} state={stateOf(o.key)} disabled={revealed} onClick={() => onSelect(o.key)}
+            annotation={!revealed ? '' : mine.has(o.key) ? (right.has(o.key) ? '你的选择 · 正确' : '你的选择 · 错误') : right.has(o.key) ? '正确答案' : ''} />
+        ))}
+      </div>
 
-      {open && (
-        <div className="px-5 pb-5 space-y-4 border-t border-[#f7f5ee] pt-4">
-          {item.knowledge_points?.length > 0 && (
-            <button
-              type="button"
-              onClick={() => openKnowledge(item.knowledge_points[0])}
-              className="text-sm font-bold text-[#6b5428] underline decoration-dotted underline-offset-4 hover:text-[#1a1a1a]"
-            >
-              本题考察知识点：{item.knowledge_points[0]}
-            </button>
-          )}
-          <div className="text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium">
-            <MathText text={item.content} />
-          </div>
-          <ImageList images={item.stem_images} figure={isFigureQuestion(item)} />
-          <div className="space-y-2.5">
-            {opts.map((o) => (
-              <OptionRow key={o.key} option={o} state={stateOf(o.key)} disabled onClick={() => {}} />
-            ))}
-          </div>
+      {!revealed && <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={onCheck} disabled={redo.answer.length < (item.question_type === 'multi' ? 2 : 1)}
+          className="rounded-xl bg-[#1a1a1a] px-5 py-3 font-bold text-white disabled:opacity-30">核对答案</button>
+        <span className="text-sm text-[#777]">{item.question_type === 'multi' ? '多选题，至少选两项后核对' : '重新选择后核对答案'}</span>
+      </div>}
 
-          <div className="rounded-2xl bg-[#f4e6c8] border border-[#f7e9b8] p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <Lightbulb size={15} className="text-[#6b5428]" />
-              <span className="text-sm font-black tracking-widest text-[#a8935a]">解析</span>
-            </div>
-            {item.explanation ? (
-              <div className="text-[20px] leading-[1.8] whitespace-pre-wrap break-words">
-                <MathText text={item.explanation} />
-              </div>
-            ) : (
-              <p className="text-sm text-[#bbb] italic">（本题暂无解析）</p>
-            )}
-            <ImageList images={item.explanation_images} />
-            {item.source_evidence?.sources?.length > 0 && <details className="mt-4 text-sm leading-6">
-              <summary className="cursor-pointer font-semibold">命题依据 · 截至 {item.source_evidence.as_of}</summary>
-              <ul className="mt-2 space-y-2">{item.source_evidence.sources.map(source => <li key={source.id}>
-                <a className="underline" href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
-                <span> · 发布于 {source.published_at}</span>
-              </li>)}</ul>
-              {item.source_evidence.checks?.map(check => <div key={check.key} className="mt-3">
-                <p>{check.key === 'statement' ? '判断句' : check.key}：{check.reason}</p>
-                {check.citations?.map((citation, i) => <blockquote key={i} className="mt-1 border-l-2 border-[#a8935a] pl-3 text-[#6b5428]">
-                  {citation.quote}
-                </blockquote>)}
-              </div>)}
-            </details>}
-          </div>
+      {revealed && <>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-[#e8d5b0] bg-[#faf9f5] px-5 py-4 text-base font-bold">
+        <span>{redo ? '本次重做：' : '你的答案：'}<strong className={correct ? 'text-[#2e7d32]' : 'text-[#c62828]'}>{normalizeAnswer(answer, item.question_type) || '未作答'}</strong></span>
+        <span>正确答案：<strong className="text-[#2e7d32]">{normalizeAnswer(item.correct_answer, item.question_type)}</strong></span>
+        {redo && <span className="text-sm text-[#777]">原作答：{normalizeAnswer(item.user_answer, item.question_type) || '未作答'}</span>}
+      </div>
 
-          {item.draft_url && (
-            <div className="rounded-2xl border border-[#e8d5b0] overflow-hidden">
-              <div className="flex items-center gap-2 px-4 py-2.5 bg-[#faf9f5]">
-                <PenTool size={13} className="text-[#999]" />
-                <span className="text-sm font-black tracking-widest text-[#999]">
-                  当时的草稿纸
-                </span>
-              </div>
-              <img src={withToken(item.draft_url)} alt="草稿纸" className="w-full block bg-white" />
-            </div>
-          )}
+      <div className="rounded-2xl bg-[#f4e6c8] border border-[#f7e9b8] p-5">
+        <div className="flex items-center gap-2 mb-2">
+          <Lightbulb size={15} className="text-[#6b5428]" />
+          <span className="text-sm font-black tracking-widest text-[#a8935a]">解析</span>
         </div>
+        {item.explanation ? (
+          <div className="text-[20px] leading-[1.8] whitespace-pre-wrap break-words">
+            <MathText text={item.explanation} />
+          </div>
+        ) : (
+          <p className="text-sm text-[#bbb] italic">（本题暂无解析）</p>
+        )}
+        <ImageList images={item.explanation_images} />
+        {item.source_evidence?.sources?.length > 0 && <details className="mt-4 text-sm leading-6">
+          <summary className="cursor-pointer font-semibold">命题依据 · 截至 {item.source_evidence.as_of}</summary>
+          <ul className="mt-2 space-y-2">{item.source_evidence.sources.map(source => <li key={source.id}>
+            <a className="underline" href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+            <span> · 发布于 {source.published_at}</span>
+          </li>)}</ul>
+          {item.source_evidence.checks?.map(check => <div key={check.key} className="mt-3">
+            <p>{check.key === 'statement' ? '判断句' : check.key}：{check.reason}</p>
+            {check.citations?.map((citation, i) => <blockquote key={i} className="mt-1 border-l-2 border-[#a8935a] pl-3 text-[#6b5428]">
+              {citation.quote}
+            </blockquote>)}
+          </div>)}
+        </details>}
+      </div>
+
+      {item.knowledge_points?.length > 0 && (
+        <button type="button" onClick={() => openKnowledge(item.knowledge_points[0])}
+          className="text-sm font-bold text-[#6b5428] underline decoration-dotted underline-offset-4 hover:text-[#1a1a1a]">
+          本题考察知识点：{item.knowledge_points[0]}
+        </button>
       )}
+      {item.draft_url && (
+        <details className="rounded-2xl border border-[#e8d5b0] overflow-hidden">
+          <summary className="cursor-pointer px-4 py-3 bg-[#faf9f5] text-sm font-bold text-[#777]">当时的草稿纸</summary>
+          <img src={withToken(item.draft_url)} alt="当时的草稿纸" loading="lazy" className="w-full block bg-white" />
+        </details>
+      )}
+      </>}
+    </article>
+  );
+};
+
+export const InlineReview = ({ items, title, onExit, summary }) => {
+  const [index, setIndex] = useState(0);
+  const [panel, setPanel] = useState('summary');
+  const [draftMode, setDraftMode] = useState(false);
+  const [tool, setTool] = useState('pen');
+  const [drafts, setDrafts] = useState({});
+  const [redos, setRedos] = useState({});
+  const item = items[index];
+  const qid = item?.question_id;
+  const strokes = drafts[qid] || [];
+  const legacyReading = usesLegacyReading(strokes);
+  const redo = redos[qid];
+  const hasMaterial = Boolean(item?.material?.content || item?.material?.images?.length);
+  const pushStroke = useCallback(stroke => {
+    stroke.readingLayout = legacyReading ? 1 : 3;
+    setDrafts(previous => ({ ...previous, [qid]: [...(previous[qid] || []), stroke] }));
+  }, [qid, legacyReading]);
+  const mutateStrokes = fn => setDrafts(previous => ({ ...previous, [qid]: fn(previous[qid] || []) }));
+  const draftTools = { active: draftMode, visible: draftMode, tool, color: PEN_COLOR, strokes, onStrokeEnd: pushStroke };
+  const selectRedo = key => setRedos(previous => {
+    const current = previous[qid];
+    if (!current || current.checked) return previous;
+    const answer = item.question_type === 'multi'
+      ? current.answer.includes(key) ? current.answer.filter(value => value !== key) : [...current.answer, key].sort()
+      : [key];
+    return { ...previous, [qid]: { ...current, answer } };
+  });
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable
+          || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
+      if (event.key === 'Escape') { setPanel(null); setDraftMode(false); return; }
+      if (panel || draftMode || !items.length) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        setIndex(current => Math.max(0, Math.min(items.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1))));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [items.length, panel, draftMode]);
+
+  const jump = (next) => { setIndex(next); setPanel(null); };
+  return (
+    <div className="h-full min-h-0 flex flex-col bg-white [@media(pointer:coarse)]:pt-[max(2rem,env(safe-area-inset-top,0px))]">
+      <div className="shrink-0 flex items-center gap-2 border-b border-[#e8d5b0] px-3 py-3 sm:px-5">
+        <button type="button" onClick={onExit} aria-label="返回批次" title="返回批次"
+          className="shrink-0 rounded-xl p-3 text-[#777] hover:bg-[#e8d5b0]">
+          <ArrowLeft size={18} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold">{title}</p>
+          <p className="truncate text-sm text-[#888] tabular-nums" aria-live="polite">{panel === 'summary' ? `共 ${items.length} 题 · 成绩汇总` : items.length ? `${index + 1} / ${items.length} · 逐题复盘` : '逐题明细暂不可用'}</p>
+        </div>
+        <div className="flex min-w-0 max-w-[75%] shrink-0 items-center overflow-x-auto [&>button]:shrink-0">
+        <button type="button" onClick={() => { if (panel === 'summary') jump(0); else setPanel('summary'); setDraftMode(false); }} disabled={!items.length && panel === 'summary'}
+          aria-expanded={panel === 'summary'} aria-controls="review-summary"
+          className="rounded-xl px-3 py-3 text-sm font-bold hover:bg-[#e8d5b0]">
+          {panel === 'summary' ? '解析' : '成绩'}
+        </button>
+        {panel !== 'summary' && <>
+        <button type="button" onClick={() => setDraftMode(value => !value)} disabled={!item}
+          aria-label={draftMode ? '退出草稿纸模式' : '打开草稿纸模式'} aria-pressed={draftMode} title="草稿"
+          className={`rounded-xl p-3 ${draftMode ? 'bg-[#1a1a1a] text-white' : 'text-[#777] hover:bg-[#e8d5b0]'}`}>
+          <PenTool size={18} />
+        </button>
+        {draftMode && <div className="flex shrink-0 items-center" aria-label="复盘草稿工具栏" title="复盘草稿 · 退出页面后清除">
+          <button type="button" onClick={() => setTool(value => value === 'eraser' ? 'pen' : 'eraser')}
+            aria-label="橡皮" aria-pressed={tool === 'eraser'} className={`rounded-lg p-2 ${tool === 'eraser' ? 'bg-[#1a1a1a] text-white' : 'hover:bg-[#e8d5b0]'}`}><Eraser size={17} /></button>
+          <button type="button" onClick={() => mutateStrokes(value => value.slice(0, -1))} disabled={!strokes.length} aria-label="撤销一笔" className="rounded-lg p-2 hover:bg-[#e8d5b0] disabled:opacity-30"><Undo2 size={17} /></button>
+          <button type="button" onClick={() => mutateStrokes(() => [])} disabled={!strokes.length} aria-label="清空复盘草稿" className="rounded-lg p-2 hover:bg-[#e8d5b0] disabled:opacity-30"><Trash2 size={17} /></button>
+        </div>}
+        <button type="button" onClick={() => jump(index - 1)} disabled={index === 0 || !items.length}
+          aria-label="上一题" title="上一题"
+          className="flex items-center gap-1 rounded-xl p-3 text-[#777] hover:bg-[#e8d5b0] disabled:opacity-30">
+          <ArrowLeft size={17} /><span className="hidden sm:inline text-sm font-bold">上一题</span>
+        </button>
+        <button type="button" onClick={() => jump(index + 1)} disabled={index + 1 >= items.length}
+          aria-label="下一题" title="下一题"
+          className="flex items-center gap-1 rounded-xl p-3 text-[#777] hover:bg-[#e8d5b0] disabled:opacity-30">
+          <span className="hidden sm:inline text-sm font-bold">下一题</span><ArrowRight size={17} />
+        </button>
+        <button type="button" onClick={() => setPanel('sheet')} disabled={!items.length}
+          aria-label="复盘答题卡" title="答题卡"
+          className="flex items-center gap-1 rounded-xl p-3 text-[#777] hover:bg-[#e8d5b0] disabled:opacity-30">
+          <Grid3x3 size={17} /><span className="hidden sm:inline text-sm font-bold">答题卡</span>
+        </button>
+        </>}
+        </div>
+      </div>
+      {panel === 'summary' ? (
+        <section id="review-summary" aria-label="成绩汇总" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 sm:p-6">
+          <div className="mx-auto max-w-3xl space-y-5 pb-10">{summary}
+            {!items.length && <p role="status" className="text-sm text-[#777]">暂时无法读取逐题明细，请返回后重新打开本场练习。</p>}
+          </div>
+        </section>
+      ) : item ? (
+        <div className="flex-1 min-h-0 p-3 sm:p-5">
+          <div className={`flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border-2 border-black/10 lg:flex-row ${legacyReading ? '' : 'quiz-reading'}`}>
+            {hasMaterial && <aside key={item.material.id ?? item.material.content} aria-label="题目材料"
+              className="h-[40%] min-h-[9rem] shrink-0 overflow-y-auto overscroll-y-contain border-b border-black/10 lg:h-auto lg:min-h-0 lg:w-[46%] lg:border-b-0 lg:border-r" data-draft-scroll="1">
+              <DraftPaper surface="material" {...draftTools}>
+              <h3 className="px-5 py-3 text-sm font-bold">材料</h3>
+              <div className="px-5 pb-8 sm:px-7">
+                <MaterialText content={item.material.content || ''} legacy={legacyReading} />
+                <ImageList images={item.material.images} wide />
+              </div>
+              </DraftPaper>
+            </aside>}
+            <div key={item.question_id} aria-label="原题与解析" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain" data-draft-scroll="1">
+              <DraftPaper surface="question" {...draftTools}>
+                <ReviewItem item={item} no={index + 1} redo={redo} onSelect={selectRedo}
+                  onRedo={() => { setDraftMode(false); setRedos(previous => ({ ...previous, [qid]: redo && !redo.checked ? undefined : { answer: [], checked: false } })); }}
+                  onCheck={() => setRedos(previous => ({ ...previous, [qid]: { ...previous[qid], checked: true } }))} />
+              </DraftPaper>
+            </div>
+          </div>
+        </div>
+      ) : <p role="status" className="p-5 text-sm text-[#777]">逐题明细暂不可用，请返回后重新打开本场练习。</p>}
+      {panel === 'sheet' && <AnswerSheet review questions={items} index={index}
+        onJump={jump} onClose={() => setPanel(null)} />}
     </div>
   );
 };
@@ -494,7 +628,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   const [blankSubmitCount, setBlankSubmitCount] = useState(0);
   const [result, setResult] = useState(null);
   const [report, setReport] = useState(null);
-  const [openReview, setOpenReview] = useState(null);
 
   // enter = 「当前停留的这道题」和「这一次进来的时刻」，离开时把差值累加进 timeSpent
   const [enter, setEnter] = useState({ qid: null, at: 0 });
@@ -544,7 +677,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
             accuracy: total ? Math.round((correct / total) * 100) : 0,
             duration_sec: s.duration_sec || 0,
           });
-          setOpenReview(null);
           setErrMsg('');
           setPhase('finished');
           return;
@@ -569,7 +701,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           setDrafts({});
           setResult(null);
           setReport(null);
-          setOpenReview(null);
           setErrMsg('');
           dirtyDraftsRef.current = new Set();
           snapshotsRef.current = new Map();
@@ -600,7 +731,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           setDrafts({});
           setResult(null);
           setReport(null);
-          setOpenReview(null);
           setErrMsg('');
           dirtyDraftsRef.current = new Set();
           snapshotsRef.current = new Map();
@@ -632,7 +762,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
         setDrafts({});
         setResult(null);
         setReport(null);
-        setOpenReview(null);
         setErrMsg('');
         dirtyDraftsRef.current = new Set();
         snapshotsRef.current = new Map();
@@ -708,20 +837,27 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
 
   // ── 草稿纸 ──
   const currentStrokes = current ? drafts[current.id] || [] : [];
+  const legacyReading = usesLegacyReading(currentStrokes);
   const hasDraft = currentStrokes.length > 0;
 
   const pushStroke = useCallback((stroke) => {
     const qid = current?.id;
     if (!qid) return;
+    stroke.readingLayout = legacyReading ? 1 : 3;
     dirtyDraftsRef.current.add(qid);
     setDrafts((prev) => ({ ...prev, [qid]: [...(prev[qid] || []), stroke] }));
-  }, [current?.id]);
+  }, [current?.id, legacyReading]);
 
   const mutateStrokes = (fn) => {
     const qid = current?.id;
     if (!qid) return;
     dirtyDraftsRef.current.add(qid);
     setDrafts((prev) => ({ ...prev, [qid]: fn(prev[qid] || []) }));
+  };
+
+  const draftTools = {
+    active: draftMode, visible: draftMode, tool, color: PEN_COLOR,
+    strokes: currentStrokes, onStrokeEnd: pushStroke,
   };
 
   // 离开一道题（退出草稿、切题、交卷）时只记下题面快照，不截图：截图在 iPad 上一张
@@ -737,14 +873,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     if (!dirtyDraftsRef.current.has(qid) && snapshotsRef.current.has(qid)) return;
 
     const paper = paperRef.current;
-    const width = paper?.offsetWidth || 1;
-    const inkBottom = (drafts[qid] || []).reduce((bottom, stroke) => {
-      for (const pt of stroke.pts || []) {
-        bottom = Math.max(bottom, (Number(pt[1]) || 0) * width);
-      }
-      return bottom;
-    }, 0) + 24;
-    const snap = snapshotForCapture(paper, { minHeight: inkBottom });
+    const snap = snapshotForCapture(paper);
     if (!snap) return;
     dirtyDraftsRef.current.delete(qid);
     snapshotsRef.current.set(qid, snap);
@@ -760,7 +889,9 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     for (const [qid, snap] of entries) {
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
       try {
-        const blob = await captureSnapshot(snap, (ctx, w) => paintStrokes(ctx, drafts[qid], w));
+        const blob = await captureSnapshot(snap, (ctx, w, surface) => paintStrokes(
+          ctx, (drafts[qid] || []).filter(s => (s.surface || 'question') === surface), w,
+        ));
         if (!blob) throw new Error('截图失败');
         const put = () => api(`/api/practice/sessions/${sessionId}/drafts/${qid}`, {
           method: 'PUT',
@@ -968,65 +1099,45 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     const items = report?.items || [];
     const hasWrong = items.some((it) => !it.is_correct);
     return (
-      <div className="h-full overflow-y-auto overscroll-y-contain px-4 sm:px-6 py-6">
-      <div className="max-w-3xl mx-auto space-y-5 pb-10">
-        <ScoreCard
-          key={sessionId}
-          title={reviewing ? `${title} · 复盘` : title}
-          result={result}
-          sessionId={sessionId}
-          onAnalyzeWithHermes={onAnalyzeWithHermes}
-          profileReviewed={report?.profile_reviewed_at}
-        />
+      <InlineReview
+        key={sessionId}
+        items={items}
+        title={`${title} · 复盘`}
+        onExit={onExit}
+        summary={<>
+          <ScoreCard
+            key={sessionId}
+            title={reviewing ? `${title} · 复盘` : title}
+            result={result}
+            sessionId={sessionId}
+            onAnalyzeWithHermes={onAnalyzeWithHermes}
+            profileReviewed={report?.profile_reviewed_at}
+          />
 
-        <div className="flex flex-col sm:flex-row gap-3">
-          <button onClick={restart}
-            className="flex-1 flex items-center justify-center gap-2 bg-white border-2 border-[#1a1a1a] text-[#1a1a1a] font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] hover:text-white transition-all tracking-widest text-sm">
-            <RotateCcw size={16} /><span>{reviewing ? '重做这套' : '再刷一遍'}</span>
-          </button>
-          {onAnalyzeWithHermes && hasWrong && !auditSourceSessionId && (
-            <button onClick={() => { onAnalyzeWithHermes(sessionId); onExit(); }}
-              className="flex-1 flex items-center justify-center gap-2 bg-[#1a1a1a] text-white font-black px-6 py-4 rounded-2xl hover:opacity-90 transition-all tracking-widest text-sm">
-              <Send size={16} /><span>让 Hermes 复盘错题</span>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button onClick={restart}
+              className="flex-1 flex items-center justify-center gap-2 bg-white border-2 border-[#1a1a1a] text-[#1a1a1a] font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] hover:text-white transition-all tracking-widest text-sm">
+              <RotateCcw size={16} /><span>{reviewing ? '重做这套' : '再刷一遍'}</span>
             </button>
-          )}
-          {onAuditWithHermes && reviewing && !auditSourceSessionId && (
-            <button onClick={() => onAuditWithHermes(sessionId)}
-              className="flex-1 flex items-center justify-center gap-2 bg-[#6b5428] text-white font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] transition-all tracking-widest text-sm">
-              <RotateCcw size={16} /><span>复盘审核</span>
-            </button>
-          )}
-          <button onClick={onExit}
-            className="flex-1 flex items-center justify-center gap-2 bg-[#2c261c] text-white font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] hover:text-white transition-all tracking-widest text-sm">
-            <span>返回批次</span><ArrowRight size={16} />
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <p className="text-sm font-black tracking-widest text-[#bbb]">逐题对答案</p>
-            <button
-              onClick={() => setOpenReview(openReview === 'all' ? null : 'all')}
-              className="text-sm font-black tracking-widest text-[#999] hover:text-[#1a1a1a]"
-            >
-              {openReview === 'all' ? '全部收起' : '全部展开'}
+            {onAnalyzeWithHermes && hasWrong && !auditSourceSessionId && (
+              <button onClick={() => { onAnalyzeWithHermes(sessionId); onExit(); }}
+                className="flex-1 flex items-center justify-center gap-2 bg-[#1a1a1a] text-white font-black px-6 py-4 rounded-2xl hover:opacity-90 transition-all tracking-widest text-sm">
+                <Send size={16} /><span>让 Hermes 复盘错题</span>
+              </button>
+            )}
+            {onAuditWithHermes && reviewing && !auditSourceSessionId && (
+              <button onClick={() => onAuditWithHermes(sessionId)}
+                className="flex-1 flex items-center justify-center gap-2 bg-[#6b5428] text-white font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] transition-all tracking-widest text-sm">
+                <RotateCcw size={16} /><span>复盘审核</span>
+              </button>
+            )}
+            <button onClick={onExit}
+              className="flex-1 flex items-center justify-center gap-2 bg-[#2c261c] text-white font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] hover:text-white transition-all tracking-widest text-sm">
+              <span>返回批次</span><ArrowRight size={16} />
             </button>
           </div>
-          {items.length === 0 && (
-            <p className="text-sm text-[#bbb] px-1">拿不到逐题明细，可能是网络问题，退出重进看看。</p>
-          )}
-          {items.map((it, i) => (
-            <ReviewItem
-              key={it.question_id}
-              item={it}
-              no={i + 1}
-              open={openReview === 'all' || openReview === it.question_id}
-              onToggle={() => setOpenReview((cur) => (cur === it.question_id ? null : it.question_id))}
-            />
-          ))}
-        </div>
-      </div>
-      </div>
+        </>}
+      />
     );
   }
 
@@ -1036,7 +1147,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   const hasHistory = history && history.attempts > 0;
   const isLast = index + 1 >= total;
   const grading = phase === 'grading';
-  const hasMaterial = Boolean(current?.material?.content);
+  const hasMaterial = Boolean(current?.material?.content || current?.material?.images?.length);
   const materialSpan = (() => {
     if (!current?.material_id) return '';
     let lo = Infinity;
@@ -1254,49 +1365,40 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           if (!hasMaterial) {
             return (
               <div className="absolute inset-0 overflow-y-auto overscroll-y-contain" data-draft-scroll="1">
-                <div className="p-5 sm:p-8 lg:px-10" data-draft-content="1">
+                <DraftPaper surface="question" {...draftTools} className="p-5 sm:p-8 lg:px-10">
                   <div className="mx-auto max-w-4xl">{questionPane}</div>
-                </div>
+                </DraftPaper>
               </div>
             );
           }
 
           return (
-            <div className="flex h-full min-h-0 flex-col lg:flex-row">
+            <div className={`flex h-full min-h-0 flex-col lg:flex-row ${legacyReading ? '' : 'quiz-reading'}`} data-draft-layout="1">
               <aside
                 key={current.material_id}
                 className="h-[40%] min-h-[9rem] overflow-y-auto overscroll-y-contain border-b border-black/10 bg-white lg:h-auto lg:min-h-0 lg:w-[46%] lg:border-b-0 lg:border-r"
                 data-draft-scroll="1"
-                data-draft-content="1"
               >
-                <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-white px-5 py-3">
-                  <span className="text-sm font-bold text-black">材料</span>
-                  {materialSpan && (
-                    <span className="text-xs text-black/40">第 {materialSpan} 题</span>
-                  )}
-                </div>
-                <div className="px-5 pb-8 sm:px-7">
-                  <div className="ziliao-material quiz-material whitespace-pre-wrap break-words">
-                    <MathText text={current.material.content.replace(/\r?\n(?:[\t \u3000]*\r?\n)+/g, '\n')} />
+                <DraftPaper surface="material" {...draftTools}>
+                  <div className="flex items-baseline justify-between gap-2 bg-white px-5 py-3">
+                    <span className="text-sm font-bold text-black">材料</span>
+                    {materialSpan && (
+                      <span className="text-xs text-black/40">第 {materialSpan} 题</span>
+                    )}
                   </div>
-                  <ImageList images={current.material.images} wide />
-                </div>
+                  <div className="px-5 pb-8 sm:px-7">
+                    <MaterialText content={current.material.content || ''} legacy={legacyReading} />
+                    <ImageList images={current.material.images} wide />
+                  </div>
+                </DraftPaper>
               </aside>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain" data-draft-scroll="1">
-                <div className="p-5 sm:p-8 lg:px-10" data-draft-content="1">{questionPane}</div>
+                <DraftPaper surface="question" {...draftTools} className="p-5 sm:p-8 lg:px-10">{questionPane}</DraftPaper>
               </div>
             </div>
           );
         })()}
 
-        <DraftLayer
-          active={draftMode}
-          visible={draftMode}
-          tool={tool}
-          color={PEN_COLOR}
-          strokes={currentStrokes}
-          onStrokeEnd={pushStroke}
-        />
       </div>
       </div>
 

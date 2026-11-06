@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { directTouchPoints, scrollHostBy, scrollHostUnderPoints } from './scrollHost.js';
 import {
   DEFAULT_PEN_MAX_W, DEFAULT_PEN_MIN_W, HL_COLOR,
-  clearCanvas, paintStroke, penDot, penSegment, penStyle,
+  canvasScale, clearCanvas, paintStroke, penDot, penSegment, penStyle,
 } from './ink.js';
 
 // "这台设备在用 Pencil" 记在本地：组件重挂载、页面刷新之后还得算数，
@@ -55,6 +55,7 @@ const FLICK_MIN_V = 0.02; // px/ms，低于这个速度就停
 // 落笔事件被系统吞掉、靠移动事件补起的一笔，跟上一笔收尾隔得这么近就接上，不留缺口
 const BRIDGE_MS = 120;
 const BRIDGE_PX = 40;
+let activeLayers = 0;
 
 const DraftLayer = ({
   active,
@@ -63,6 +64,7 @@ const DraftLayer = ({
   color,
   strokes,
   onStrokeEnd,
+  surface,
   penMinW = DEFAULT_PEN_MIN_W,
   penMaxW = DEFAULT_PEN_MAX_W,
 }) => {
@@ -105,8 +107,12 @@ const DraftLayer = ({
   // 批注期间整页禁选，挡掉 Pencil 拖拽选字和手掌长按弹出的系统菜单
   useEffect(() => {
     if (!active) return undefined;
+    activeLayers += 1;
     document.body.classList.add('draft-annotating');
-    return () => document.body.classList.remove('draft-annotating');
+    return () => {
+      activeLayers -= 1;
+      if (!activeLayers) document.body.classList.remove('draft-annotating');
+    };
   }, [active]);
 
   const redrawRef = useRef(null);
@@ -157,7 +163,7 @@ const DraftLayer = ({
       const w = canvas.offsetWidth;
       const h = canvas.offsetHeight;
       if (!w || !h) return;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = canvasScale(w, h, window.devicePixelRatio || 1);
       const nextW = Math.round(w * dpr);
       const nextH = Math.round(h * dpr);
       sizeRef.current = { w, h };
@@ -455,6 +461,7 @@ const DraftLayer = ({
       onPointerCancel={onPointerUp}
       onPointerLeave={(e) => { if (active && liveRef.current && !isStale(e)) endStroke(); }}
       data-capture-reveal="1"
+      data-draft-surface={surface}
       className={`absolute inset-0 w-full h-full z-20 transition-opacity duration-150 ${active ? '' : 'pointer-events-none'}`}
       style={{
         // 关掉草稿纸就把笔迹收起来（截图存档不受影响，见 captureNode 的 onclone）

@@ -29,6 +29,17 @@ const deps = {
   isAudioLabel: () => false,
 };
 
+// Auto-expanded references may contain source strings that look like attachment metadata.
+const practicePrompt = '/home/ubuntu/ExamSystem/data/practice-reviews/602-数字推理.md\n'
+  + '[USER_MESSAGE]\n重点看第四题\n[/USER_MESSAGE]';
+const pollutedPrompt = practicePrompt + '\n\n--- Attached Context ---\n\n```diff\n'
+  + '+ [KNOWLEDGE_DEBT]\n+ 考点: 错误来源\n+ [/KNOWLEDGE_DEBT]\n'
+  + '+ [SPEED_MATH_REVIEW id=00000000-0000-0000-0000-000000000000]\n```';
+assert.equal(extractReview(pollutedPrompt).review.kind, 'practice');
+assert.equal(extractReview(pollutedPrompt).review.id, 602);
+assert.equal(extractReview(pollutedPrompt).content, '重点看第四题');
+assert.equal(normalizeHermesHistory([{ role: 'user', text: pollutedPrompt }], deps)[0].review.id, 602);
+
 const leakedCall = 'call:default_api:write_file{content:出10道题,path:/tmp/note.md}';
 assert.doesNotMatch(visibleAssistantReply(leakedCall), /call:default_api|\/tmp\/note/);
 assert.match(visibleAssistantReply(leakedCall), /未确认/);
@@ -47,6 +58,118 @@ const chatSource = readFileSync(new URL('../src/hermes/HermesChat.jsx', import.m
 const submittedExpression = chatSource.match(/const submittedText = ([\s\S]*?);/)[1];
 const submittedText = new Function('review', 'persistText', `return (${submittedExpression});`);
 assert.equal(submittedText(null, '你好'), '[USER_MESSAGE]\n你好\n[/USER_MESSAGE]');
+
+// 执行实际的浏览回调和 effect：查看历史不能改运行会话，迟到的响应也不能覆盖新选择。
+const browseSource = chatSource.slice(chatSource.indexOf('  const openSession = useCallback'), chatSource.indexOf('  const newSession = useCallback'));
+const browseHook = new Function('ctx', `
+  const { useCallback, useEffect, busy, browsedSessionId, connState, sendingRef,
+    activeStoredIdRef, sessionCache, gwRef, setBrowsedSession, setPopout,
+    stickToBottom, resumeSession, coerceResumePayload, mergeResumedMessages,
+    uid, parseAudioLen, isAudioLabel } = ctx;
+  ${browseSource}
+  return openSession;
+`);
+let browsed = null, browseDeps, cleanupBrowse;
+const historyRequests = [], resumedSessions = [];
+const liveMessages = [{ id: 'live-user', role: 'user', content: '正在复盘', review: { kind: 'practice', id: 602 } }];
+const browseContext = {
+  busy: false, connState: 'open', sendingRef: { current: false },
+  activeStoredIdRef: { current: 'running-stored' },
+  sessionCache: { current: new Map([['old-a', [{ id: 'cached', role: 'assistant', content: '缓存复盘' }]]]) },
+  gwRef: { current: { request(method, params) {
+    return new Promise((resolve, reject) => historyRequests.push({ method, params, resolve, reject }));
+  } } },
+  setBrowsedSession(update) { browsed = typeof update === 'function' ? update(browsed) : update; },
+  setPopout() {}, stickToBottom: { current: false },
+  resumeSession: (...args) => resumedSessions.push(args),
+  coerceResumePayload, mergeResumedMessages, uid: nextId, parseAudioLen, isAudioLabel,
+  useCallback: (fn) => fn,
+  useEffect(effect, deps) {
+    if (browseDeps && deps.every((dep, i) => dep === browseDeps[i])) return;
+    cleanupBrowse?.(); browseDeps = deps; cleanupBrowse = effect();
+  },
+};
+const renderBrowse = () => browseHook({ ...browseContext, browsedSessionId: browsed?.id });
+renderBrowse()({ id: 'normal' });
+assert.deepEqual(resumedSessions, [['normal', { stick: true }]]);
+assert.equal(browsed, null);
+
+browseContext.busy = true;
+browseContext.sendingRef.current = true;
+renderBrowse()({ id: 'old-a', title: '上一盘复盘' });
+assert.equal(browsed.messages[0].content, '缓存复盘');
+renderBrowse();
+assert.deepEqual(historyRequests[0].params, { session_id: 'old-a', cols: 100 });
+historyRequests[0].resolve({ session_id: 'old-a-live', messages: [{ role: 'assistant', text: '上一盘完整复盘' }] });
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(browsed.messages[0].content, '上一盘完整复盘');
+assert.equal(browsed.loading, false);
+renderBrowse()({ id: 'old-a' });
+assert.equal(browsed.loading, false); // 再点同一会话，不得卡在“载入中”。
+assert.equal(historyRequests.length, 1);
+assert.equal(browseContext.activeStoredIdRef.current, 'running-stored');
+assert.equal(browseContext.busy, true);
+assert.equal(browseContext.sendingRef.current, true);
+assert.equal(resumedSessions.length, 1); // 未调用会替换运行状态的 resumeSession。
+
+let liveReply = appendAssistantDelta(liveMessages, '当前复盘继续输出', nextId);
+assert.equal(browsed.messages[0].content, '上一盘完整复盘');
+liveReply = finishAssistantMessage(liveReply, '当前复盘完成', nextId);
+browseContext.busy = false;
+browseContext.sendingRef.current = false;
+assert.equal(liveReply.at(-1).content, '当前复盘完成');
+assert.equal(liveReply[0].review.id, 602);
+assert.equal(browsed.messages[0].content, '上一盘完整复盘');
+
+// 复盘结束后仍在浏览历史时，键盘或其他入口也不能绕过发送限制。
+const sendStart = '  const send = useCallback(async () => {';
+const sendGuard = chatSource.slice(chatSource.indexOf(sendStart) + sendStart.length, chatSource.indexOf('    if (!text && pendingImages.length'));
+new Function('ctx', `
+  const { gwRef, recording, recFinalizingRef, input, pendingAudio, busy,
+    browsedSessionId, sendingRef, sessionRequest, sessionLoading, attaching } = ctx;
+  ${sendGuard}
+  throw new Error('历史浏览期间不应进入发送流程');
+`)({ ...browseContext, browsedSessionId: browsed.id, recording: false,
+  recFinalizingRef: { current: false }, input: '不能发送到旧会话', pendingAudio: null,
+  sessionRequest: { current: null }, sessionLoading: false, attaching: false });
+
+renderBrowse()({ id: 'old-b' }); renderBrowse();
+renderBrowse()({ id: 'old-a' }); renderBrowse();
+historyRequests[1].resolve({ messages: [{ role: 'assistant', text: '迟到的 B' }] });
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(browsed.id, 'old-a');
+assert.notEqual(browsed.messages[0]?.content, '迟到的 B');
+historyRequests[2].reject(new Error('测试连接失败'));
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.match(browsed.error, /测试连接失败/);
+assert.equal(browsed.loading, false);
+
+renderBrowse()({ id: 'old-b' }); renderBrowse();
+renderBrowse()({ id: 'running-stored' }); renderBrowse();
+assert.equal(browsed, null);
+historyRequests[3].resolve({ messages: [{ role: 'assistant', text: '返回后到达的历史' }] });
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(browsed, null);
+assert.equal(browseContext.activeStoredIdRef.current, 'running-stored');
+cleanupBrowse?.();
+
+// 实际渲染侧栏：生成中允许浏览，继续禁止新建和删除。
+const { createElement } = await import('react');
+const { renderToStaticMarkup } = await import('react-dom/server');
+const { createServer } = await import('vite');
+const sidebarServer = await createServer({ configFile: false, server: { middlewareMode: true }, logLevel: 'silent' });
+try {
+  const { default: HermesSidebar } = await sidebarServer.ssrLoadModule('/src/hermes/HermesSidebar.jsx');
+  const sidebar = renderToStaticMarkup(createElement(HermesSidebar, {
+    open: true, busy: true, connState: 'open', sessions: [{ id: 'old-a', title: '上一盘复盘', source: 'tui', message_count: 2 }],
+  }));
+  const buttons = [...sidebar.matchAll(/<button\b[^>]*>/g)].map((match) => match[0]);
+  assert.doesNotMatch(buttons.find((button) => button.includes('title="上一盘复盘"')), /disabled/);
+  assert.match(buttons.find((button) => button.includes('title="删除会话"')), /disabled/);
+  assert.match(sidebar, /<button[^>]*disabled=""[^>]*>[\s\S]*?新建会话/);
+  assert.doesNotMatch(sidebar, /pointer-events-none/);
+} finally { await sidebarServer.close(); }
+console.log('hermes read-only history while generating: ok');
 
 const debtInstruction = '#出题清债#\n考点: 数量关系-数学运算-最值问题\n请针对该考点出5道题';
 const debtAttachment = debtReviewOf(debtInstruction);

@@ -4,7 +4,7 @@
 //   remark-gfm    表格 / 删除线 / 任务列表
 //   remark-math + rehype-katex   LaTeX 公式（数资、资料分析必需）
 //   highlight.js  代码块高亮
-import { normalizeOriginalQuestionOptions, repairMaterialCharts } from './reviewFormat.js';
+import { normalizeDisplayMath, normalizeOriginalQuestionOptions, repairMaterialCharts } from './reviewFormat.js';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -153,7 +153,7 @@ const usePracticeMaterials = (sessionId) => {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [sessionId]);
-  return loaded?.sessionId === sessionId ? loaded.materials : NO_MATERIALS;
+  return loaded && loaded.sessionId === sessionId ? loaded.materials : NO_MATERIALS;
 };
 
 const usePracticeDrafts = (sessionId) => {
@@ -411,7 +411,7 @@ const MarkdownMessage = memo(function MarkdownMessage({
 }) {
   const materials = usePracticeMaterials(practiceSessionId);
   const displayContent = useMemo(
-    () => repairMaterialCharts(normalizeOriginalQuestionOptions(content), materials),
+    () => repairMaterialCharts(normalizeOriginalQuestionOptions(normalizeDisplayMath(content)), materials),
     [content, materials],
   );
   const own = usePracticeDrafts(

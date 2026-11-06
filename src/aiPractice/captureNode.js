@@ -8,6 +8,8 @@
 //
 // 库有 ~1MB，动态 import，别让不开草稿纸的人也下载。
 
+import { canvasScale } from './ink.js';
+
 let loader = null;
 const load = () => {
   if (!loader) loader = import('html2canvas-pro').then((m) => m.default || m);
@@ -26,7 +28,12 @@ const paperColorOf = (node) => {
 
 const contentHeightOf = (node) => {
   const blocks = [...node.querySelectorAll('[data-draft-content]')];
-  const fromMarks = blocks.reduce((h, el) => Math.max(h, el.scrollHeight || 0), 0);
+  const stacked = node.querySelector('[data-draft-layout]');
+  const column = stacked && getComputedStyle(stacked).flexDirection === 'column';
+  const fromMarks = blocks.reduce((h, el) => {
+    const height = el.offsetHeight + el.parentElement.offsetHeight - el.parentElement.clientHeight;
+    return column ? h + height : Math.max(h, height);
+  }, 0);
   return fromMarks || node.scrollHeight || node.offsetHeight || 0;
 };
 
@@ -68,8 +75,12 @@ export const snapshotForCapture = (node, { minHeight = 0 } = {}) => {
   if (!cssW) return null;
 
   const paperBg = paperColorOf(node);
-  const captureH = Math.ceil(Math.max(contentHeightOf(node), minHeight, 1));
-  const ink = node.querySelector('canvas');
+  const captureH = Math.ceil(Math.max(contentHeightOf(node), minHeight, 1) + node.offsetHeight - node.clientHeight);
+  const canvases = [...node.querySelectorAll('canvas')].map(canvas => ({
+    w: canvas.offsetWidth, h: canvas.offsetHeight,
+    surface: canvas.dataset.draftSurface,
+    ink: canvas.dataset.captureReveal === '1',
+  }));
   const clone = node.cloneNode(true);
   clone.style.width = `${cssW}px`;
   clone.style.height = `${captureH}px`;
@@ -77,12 +88,25 @@ export const snapshotForCapture = (node, { minHeight = 0 } = {}) => {
   clone.style.overflow = 'hidden';
   clone.style.backgroundColor = paperBg;
 
-  clone.querySelectorAll('[data-draft-scroll]').forEach((el) => {
+  const scrolls = node.querySelectorAll('[data-draft-scroll]');
+  clone.querySelectorAll('[data-draft-scroll]').forEach((el, i) => {
     el.style.position = 'relative';
     el.style.inset = 'auto';
     el.style.overflow = 'visible';
     el.style.height = 'auto';
     el.style.maxHeight = 'none';
+    el.style.flex = 'none';
+    el.style.width = `${scrolls[i].offsetWidth}px`;
+  });
+
+  const layout = clone.querySelector('[data-draft-layout]');
+  if (layout) layout.style.height = 'auto';
+  // 固定每张纸的尺寸，展开两栏截图时不能让 flex 重排题面或画布。
+  const papers = clone.querySelectorAll('[data-draft-paper]');
+  node.querySelectorAll('[data-draft-paper]').forEach((paper, i) => {
+    papers[i].style.width = `${paper.offsetWidth}px`;
+    papers[i].style.height = `${paper.offsetHeight}px`;
+    papers[i].style.minHeight = '0';
   });
 
   freezeOptionRows(node, clone);
@@ -92,25 +116,25 @@ export const snapshotForCapture = (node, { minHeight = 0 } = {}) => {
     cssW,
     captureH,
     paperBg,
-    inkW: ink?.offsetWidth || cssW,
-    inkH: ink?.offsetHeight || captureH,
+    canvases,
   };
 };
 
 // 交卷时逐张截：快照挂回文档、笔迹按矢量画回第一层画布，截完就拆。
-// paintInk(ctx, w) 负责画笔迹，w 是画布的 CSS 宽度（笔迹坐标按它归一化）。
+// paintInk(ctx, w, surface) 按每一栏的宽度与纸面重画笔迹。
 //
 // 副本必须还在视口里（只是几乎全透明）：Safari 对 left:-99999px 的节点不排 flex，
 // 选项行会塌掉。画布按快照时屏幕上的尺寸摆，超出题面的部分被 overflow:hidden 裁掉。
 export async function captureSnapshot(snap, paintInk) {
-  const { clone, cssW, captureH, paperBg, inkW, inkH } = snap;
+  const { clone, cssW, captureH, paperBg, canvases } = snap;
   const holder = document.createElement('div');
   holder.style.cssText = `position:fixed;top:0;left:0;width:${cssW}px;height:${captureH}px;opacity:0.01;pointer-events:none;z-index:-1;background:${paperBg};`;
   holder.appendChild(clone);
   document.body.appendChild(holder);
   try {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     clone.querySelectorAll('canvas').forEach((dst, i) => {
+      const { w: inkW, h: inkH, surface, ink } = canvases[i];
+      const dpr = canvasScale(inkW, inkH, Math.min(2, window.devicePixelRatio || 1));
       dst.width = Math.round(inkW * dpr);
       dst.height = Math.round(inkH * dpr);
       dst.style.width = `${inkW}px`;
@@ -119,11 +143,11 @@ export async function captureSnapshot(snap, paintInk) {
       dst.style.inset = 'auto';
       dst.style.left = '0';
       dst.style.top = '0';
-      if (i > 0 || !paintInk) return;
+      if (!ink || !paintInk) return;
       try {
         const ctx = dst.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        paintInk(ctx, inkW);
+        paintInk(ctx, inkW, surface);
       } catch {
         /* 画不过来就只丢这一层笔迹，不该连截图一起废掉 */
       }
@@ -143,7 +167,7 @@ export async function captureNode(node) {
 
   try {
     const html2canvas = await load();
-    const scale = Math.max(1, Math.min(2, MAX_PX / cssW));
+    const scale = canvasScale(cssW, node.offsetHeight, Math.max(1, Math.min(2, MAX_PX / cssW)));
     const canvas = await html2canvas(node, {
       backgroundColor: paperColorOf(node),
       scale,

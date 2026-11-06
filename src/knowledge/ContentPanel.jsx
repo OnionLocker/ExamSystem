@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -17,6 +17,7 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
   const [saving, setSaving] = useState(false);
   const [learning, setLearning] = useState({ status: 'unstarted' });
   const [learningSaving, setLearningSaving] = useState(false);
+  const tabsRef = useRef(null);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
@@ -44,6 +45,11 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
   const trail = node ? contentTrail(doc, node) : [];
   const children = doc?.nodes.filter(n => n.parentId === node?.id).sort((a, b) => a.order - b.order) || [];
   const siblings = node?.parentId ? doc.nodes.filter(n => n.parentId === node.parentId).sort((a, b) => a.order - b.order) : [];
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const current = tabs?.querySelector('[aria-current]');
+    if (current) tabs.scrollTo({ left: current.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - current.offsetWidth) / 2 });
+  }, [selectedTag, node?.id]);
   const select = n => { setEditing(null); onSelect(contentTag(rootTag, n)); };
   const save = async () => {
     setSaving(true);
@@ -83,12 +89,18 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
           <span className={`knowledge-status knowledge-status-${learning.status}`} title={`学习状态按“${learningTag}”及其考法记录`}>{learningTag.split('-').at(-1)} · {learningLabel}</span>
           {(learning.status === 'unstarted' || learning.status === 'unconfirmed') && <button className="knowledge-action" disabled={learningSaving} onClick={() => setLearningStatus('learning')}>开始学习</button>}
           {learning.status === 'learning' && <button className="knowledge-action knowledge-action-primary" disabled={learningSaving} onClick={() => setLearningStatus('learned')}>我已学过</button>}
-          <button className="knowledge-action" onClick={() => onDiscuss(contentTag(rootTag, node), node.title)}>和 Hermes 讨论</button>
-          <button className="knowledge-action" onClick={() => setEditing({ ...node, revision: doc.revision })}>编辑本页</button>
+          <details key={node.id} className="knowledge-more-actions"><summary className="knowledge-action">更多操作</summary><div>
+            <button className="knowledge-action" onClick={() => onDiscuss(contentTag(rootTag, node), node.title)}>和 Hermes 讨论</button>
+            <button className="knowledge-action" onClick={event => { setEditing({ ...node, revision: doc.revision }); event.currentTarget.closest('details').open = false; }}>编辑本页</button>
+          </div></details>
         </div>}
       </header>
-      {siblings.length > 1 && <nav className="knowledge-tabs" aria-label="同级考法">{siblings.map(n => <button key={n.id} aria-current={n.id === node.id ? 'page' : undefined} onClick={() => select(n)}>{n.title}</button>)}</nav>}
-      {children.length > 0 && node.parentId && <nav className="knowledge-tabs knowledge-child-tabs" aria-label="细分考法">{children.map(n => <button key={n.id} onClick={() => select(n)}>{n.title} <span aria-hidden="true">↗</span></button>)}</nav>}
+      {siblings.length > 1 && <nav ref={tabsRef} className="knowledge-tabs" aria-label="同级考法">{siblings.map(n => <button key={n.id} aria-current={n.id === node.id ? 'page' : undefined} onClick={() => select(n)}>{n.title}</button>)}</nav>}
+      {children.length > 0 && <details key={node.id} className="knowledge-method-picker"><summary>选择细分考法 <span>{children.length} 个</span></summary>
+        <section className="knowledge-methods" aria-label="下级考法">
+          {children.map((n, i) => <button key={n.id} onClick={() => select(n)}><span className="knowledge-method-number">{String(i + 1).padStart(2, '0')}</span><div><h3>{n.title}</h3><p>{n.summary || '查看解题步骤与知识讲解'}</p></div><span aria-hidden="true">→</span></button>)}
+        </section>
+      </details>}
       {editing && editing.id === node.id ? <div className="knowledge-editor">
         <label>标题<input value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })} maxLength={100} /></label>
         <label>一句话摘要<input value={editing.summary} onChange={e => setEditing({ ...editing, summary: e.target.value })} maxLength={500} /></label>
@@ -98,11 +110,8 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
       </div> : <article className="knowledge-paper knowledge-markdown">
         {node.markdown ? <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, mathOptions]]}
           components={{ table: ({ children }) => <div className="knowledge-table"><table>{children}</table></div> }}>{node.markdown}</ReactMarkdown>
-          : <p className="text-slate-500">从下方选择要学习的考法；也可以和 Hermes 讨论，补充本页总览。</p>}
+          : <p className="text-slate-500">{children.length ? '展开上方“选择细分考法”，开始学习。' : '这一页暂未整理讲解。'}</p>}
       </article>}
-      {children.length > 0 && <section className="knowledge-methods" aria-label="下级考法">
-        {children.map((n, i) => <button key={n.id} onClick={() => select(n)}><span className="knowledge-method-number">{String(i + 1).padStart(2, '0')}</span><div><h3>{n.title}</h3><p>{n.summary || '查看解题步骤与知识讲解'}</p></div><span aria-hidden="true">→</span></button>)}
-      </section>}
       {legacy}
     </>}
   </section>;

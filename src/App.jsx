@@ -25,6 +25,9 @@ import {
   Focus,
   NotebookPen,
   Cpu,
+  Calculator,
+  Hourglass,
+  ListOrdered,
 } from 'lucide-react';
 import Login from './Login.jsx';
 import TopBarTimer from './pomodoro/TopBarTimer.jsx';
@@ -53,10 +56,13 @@ const Uploads = lazy(() => import('./uploads/Uploads.jsx'));
 const HermesChat = lazy(() => import('./hermes/HermesChat.jsx'));
 const AIQuizHome = lazy(() => import('./aiPractice/AIQuizHome.jsx'));
 const ShenlunHome = lazy(() => import('./shenlun/ShenlunHome.jsx'));
+const SpeedMath = lazy(() => import('./speedMath/SpeedMath.jsx'));
 const ExamReview = lazy(() => import('./examReview/ExamReview.jsx'));
 const Knowledge = lazy(() => import('./knowledge/Knowledge.jsx'));
 const InfoExtract = lazy(() => import('./infoExtract/InfoExtract.jsx'));
 const ModelSettings = lazy(() => import('./model/ModelSettings.jsx'));
+const DrillTimer = lazy(() => import('./drillTimer/DrillTimer.jsx'));
+const ModuleQueue = lazy(() => import('./moduleQueue/ModuleQueue.jsx'));
 
 // ---------------- date utils ----------------
 const pad = (n) => String(n).padStart(2, '0');
@@ -84,6 +90,7 @@ const EVENTS_KEY = 'exam_calendar_events';
 const NAV_ORDER_KEY = 'exam_nav_order';
 const HERMES_FS_KEY = 'hermes.fullscreen';
 const SHENLUN_FS_KEY = 'shenlun.fullscreen';
+const KNOWLEDGE_FS_KEY = 'knowledge.fullscreen';
 const readStoredFullscreen = (key) => {
   try {
     const v = localStorage.getItem(key);
@@ -104,11 +111,14 @@ const NAV_ITEMS = [
   { id: 'flashcards', icon: Layers, label: '抽认卡' },
   { id: 'practice', icon: BookOpen, label: '数资练习' },
   { id: 'pomodoro', icon: TimerIcon, label: '番茄钟' },
+  { id: 'drillTimer', icon: Hourglass, label: '刷题倒计时' },
+  { id: 'moduleQueue', icon: ListOrdered, label: '模块队列' },
   { id: 'mockexam', icon: ClipboardList, label: '全卷模考' },
   { id: 'examReview', icon: ScanSearch, label: '录屏复盘' },
   { id: 'uploads', icon: Upload, label: '资料上传' },
   { id: 'hermes', icon: MessageSquare, label: 'Hermes' },
   { id: 'aiPractice', icon: Target, label: 'AI 练题' },
+  { id: 'speedMath', icon: Calculator, label: '速算练习' },
   { id: 'shenlun', icon: NotebookPen, label: '申论' },
   { id: 'mixer', icon: Sliders, label: '声音混音器' },
   { id: 'model', icon: Cpu, label: '模型' },
@@ -266,9 +276,11 @@ const AppInner = () => {
   };
   const [hermesFullscreen, setHermesFullscreen] = useState(() => readStoredFullscreen(HERMES_FS_KEY));
   const [shenlunFullscreen, setShenlunFullscreen] = useState(() => readStoredFullscreen(SHENLUN_FS_KEY));
+  const [knowledgeFullscreen, setKnowledgeFullscreen] = useState(() => readStoredFullscreen(KNOWLEDGE_FS_KEY));
   const hermesFs = activeTab === 'hermes' && hermesFullscreen;
   const shenlunFs = activeTab === 'shenlun' && shenlunFullscreen;
-  const shellFs = hermesFs || shenlunFs;
+  const knowledgeFs = activeTab === 'knowledge' && knowledgeFullscreen;
+  const shellFs = hermesFs || shenlunFs || knowledgeFs;
   // 手机上主要练数资：侧栏收成抽屉、去掉大留白；其它模块手机布局保持原样
   const isPhone = useIsPhone();
   const phonePractice = isPhone && activeTab === 'practice' && !shellFs;
@@ -293,6 +305,10 @@ const AppInner = () => {
     try { localStorage.setItem(SHENLUN_FS_KEY, shenlunFullscreen ? '1' : '0'); }
     catch { /* ignore */ }
   }, [shenlunFullscreen]);
+  useEffect(() => {
+    try { localStorage.setItem(KNOWLEDGE_FS_KEY, knowledgeFullscreen ? '1' : '0'); }
+    catch { /* 隐私模式 */ }
+  }, [knowledgeFullscreen]);
   const { getDay: getStudyDay } = useStudyHeatmap(studyVersion);
 
   // 监听学习日志变更事件（番茄钟完成、数资冲刺完成、导入、删除均会派发）
@@ -738,11 +754,16 @@ const AppInner = () => {
       style={{
         height: '100dvh',
         // 只给 iPad/触控留空：状态栏会盖住全屏顶栏。Windows 全屏不要这段空隙，顶栏贴顶。
-        paddingTop: shellFs && window.matchMedia('(pointer: coarse)').matches
+        paddingTop: knowledgeFs
+          ? 'env(safe-area-inset-top, 0px)'
+          : shellFs && window.matchMedia('(pointer: coarse)').matches
           ? 'max(2rem, env(safe-area-inset-top, 0px))'
           : phonePractice
             ? 'env(safe-area-inset-top, 0px)'
             : undefined,
+        paddingBottom: knowledgeFs ? 'env(safe-area-inset-bottom, 0px)' : undefined,
+        paddingLeft: knowledgeFs ? 'env(safe-area-inset-left, 0px)' : undefined,
+        paddingRight: knowledgeFs ? 'env(safe-area-inset-right, 0px)' : undefined,
       }}
     >
       {phonePractice && phoneNavOpen && (
@@ -854,11 +875,14 @@ const AppInner = () => {
               {activeTab === 'review' && '知识点复习'}
               {activeTab === 'flashcards' && '抽认卡'}
               {activeTab === 'pomodoro' && '番茄钟'}
+              {activeTab === 'drillTimer' && '刷题倒计时 · 空格切换模块'}
+              {activeTab === 'moduleQueue' && '模块队列'}
               {activeTab === 'mockexam' && '全卷模考'}
               {activeTab === 'examReview' && '录屏复盘 · 真题 / 套题 / 测试'}
               {activeTab === 'uploads' && '资料上传'}
               {activeTab === 'hermes' && 'Hermes · 智能助手'}
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
+              {activeTab === 'speedMath' && '速算练习 · 算稳再提速'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
               {activeTab === 'mixer' && '声音混音器'}
               {activeTab === 'model' && '模型选择'}
@@ -878,7 +902,7 @@ const AppInner = () => {
               : activeTab === 'shenlun'
                 ? (shenlunFs ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10')
                 : activeTab === 'knowledge'
-                  ? 'flex-1 min-h-0 overflow-hidden px-5 pb-2 pt-1 xl:px-8'
+                  ? `flex-1 min-h-0 overflow-hidden px-3 pb-2 pt-2 sm:px-5 ${knowledgeFs ? '' : 'xl:px-8'}`
                   : activeTab === 'infoExtract'
                     ? 'flex-1 overflow-hidden'
                     : activeTab === 'dashboard' || activeTab === 'studyBoost'
@@ -905,7 +929,7 @@ const AppInner = () => {
 
           <div className={activeTab === 'knowledge' ? 'h-full min-h-0' : 'hidden'}>
             <RetainedPage active={activeTab === 'knowledge'}>
-              <Knowledge onSeedHermes={seedHermes} active={activeTab === 'knowledge'} />
+              <Knowledge onSeedHermes={seedHermes} active={activeTab === 'knowledge'} fullscreen={knowledgeFullscreen} onToggleFullscreen={() => setKnowledgeFullscreen(v => !v)} />
             </RetainedPage>
           </div>
 
@@ -930,6 +954,15 @@ const AppInner = () => {
           {activeTab === 'flashcards' && <Flashcards />}
 
           {activeTab === 'pomodoro' && <Pomodoro />}
+
+          {/* 切到别的页面时保持挂载，计时不中断 */}
+          <div className={activeTab === 'drillTimer' ? '' : 'hidden'}>
+            <RetainedPage active={activeTab === 'drillTimer'}>
+              <DrillTimer active={activeTab === 'drillTimer'} />
+            </RetainedPage>
+          </div>
+
+          {activeTab === 'moduleQueue' && <ModuleQueue />}
 
           {activeTab === 'mockexam' && <MockExam />}
 
@@ -960,6 +993,14 @@ const AppInner = () => {
             />
           )}
 
+          <div className={activeTab === 'speedMath' ? '' : 'hidden'}>
+            <RetainedPage active={activeTab === 'speedMath'}>
+              <SpeedMath active={activeTab === 'speedMath'} onReviewWithHermes={(id) => {
+                setHermesSeed({ speedMathId: id, nonce: Date.now() });
+                setActiveTab('hermes');
+              }} />
+            </RetainedPage>
+          </div>
           {activeTab === 'shenlun' && (
             <div className={shenlunFs ? 'h-full min-h-0' : ''}>
               <ShenlunHome
@@ -977,7 +1018,7 @@ const AppInner = () => {
       </main>
 
       {renderEditor()}
-      <Suspense fallback={null}>{activeTab !== 'hermes' && !shenlunFs && !phonePractice && <Cheatsheet />}</Suspense>
+      <Suspense fallback={null}>{activeTab !== 'hermes' && !shenlunFs && !knowledgeFs && !phonePractice && <Cheatsheet />}</Suspense>
     </div>
   );
 };

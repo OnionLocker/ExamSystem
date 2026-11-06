@@ -8,6 +8,9 @@ const ERASER_W = 28;
 const HL_ALPHA = 0.32;
 export const HL_COLOR = '#8d7348';
 
+// 长卷不能按高倍屏无限扩大位图，控制每层画布的内存占用。
+export const canvasScale = (w, h, maxScale) => Math.min(maxScale, Math.sqrt(16_000_000 / Math.max(1, w * h)));
+
 const strokeWidth = (kind) => (kind === 'hl' ? HL_W : ERASER_W);
 
 // Pencil 日常书写的压力集中在 0.1~0.6，很少压到 1：线性映射的话粗的那半档永远用不上。

@@ -81,6 +81,30 @@ body,
   line-height: 1.65;
 }
 
+.quiz-reading .quiz-material {
+  font-size: 24px;
+  line-height: 1.95;
+}
+
+.quiz-reading .quiz-material p {
+  margin: 0;
+}
+
+.quiz-reading .quiz-material p + p {
+  margin-top: 0.75em;
+}
+
+@media (min-width: 1024px) {
+  .quiz-reading > aside {
+    width: 58%;
+    flex-shrink: 0;
+  }
+
+  .quiz-reading .quiz-material {
+    font-size: 26px;
+  }
+}
+
 /* 批注模式：整页禁掉文字选择与长按菜单。
    iPadOS 会把 Pencil 的拖拽当成选中文字，手掌搭在屏幕上不动则等同长按，
    两者都会在底下的元素上弹出"拷贝/搜索/翻译"那排菜单，字就写不下去了。

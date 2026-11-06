@@ -9,9 +9,10 @@ import {
   Send, Square, MessageSquare, Loader2, Brain, X, Image as ImageIcon,
   ScanSearch, NotebookPen, Upload, Maximize2, Minimize2, Expand, Shrink, FileText, Mic,
   PictureInPicture2, Check, Plus,
+  Calculator,
 } from 'lucide-react';
 
-import { api } from '../api.js';
+import { api, getToken } from '../api.js';
 import { parseSqliteTime } from '../sqliteTime.js';
 import HermesGateway from './gateway.js';
 import { audioLabelOf, fmtVoiceQuote, isAudioLabel, parseAudioLen } from './voiceLabel.js';
@@ -20,6 +21,7 @@ import MarkdownMessage from './MarkdownMessage.jsx';
 import ToolCard from './ToolCard.jsx';
 import { getToolActivity } from './toolActivity.js';
 import { buildQuizPrompt } from './quizPrompt.js';
+import { speedReviewPrompt, speedMarkdownForBrowser } from '../speedMath/review.js';
 import { canDropVoiceContext, quizToolReceipt, verifyHermesExecution } from './hermesExecution.js';
 import QuotaBar from './QuotaBar.jsx';
 import HermesSidebar from './HermesSidebar.jsx';
@@ -91,6 +93,13 @@ const CLOSING_RULE = [
   '明显超时要有参照：本场同类题的最快用时、画像里的历史中位用时；报告里的「慢题参考线」按本场均时算，全场都慢时会失灵，不能单独当标准。结语可以用中文讲掌握、熟练度、历史正确率和用时、知识债——这是给我看的学情，不是簿记；命令、写库、工具输出和置信度仍然不提。',
 ].join('\n');
 const STRICT_RULE = '严师驱动规约：目标是公考得分，不是证明用户很努力。时长、吃苦和自我评价不算掌握证据，只看正确率、用时、草稿动作和能否复现。对高频、可避免、直接造成失分且能靠标准动作纠正的错误，明确说“这一步不该错/本场必须纠正”；按“判定→出错起点→唯一标准动作→下一次验收证据”输出。重复犯同一错误时减少安慰，安排最短针对性复做；不布置与提分无关的苦工。只批评行为，不攻击人格；表扬只给有证据、可复现且有分数价值的动作。严厉靠具体：说清错在哪一步、亏了多少分或时间，不用「全盘皆输」「致命伤」这类不带信息的夸张。全篇的用时目标都要有依据（同类题用户自己的实测用时、画像里的历史用时、用户确认过的目标）；知识点页里「10 秒」「15 秒秒杀」是口号，不能当目标，没有依据就只报实际用时。';
+// 每道题都要点评：没有草稿也要从用时和选项倒推路径，不许用「没问题，继续保持」跳过。
+const REVIEW_ALWAYS_DIAGNOSE = [
+  '4. 每一题都要点评，没有例外。没有草稿的题，`#### 草稿诊断` 第一句写「本题无草稿」，再用「用时＋你的答案＋四个选项」倒推实际路径：用时长短是主要线索，几秒内多是关键词直取，超过半分钟多是逐项排除或回头复读；把最可能的那一种写清楚，并说依据。禁止编造停留、涂改、回读。有草稿的按草稿逐处对。',
+  '5. `#### 下次动作` 一题都不能省；对题也要写清「这题为什么对、考场上最快怎么走」。禁止用「没问题，继续保持」「确认通过」这类一句话收尾。',
+  '5b. 言语题（逻辑填空、片段阅读、语句表达）按这个顺序起头：`**作答结果**` 下一行写 `**题型**：逻辑填空（语境分析）`，再接 `本题考察知识点：…`，然后单独一行 `**解法**：语境对应＋词义辨析（先定横线前后逻辑关系，再拆语素辨词）`。题型写到「逻辑填空（语境分析）」「片段阅读（中心理解题）」「语句表达（语句填空题）」这一粒度，不能只写「言语」或只写考点名；解法写本题主方法名，一句话说清这题靠什么动作拿分。',
+  '5c. 言语的 `#### 考场解法` 用第一人称考场视角：第一眼看什么、第几秒砍掉哪两项、剩下两项比的是哪一处原文线索，每个干扰项点名它错在哪一层（范围、主体、程度、条件、无中生有）。禁止「第一步…第二步…故正确答案为 C」的机构解析腔，禁止照抄报告里现成的解析。',
+];
 const SILENT_BOOKKEEPING = 'Keep all mastery/profile bookkeeping completely silent and internal. Never mention commands, database writes, tool output, mastery scores, confidence, sample counts, or bookkeeping summaries in the final answer unless I explicitly ask for statistics.';
 // 结语的学情对照要讲掌握度：那是讲给我听的，不算簿记
 const REVIEW_BOOKKEEPING = `${SILENT_BOOKKEEPING} One exception: the 学情对照 section of 本场结语 may describe my learner state in plain Chinese (mastery and fluency labels, recent accuracy and typical time, knowledge debt) — that is coaching, not bookkeeping.`;
@@ -397,6 +406,10 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const [sid, setSid] = useState(null);
   const [activeStoredId, setActiveStoredId] = useState(() => readCachedActiveSession());
   const [messages, setMessages] = useState([]);
+  // 浏览历史只替换显示内容，运行会话仍接收事件并完成封存、归档。
+  const [browsedSession, setBrowsedSession] = useState(null);
+  const browsedSessionId = browsedSession?.id;
+  const viewMessages = browsedSession ? browsedSession.messages : messages;
   const messagesRef = useRef([]);
   const messageCountRef = useRef(0);
   useEffect(() => {
@@ -446,6 +459,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const [fontScale, setFontScale] = useState(readFontScale);
   // 「带上错题 + 草稿纸」用的：practiceRuns 是最近交过卷的几场练习
   const [showPicker, setShowPicker] = useState(false);
+  const [pickerSeed, setPickerSeed] = useState('practice');
   const [practiceRuns, setPracticeRuns] = useState([]);
   // 「带上真题复盘」：把某场模考的录屏行为报告塞进输入框，接着追问
   const [showReview, setShowReview] = useState(false);
@@ -455,6 +469,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const [showShenlun, setShowShenlun] = useState(false);
   const [shenlunSubmissions, setShenlunSubmissions] = useState([]);
   const [shenlunLoading, setShenlunLoading] = useState(false);
+  const [speedMathRuns, setSpeedMathRuns] = useState([]);
+  const [speedMathLoading, setSpeedMathLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [pendingReview, setPendingReview] = useState(null);
@@ -516,6 +532,10 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       setReviewMd(['粉笔练习卷（资料上传）', '', review.path || review.name || ''].join('\n'));
     } else if (review.kind === 'debt') {
       setReviewMd(review.instruction);
+    } else if (review.kind === 'speedMath') {
+      api(`/api/speed-math/sessions/${review.id}/report`)
+        .then(report => setReviewMd(speedMarkdownForBrowser(report.markdown, review.id, getToken())))
+        .catch(err => setReviewMdErr(err.message));
     } else if (review.kind === 'shenlun') {
       api(`/api/shenlun/submissions/${review.id}`)
         .then((sub) => setReviewMd(sub.report_markdown || [
@@ -538,7 +558,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
   useEffect(() => {
     if (!reviewPreview) return undefined;
-    if (['upload', 'debt', 'shenlun'].includes(reviewPreview.kind)) return undefined;
+    if (['upload', 'debt', 'shenlun', 'speedMath'].includes(reviewPreview.kind)) return undefined;
     if (!reviewPreview?.id) return undefined;
     let cancelled = false;
     const practice = reviewPreview.kind === 'practice';
@@ -1184,13 +1204,52 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }, [active, connState, activeStoredId, pullRemoteSession]);
 
   const openSession = useCallback((stored) => {
-    if (busy || sendingRef.current) return;
+    if (stored.id === browsedSessionId) return;
+    setPopout(null);
+    stickToBottom.current = true;
+    if (busy || sendingRef.current || browsedSessionId) {
+      setBrowsedSession(stored.id === activeStoredIdRef.current ? null : {
+        id: stored.id,
+        title: stored.title || '(无标题)',
+        messages: sessionCache.current.get(stored.id) || [],
+        loading: true,
+        error: '',
+      });
+      return;
+    }
     return resumeSession(stored.id, { stick: true });
-  }, [busy, resumeSession]);
+  }, [busy, browsedSessionId, resumeSession]);
+
+  useEffect(() => {
+    if (!browsedSessionId) return undefined;
+    const gw = gwRef.current;
+    if (!gw || connState !== 'open') return undefined;
+    let cancelled = false;
+    gw.request('session.resume', { session_id: browsedSessionId, cols: 100 })
+      .then((res) => {
+        if (cancelled) return;
+        const payload = coerceResumePayload(res);
+        setBrowsedSession((prev) => prev?.id === browsedSessionId ? {
+          ...prev,
+          messages: mergeResumedMessages(prev.messages, payload, {
+            nextId: uid, parseAudioLen, isAudioLabel, storedId: browsedSessionId,
+          }),
+          loading: false,
+        } : prev);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBrowsedSession((prev) => prev?.id === browsedSessionId
+          ? { ...prev, loading: false, error: `打开会话失败：${err.message}` }
+          : prev);
+      });
+    return () => { cancelled = true; };
+  }, [browsedSessionId, connState]);
 
   const newSession = useCallback(async () => {
     const gw = gwRef.current;
     if (!gw || busy) return false;
+    setBrowsedSession(null);
     const version = ++sessionVersion.current;
     sessionRequest.current = null;
     setSessionLoading(true);
@@ -1296,7 +1355,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }, []);
 
   const startRecording = useCallback(async () => {
-    if (recording || busy || sendingRef.current) return;
+    if (recording || busy || browsedSessionId || sendingRef.current) return;
     if (voiceSupported === false) {
       setBanner(`当前模型（${voiceBlockedLabel || '当前模型'}）不支持语音输入，请改用文字，或在「模型」页签切换模型。`);
       pickAudioFile();
@@ -1376,7 +1435,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         ? '没有麦克风权限'
         : `录音失败：${err.message || err}`);
     }
-  }, [busy, recording, voiceSupported, voiceBlockedLabel, ingestAudioBlob, pickAudioFile]);
+  }, [busy, browsedSessionId, recording, voiceSupported, voiceBlockedLabel, ingestAudioBlob, pickAudioFile]);
 
   useEffect(() => () => {
     if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
@@ -1390,7 +1449,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     const typed = input.trim();
     const audio = pendingAudio;
     const text = typed;
-    if (!gw || busy || sendingRef.current || sessionRequest.current || sessionLoading || attaching) return;
+    if (!gw || busy || browsedSessionId || sendingRef.current || sessionRequest.current || sessionLoading || attaching) return;
     if (!text && pendingImages.length === 0 && !pendingReview && !audio) return;
     // 断线时直接拦下，输入框里的字原封不动（读 gateway 自己的状态，
     // 不把 connState 拉进依赖，否则每次重连都要重建这个回调）
@@ -1441,8 +1500,10 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     }
     // 复盘会话里的后续消息：只交代背景，不规定回答格式，也不自动塞排计划的快照
     const followReview = review || redoPackingRequested ? null : [...messagesRef.current].reverse()
-      .find((m) => m.role === 'user' && ['practice', 'exam', 'upload'].includes(m.review?.kind))?.review || null;
-    const followReviewLead = followReview
+      .find((m) => m.role === 'user' && ['practice', 'exam', 'upload', 'speedMath'].includes(m.review?.kind))?.review || null;
+    const followReviewLead = followReview?.kind === 'speedMath'
+      ? `本会话是速算练习#${followReview.id}的复盘追问，按实际问题回答，沿用 ${projectRoot}/hermes-skills/speed-math/SKILL.md 的算法和精度口径；不新增行测掌握证据。`
+      : followReview
       ? [
           `[REVIEW_CONTEXT] 本会话是《${followReview.title}》的复盘，用户正边看复盘边和你交流：可能一次说好几道题、穿插提问、讲自己的思路或提别的要求，按他实际说的回应，不套固定格式。`,
           '凡是讲到某题怎么解、评价他的思路，都以本会话开头附的知识点页（[KNOWLEDGE_CANON]；没有就读对应知识点页）的考场标准动作为准，不临场换一套方法。',
@@ -1486,8 +1547,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           canonFetchRule(projectRoot),
           DIAGRAM_RULE,
           '3. `#### 草稿诊断` 必须先写：结合行为记录、草稿和 PDF，卡在审题、方法、推理、计算还是检查。要点出本题实际发生过的行为（停留偏长、跳过、回头、改选项、只划线没列式等），不要另开「行为分析」标题。',
-          '4. 正确题不能按对错直接跳过。用时偏长、改过选项、草稿乱、方法绕、或存在明显更快的考场解法时，必须展开 `#### 考场解法` 和 `#### 下次动作`，给出能压缩步骤的动作。禁止用「确认通过」「没问题」打发。',
-          '5. 只有做法干净、用时也很快、且没有更好压法的对题，才一句「没问题，继续保持」，不要展开表扬。错题或空题必须展开。',
+          ...REVIEW_ALWAYS_DIAGNOSE,
           '6. 建议必须是考场动作，例如先看什么、写哪一步、何时排除或何时放弃，禁止哈利波特等包装。',
           '7. 确认是独立的新考点时，按 knowledge-point-extension.md 登记，并在该标签后注明「（新补录）」。',
           CLOSING_RULE,
@@ -1536,8 +1596,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           canonBlock ? CANON_RULE : canonFetchRule(projectRoot),
           DIAGRAM_RULE,
           '3. 错题或空题必须定位出错起点：审题遗漏、方法选择、推理、计算或检查。',
-          '4. 正确题不能按结果直接跳过。有草稿、用时偏长、涂改多、方法绕远、或存在明显更快的考场解法时，必须展开 `#### 考场解法` 和 `#### 下次动作`。禁止用「确认通过」「没问题」打发，禁止省略 `#### 下次动作`。',
-          '5. 只有做法干净、用时也很快、且没有更好压法的对题，才一句「没问题，继续保持」，不要展开表扬。错题或空题必须展开。',
+          ...REVIEW_ALWAYS_DIAGNOSE,
           '6. 建议必须是考场动作，例如先看什么、写哪一步、何时排除或何时放弃，禁止哈利波特、黑暗王子、黑魔法等包装。',
           '7. 确认是独立的新考点时，按 knowledge-point-extension.md 登记，并在该标签后注明「（新补录）」。',
           CLOSING_RULE,
@@ -1561,8 +1620,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           canonFetchRule(projectRoot),
           DIAGRAM_RULE,
           '3. 错题或空题必须定位出错起点：审题遗漏、方法选择、推理、计算或检查。',
-          '4. 正确题不能按结果直接跳过。方法绕远、或存在明显更快的考场解法时，必须展开 `#### 考场解法` 和 `#### 下次动作`。禁止用「确认通过」「没问题」打发，禁止省略 `#### 下次动作`。',
-          '5. 只有做法干净且没有更好压法的对题，才一句「没问题，继续保持」，不要展开表扬。错题或空题必须展开。',
+          ...REVIEW_ALWAYS_DIAGNOSE,
           '6. 建议必须是考场动作，例如先看什么、写哪一步、何时排除或何时放弃，禁止哈利波特、黑暗王子、黑魔法等包装。',
           '7. 确认是独立的新考点时，按 knowledge-point-extension.md 登记，并在该标签后注明「（新补录）」。',
           CLOSING_RULE,
@@ -1579,18 +1637,48 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             ? `这份已经评过分，跳过评分，直接用已有报告 ${projectRoot}/data/practice-reviews/shenlun/submission-${review.id}.md。`
             : `用 terminal 后台运行（background: true, notify_on_complete: true，约 2–5 分钟）：python3 ${projectRoot}/scripts/shenlun_grade.py grade --submission ${review.id} 。等完成通知，不要轮询，不要自己看照片打分。失败就把 message 原样告诉我，不要自己补评。`),
           `第 2 步 读报告：打开命令返回的 report_path（${projectRoot}/data/practice-reviews/shenlun/submission-${review.id}.md）。分数、每个要点命中与否只认报告，禁止改分。`,
-          `第 3 步 读口径：打开 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/shenlun-review-standard.md（「点评要求」和对应题型章节）与 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/solver-canon/08-shenlun.md，按其中的版式和步骤逐题点评。只交了的题才讲；只交一道题时按这一类题的标准单独复盘。`,
+          `第 3 步 读口径：打开 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/shenlun-review-standard.md（「点评要求」和对应题型章节）、${projectRoot}/hermes-skills/gd-gongkao-coach/references/shenlun-methodology.md（通用与本题型方法）以及 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/solver-canon/08-shenlun.md。按“本题材料→我的原句→评分证据→对应方法步骤→修改示范”逐题点评，说明找点、归类、压缩、对策形成或作文论证的具体改进，不臆测我的真实思维过程，不只按参考答案措辞比对，不以固定条数或总括词增设扣分。只讲本次交了的题；后续交流沿用本题材料、我的答案、评分证据和同一方法。`,
           `第 4 步 存档：点评写完后，把点评全文用 write_file 存到 ${projectRoot}/data/practice-reviews/shenlun/submission-${review.id}-点评.md，再运行 python3 ${projectRoot}/scripts/shenlun_grade.py seal --submission ${review.id} --comment 该文件路径。这一步不要在回答里提。`,
           '回答正文第一行就是第一道题的标题，不写开场白、不写总评。',
           '[/SHENLUN_REVIEW]',
         ].join('\n')
       : '';
+    const politicsReviewLead = review?.kind === 'practice' && review?.politics
+      ? [
+          `下面这个 Markdown 是我选中的《${review.title}》，请先直接打开文件。`,
+          review.path,
+          `本场共 ${review.total || 0} 题，是政治理论/常识判断${review.moduleLabel ? `（${review.moduleLabel}）` : ''}；这一模块没有草稿，不要提草稿、不要写「草稿诊断」，也不要向我要草稿。`,
+          '',
+          '本轮只复盘，不出题。第一件工具是打开上面这条路径；打开后立刻从 `### 01 · 考点名` 写正文。',
+          '禁止 search_files、ls、PRAGMA、读 ExamSystem 源码、import 出题脚本。题目id、对错、用时以报告表格为准。',
+          '',
+          '**版式（政治/常识专用，不要套数量/言语的五段式）：**',
+          '- `### 01 · 考点名`：用知识点短名，如「新思想·守正创新」「马原·社会基本矛盾」「时政·十五五」。',
+          '- `> **原题**`：完整照录题干；选择题四个选项用 `> **A.**` … 各占一行，判断题在题干后写 `（判断）`，不列 A/B。',
+          '- `**作答结果**：你的答案 X · 正确答案 Y · 用时 MM:SS`。',
+          '- `#### 怎么答`：实战版。先看设问（选是还是选非、主体是谁、时间口径），再逐个排除，点明每个错项错在哪个词（主体／程度／范围／时间／概念），最后给一句能带进考场的判断口诀。',
+          '- `#### 知识点`：把这道题涉及的知识点讲清楚——标准表述、边界条件、最容易混的那一组（例如根本动力 vs 最终决定力量、建议稿 vs 纲要），以及本题依据的是哪份文件、哪次讲话。',
+          '- `#### 下次动作`：一个可执行动作，写成考场上第一眼要看什么。',
+          '',
+          '口吻要求：像坐在旁边带我做题，说人话，不要写成政策文件复述，不要堆官方套话；但原文口径必须准确，拿不准就直说依据不足。',
+          '正确题也要讲：为什么对、别的选项为什么错、最快怎么排；禁止用「没问题，继续保持」打发。',
+          '多选题逐项判断，写清哪项漏选／错选；判断题点出「把哪个词换掉就变错」。',
+          '知识点跟着题目讲，不要开篇列总表，最后也不要写全卷知识点总结。',
+          '8. 最后一题讲完后另起 `### 本场结语`，只写三段：',
+          '- 第一行一句话定性：对错、总用时、主要问题是「标准表述没背／概念被偷换／时政文件没跟」。',
+          '- `#### 主要问题`：错题合并成最多 2 条，每条写「错在哪一步 → 正确口径 → 下次怎么一眼识别」，不要写草稿。',
+          '- `#### 下一步`：列出要重看的文件或知识点（最多 3 个），需要时提醒我说「打包重做」。',
+          '',
+        ].join('\n')
+      : '';
     const reviewLead = review?.kind === 'debt'
       ? `[KNOWLEDGE_DEBT]\n${review.instruction}\n[/KNOWLEDGE_DEBT]`
       : review?.kind === 'practice'
-      ? (redoPacking ? redoPackingLead : practiceReviewLead)
+      ? (redoPacking ? redoPackingLead : (review.politics && politicsReviewLead ? politicsReviewLead : practiceReviewLead))
       : review?.kind === 'upload'
         ? uploadReviewLead
+        : review?.kind === 'speedMath'
+          ? speedReviewPrompt(review, projectRoot)
         : review?.kind === 'shenlun'
           ? shenlunReviewLead
           : examReviewLead;
@@ -1611,7 +1699,9 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
                 '审核结论必须以本次重做证据为主，首次复盘只提供待验收的要求；不能因为首次复盘写得完整，就替本次重做判定掌握。',
               ]
             : []),
-          `本场（practice_sessions.id=${review.id}）尚未封存。逐题记录客观作答，再结合用时、草稿实图写入独立的过程评估。`,
+          review.politics
+            ? `本场（practice_sessions.id=${review.id}）是政治理论/常识判断，没有草稿；逐题记录客观作答，过程评估只看作答与用时，不要编造草稿。`
+            : `本场（practice_sessions.id=${review.id}）尚未封存。逐题记录客观作答，再结合用时、草稿实图写入独立的过程评估。`,
           '每道有作答的题都要写一次；对错严格取报告判分，不能按主观掌握判断改写。答对但蒙选、答错但建模正确均由 --assess 表达。',
           '空题不用你写：交卷时系统已按停留时长自动记为不会（盯满 1 分钟算满权重证据，几秒翻过的不算）。你只写有作答的题，空题仍要在正文里讲。',
           '作答记录使用默认权重；新掌握等级依据结构化评估，不凭感觉调权重。',
@@ -1636,7 +1726,9 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           `python3 ${projectRoot}/scripts/kaodian_profile.py --record '模块-一级-二级' '模块' '一级' 1 60000 hermes`,
           '每个有明确对错的证据记录一次；做对填 1，做错填 0。未绑定场次和逐题过程的聊天记录不用于认证掌握等级。新考点先 --register。',
         ].join('\n');
-    const masteryNudge = redoPackingRequested || review?.kind === 'shenlun'
+    const masteryNudge = review?.kind === 'speedMath' || followReview?.kind === 'speedMath'
+      ? '速算成绩与复盘只保存在速算场次，不调用 kaodian_profile，不将纯算式成绩等同于资料分析掌握。'
+      : redoPackingRequested || review?.kind === 'shenlun'
       ? (review?.kind === 'shenlun' ? '申论成绩暂不写入行测考点画像，不要调用 kaodian_profile。' : '')
       : followReview ? '本场作答已在复盘时记录，追问讨论不新增作答记录、不改掌握度；这些操作也不要在回答里提。'
       : masteryBaseNudge + (['practice', 'exam'].includes(review?.kind) ? '\n' + [
@@ -1865,7 +1957,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       setBusy(false);
       setStatus('');
     }
-  }, [busy, sessionLoading, attaching, input, pendingImages, pendingAudio, pendingReview, recording, rememberSession, sessionCreateParams, newSession]);
+  }, [busy, browsedSessionId, sessionLoading, attaching, input, pendingImages, pendingAudio, pendingReview, recording, rememberSession, sessionCreateParams, newSession]);
 
   // 小键盘句点开始录音；录音时 Esc 丢弃，第一次 Enter 只完成录音。
   // 音频进入输入区后，再按一次 Enter 才发送，和点右侧勾的行为一致。
@@ -1935,6 +2027,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }, []);
 
   const openPicker = useCallback(() => {
+    setPickerSeed('practice');
     setShowPicker(true);
     void loadPracticeRuns(false);
   }, [loadPracticeRuns]);
@@ -1996,6 +2089,11 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         label: `AI练题复盘 · ${fmtDateTime(s.ended_at)} · ${s.display_title || s.category || '未命名批次'} · ${s.correct}/${s.total}`,
         draftCount: images.filter(Boolean).length,
         total: Number(s.total || items.length || 0),
+        politics: (() => {
+          const cats = [...new Set(items.map((it) => it.category).filter(Boolean))];
+          return cats.length > 0 && cats.every((cat) => cat === '政治理论' || cat === '常识判断');
+        })(),
+        moduleLabel: [...new Set(items.map((it) => it.category).filter(Boolean))].join(' / '),
         profileReviewed: Boolean(s.profile_reviewed_at),
         audit: Boolean(s.audit_of_session_id),
         auditSourcePath: auditSource?.path || null,
@@ -2117,8 +2215,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     loadUploads();
   }, [loadUploads]);
 
-  const openShenlunPicker = useCallback(async () => {
-    setShowShenlun(true);
+  const loadShenlunSubmissions = useCallback(async () => {
     setShenlunLoading(true);
     try {
       const data = await api('/api/shenlun/submissions');
@@ -2129,6 +2226,12 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       setShenlunLoading(false);
     }
   }, []);
+
+  const openShenlunPicker = useCallback(() => {
+    setPickerSeed('shenlun');
+    setShowPicker(true);
+    void loadShenlunSubmissions();
+  }, [loadShenlunSubmissions]);
 
   const attachShenlun = useCallback((sub) => {
     setPendingReview({
@@ -2145,6 +2248,24 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     stickToBottom.current = true;
     setTimeout(() => taRef.current?.focus(), 0);
   }, []);
+
+  const loadSpeedMathRuns = useCallback(async () => {
+    setSpeedMathLoading(true);
+    try {
+      const data = await api('/api/speed-math/sessions');
+      setSpeedMathRuns(data.sessions.filter(s => s.ended_at));
+    } catch (err) { setBanner(`拉取速算练习失败：${err.message}`); }
+    finally { setSpeedMathLoading(false); }
+  }, []);
+  const attachSpeedMath = useCallback((run) => {
+    setPendingReview({ id: run.id, kind: 'speedMath', title: run.title, label: `速算练习复盘 · ${run.title} · ${run.correct}/${run.count}` });
+    setShowPicker(false);
+    stickToBottom.current = true;
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, []);
+  const openSpeedMathPicker = useCallback(() => {
+    setPickerSeed('speedMath'); setShowPicker(true); void loadSpeedMathRuns();
+  }, [loadSpeedMathRuns]);
 
   // 知识债与知识点讨论先建新会话并预填；发送由用户确认。
   const debtSeededRef = useRef(null);
@@ -2175,7 +2296,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const seededRef = useRef(null);
   useEffect(() => {
     if (!seed?.nonce) return;
-    const key = seed.sessionId
+    const key = seed.speedMathId ? `s:${seed.speedMathId}:${seed.nonce}` : seed.sessionId
       ? `p:${seed.sessionId}:${seed.nonce}`
       : seed.upload
         ? `u:${seed.upload.date}:${seed.upload.name}:${seed.nonce}`
@@ -2184,11 +2305,14 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     const timer = setTimeout(() => {
       seededRef.current = key;
       consumeSeed();
-      if (seed.sessionId) void attachPractice(seed.sessionId);
+      if (seed.speedMathId) {
+        void api(`/api/speed-math/sessions/${seed.speedMathId}`)
+          .then(attachSpeedMath).catch(err => setBanner(err.message));
+      } else if (seed.sessionId) void attachPractice(seed.sessionId);
       else if (seed.upload) void attachUpload(seed.upload);
     }, 0);
     return () => clearTimeout(timer);
-  }, [seed, attachPractice, attachUpload]);
+  }, [seed, attachPractice, attachUpload, attachSpeedMath]);
 
   const onKeyDown = (e) => {
     if (e.defaultPrevented) return;
@@ -2303,7 +2427,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     if (!active) return;
     const el = scrollRef.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [messages, status, active]);
+  }, [viewMessages, active]);
 
   useEffect(() => {
     const sync = () => setOsFs(!!osFullscreenEl());
@@ -2331,7 +2455,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     });
   };
 
-  const jumpMessages = messages.filter((message) => (
+  const jumpMessages = viewMessages.filter((message) => (
     message.role === 'user'
       && (message.review || message.content?.trim() || message.attachments?.length || message.images?.length || message.audio || message.audioSec)
   ));
@@ -2402,10 +2526,10 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
   // 导航卡片第二行：这条提问后 Hermes 的回答开头，方便只看一眼就认出是哪一轮
   const replyPreview = (messageId) => {
-    const from = messages.findIndex((message) => message.id === messageId);
+    const from = viewMessages.findIndex((message) => message.id === messageId);
     if (from < 0) return '';
-    for (let cursor = from + 1; cursor < messages.length; cursor += 1) {
-      const message = messages[cursor];
+    for (let cursor = from + 1; cursor < viewMessages.length; cursor += 1) {
+      const message = viewMessages[cursor];
       if (message.role === 'user') break;
       if (message.role !== 'assistant') continue;
       const text = visibleAssistantReply(message.content || '')
@@ -2430,14 +2554,14 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const practiceSessionsByMessage = useMemo(() => {
     const result = new Map();
     let practiceId = null;
-    for (const message of messages) {
+    for (const message of viewMessages) {
       if (message.role === 'user' && message.review?.kind === 'practice' && message.review.id) {
         practiceId = Number(message.review.id);
       }
       result.set(message.id, practiceId);
     }
     return result;
-  }, [messages]);
+  }, [viewMessages]);
   const practiceSessionForMessage = (messageId) => practiceSessionsByMessage.get(messageId) || null;
 
   // 铅笔草稿只给 AI 练题复盘：粉笔 PDF / 录屏复盘没有当时草稿，盖一层画布只会把题面错位。
@@ -2488,8 +2612,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         sessions={sessions}
         sessionsLoading={sessionsLoading}
         connState={connState}
-        activeStoredId={activeStoredId}
-        busy={busy}
+        activeStoredId={browsedSessionId || activeStoredId}
+        busy={busy || !!browsedSessionId}
         onRefresh={refreshSessions}
         onClose={() => setSidebarOpen(false)}
         onNew={newSession}
@@ -2594,6 +2718,15 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
               <span>真题复盘</span>
             </button>
             <button
+              onClick={openSpeedMathPicker}
+              disabled={attaching}
+              title="选一场速算练习，带上手写草稿复盘"
+              className="flex items-center space-x-1 px-2 py-1 rounded-lg text-[15px] font-bold text-[#999] hover:bg-black/5 hover:text-[#1a1a1a] transition-colors disabled:opacity-40"
+            >
+              <Calculator size={16} />
+              <span>速算复盘</span>
+            </button>
+            <button
               onClick={openShenlunPicker}
               disabled={attaching}
               title="选一份申论交卷，评分并点评"
@@ -2638,6 +2771,20 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             <span className="pr-2">{banner}</span>
             <button onClick={() => setBanner('')} className="shrink-0 text-[#8a5400]/60 hover:text-[#8a5400]">
               <X size={12} />
+            </button>
+          </div>
+        )}
+
+        {browsedSession && (
+          <div className="mx-5 mt-3 px-3 py-2 rounded-xl bg-black/5 text-xs text-[#666] flex items-center justify-between gap-3">
+            <span role="status">
+              只读浏览：{browsedSession.title}
+              {busy ? ' · 当前复盘继续运行' : ' · 当前会话已结束生成'}
+              {browsedSession.loading ? ' · 载入中…' : ''}
+              {browsedSession.error ? ` · ${browsedSession.error}` : ''}
+            </span>
+            <button type="button" onClick={() => { setBrowsedSession(null); setPopout(null); stickToBottom.current = true; }} className="shrink-0 font-bold text-[#1a1a1a] hover:underline">
+              返回当前会话
             </button>
           </div>
         )}
@@ -2721,7 +2868,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
         <div ref={scrollRef} onScroll={onScroll} className="hermes-scroll flex-1 overflow-y-auto">
           <div className="px-5 py-4 space-y-4" style={{ fontSize: `calc(15px * ${fontScale / 100})` }}>
-          {messages.length === 0 && (
+          {viewMessages.length === 0 && !browsedSession && (
             <div className="h-full flex flex-col items-center justify-center text-center px-6">
               <div className="w-12 h-12 rounded-2xl bg-[#1a1a1a] flex items-center justify-center text-white mb-3">
                 <MessageSquare size={20} />
@@ -2744,7 +2891,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             </div>
           )}
 
-          {messages.map((m) => {
+          {viewMessages.map((m) => {
             const reply = m.role === 'assistant' ? visibleAssistantReply(m.content, { streaming: m.streaming }) : m.content;
             const showUserText = Boolean(m.content) && !isAudioLabel(m.content);
             if (
@@ -2876,6 +3023,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
         {/* ── 输入区 ── */}
         <div
+          hidden={!!browsedSessionId}
           className={`px-5 py-3 border-t transition-colors ${
             dragOver ? 'border-[#6b5428] bg-[#2c261c]/10' : 'border-black/5'
           }`}
@@ -3085,6 +3233,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             ) : reviewMd ? (
               <MarkdownMessage
                 content={reviewMd}
+                practiceSessionId={reviewPreview?.kind === 'practice' ? reviewPreview.id : undefined}
                 scratchId={reviewPreview?.kind === 'practice' && reviewPreview?.id
                   ? `preview:${reviewPreview.id}`
                   : undefined}
@@ -3100,8 +3249,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       )}
       {popout && (
         <ReviewFloater
-          content={messages.find((m) => m.id === popout.id)?.content || popout.content}
-          streaming={!!messages.find((m) => m.id === popout.id)?.streaming}
+          content={viewMessages.find((m) => m.id === popout.id)?.content || popout.content}
+          streaming={!!viewMessages.find((m) => m.id === popout.id)?.streaming}
           fontScale={fontScale}
           practiceSessionId={popout.practiceSessionId}
           scratchId={popout.practiceSessionId ? String(popout.id) : undefined}
@@ -3131,6 +3280,14 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         shenlunLoading={shenlunLoading}
         shenlunSubmissions={shenlunSubmissions}
         attachShenlun={attachShenlun}
+        loadShenlun={loadShenlunSubmissions}
+        speedMathRuns={speedMathRuns}
+        speedMathLoading={speedMathLoading}
+        loadSpeedMath={loadSpeedMathRuns}
+        attachSpeedMath={attachSpeedMath}
+        seedPracticeKind={pickerSeed}
+        practiceKind={pickerSeed}
+        setPracticeKind={setPickerSeed}
       />
     </div>
   );

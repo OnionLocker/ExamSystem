@@ -8,6 +8,7 @@ import {
   Lightbulb,
   Loader2,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   Square,
   Target,
@@ -16,6 +17,7 @@ import {
 import { api } from '../api.js';
 import AIQuizSession from './AIQuizSession.jsx';
 import KnowledgePreview from '../knowledge/KnowledgePreview.jsx';
+import WeaknessPanel from './WeaknessPanel.jsx';
 import { MODULES, dailyDateOf, moduleOf, nameOf } from './practiceModules.js';
 import { parseSqliteTime } from '../sqliteTime.js';
 
@@ -166,6 +168,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
   const [jobs, setJobs] = useState([]);
   const [queueOpen, setQueueOpen] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [weaknessOpen, setWeaknessOpen] = useState(false);
   const handledInitial = useRef(null);
   const seenDone = useRef(new Set());
 
@@ -352,10 +355,10 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
   // 考点预热：先看这套题考的知识点，看完从浮框直接进题
   const openPreview = (batch, event) => {
     event.stopPropagation();
-    setPreview({ batch, loading: true, points: [], error: '', plan: null });
+    setPreview({ batch, loading: true, points: [], dossiers: [], error: '', plan: null });
     api(`/api/questions/batch/${encodeURIComponent(batch.batch_id)}/knowledge`)
       .then((data) => setPreview((current) => (current?.batch.batch_id === batch.batch_id
-        ? { ...current, loading: false, points: data?.points || [], plan: data?.plan || null }
+        ? { ...current, loading: false, points: data?.points || [], dossiers: data?.dossiers || [], plan: data?.plan || null }
         : current)))
       .catch((error) => setPreview((current) => (current?.batch.batch_id === batch.batch_id
         ? { ...current, loading: false, error: error?.message || '知识点读取失败' }
@@ -455,6 +458,14 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           <GenerationQueue jobs={jobs} open={queueOpen} onToggle={() => setQueueOpen((open) => !open)} />
+          <button
+            type="button"
+            onClick={() => setWeaknessOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-[#c4ae7a] bg-[#f5eed8] px-3 py-2 text-xs font-black text-[#6b5428] transition-colors hover:border-[#1a1a1a] hover:text-[#1a1a1a]"
+          >
+            <ShieldAlert size={13} />
+            弱点特训
+          </button>
           {selecting ? (
             <>
               <button
@@ -810,8 +821,10 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
         <KnowledgePreview
           title={nameOf(preview.batch)}
           subtitle={preview.loading ? '' : `这套 ${preview.batch.count || 0} 题考 ${preview.points.length} 个知识点${
+            preview.dossiers?.length ? `、命中 ${preview.dossiers.length} 份文件/会议` : ''}${
             preview.plan ? '，最该复习的排在前面' : ''}；右边是知识点页原文`}
           points={preview.points}
+          dossiers={preview.dossiers || []}
           loading={preview.loading}
           error={preview.error}
           startLabel={actionOf(preview.batch)}
@@ -822,6 +835,32 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
           }}
           onClose={() => setPreview(null)}
         />
+      )}
+
+      {weaknessOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[9997] flex items-start justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[3px] sm:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="weakness-panel-title"
+        >
+          <button
+            type="button"
+            aria-label="关闭弱点特训"
+            className="absolute inset-0"
+            onClick={() => setWeaknessOpen(false)}
+          />
+          <div className="relative w-full max-w-lg">
+            <WeaknessPanel
+              onClose={() => setWeaknessOpen(false)}
+              onPlayPack={(pack) => {
+                setWeaknessOpen(false);
+                setActive({ redoPackId: pack.id, reviewSessionId: pack.last_session_id || null });
+              }}
+            />
+          </div>
+        </div>,
+        document.body,
       )}
 
       {deleteTarget?.length > 0 && createPortal(

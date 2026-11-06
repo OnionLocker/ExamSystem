@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Pencil, Plus, Target, Trash2, GitBranch, Lightbulb, ShieldAlert, BookOpen } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, Target, Trash2, GitBranch, Lightbulb, ShieldAlert, BookOpen, PanelLeft, Maximize2, Minimize2, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -16,6 +16,7 @@ import {
   mergeFenbiTree,
   methodCardsFor,
   aliasMapFrom,
+  parseFenbiTag,
 } from './fenbiTree.js';
 import DebtDashboard from './DebtDashboard.jsx';
 import ContentPanel from './ContentPanel.jsx';
@@ -24,6 +25,20 @@ import { withContentTree, contentTag, contentTrail, findContentNode } from './co
 
 const OVERRIDE_KEY = 'knowledge_overrides_v1';
 const KAODIAN_CACHE_KEY = 'kaodian_cache_v2';
+const READING_POSITION_KEY = 'knowledge.reading-position.v1';
+
+function loadReadingPosition() {
+  const fallback = { track: 'xingce', view: 'tree', modId: 'shuliang', selectedTag: '数量关系-数学运算-平均数问题' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(READING_POSITION_KEY) || 'null');
+    if (!saved || !['xingce', 'shenlun', 'mine'].includes(saved.track)
+      || !['tree', 'debts'].includes(saved.view) || typeof saved.modId !== 'string' || typeof saved.selectedTag !== 'string') return fallback;
+    if (saved.track !== 'shenlun' && parseFenbiTag(saved.selectedTag)?.moduleId !== saved.modId) return fallback;
+    return saved;
+  } catch {
+    return fallback;
+  }
+}
 
 function loadKaodianCache() {
   try {
@@ -532,6 +547,7 @@ function FenbiTree({ modules, selectedTag, onSelect, filterScored, scoresPending
         >
           <button
             type="button"
+            aria-current={selectedTag === ext.tag ? 'page' : undefined}
             onClick={() => onSelect({ tag: ext.tag })}
             className="min-h-[40px] min-w-0 flex-1 flex items-center justify-between gap-3 py-2 text-left"
           >
@@ -590,6 +606,7 @@ function FenbiTree({ modules, selectedTag, onSelect, filterScored, scoresPending
                                 : 'bg-[#f2e4c4] border-[#e8d5b0] hover:border-[#cbb387]'
                             }`}
                             role="button"
+                            aria-current={selected ? 'page' : undefined}
                             tabIndex={0}
                             onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(leaf); } }}
                             onClick={() => onSelect(leaf)}
@@ -641,11 +658,12 @@ function FenbiTree({ modules, selectedTag, onSelect, filterScored, scoresPending
   );
 }
 
-export default function Knowledge({ onSeedHermes, active = true }) {
-  const [track, setTrack] = useState('xingce');
-  const [view, setView] = useState('tree'); // 'tree' or 'debts'
-  const [modId, setModId] = useState('shuliang');
-  const [selectedTag, setSelectedTag] = useState('数量关系-数学运算-平均数问题');
+export default function Knowledge({ onSeedHermes, active = true, fullscreen = false, onToggleFullscreen }) {
+  const [initialPosition] = useState(loadReadingPosition);
+  const [track, setTrack] = useState(initialPosition.track);
+  const [view, setView] = useState(initialPosition.view); // 'tree' or 'debts'
+  const [modId, setModId] = useState(initialPosition.modId);
+  const [selectedTag, setSelectedTag] = useState(initialPosition.selectedTag);
   const [openId, setOpenId] = useState('');
   const [kaodian, setKaodian] = useState(loadKaodianCache);
   const [scoresReady, setScoresReady] = useState(() => loadKaodianCache().items.length > 0);
@@ -655,11 +673,27 @@ export default function Knowledge({ onSeedHermes, active = true }) {
   const rows = kaodian.items;
   const aliases = kaodian.aliases;
   const detailRef = useRef(null);
+  const pageRef = useRef(null);
+  const directoryRef = useRef(null);
+  const directoryButtonRef = useRef(null);
+  const [directoryOpen, setDirectoryOpen] = useState(() => !fullscreen && window.matchMedia('(min-width: 1200px) and (orientation: landscape)').matches);
+
+  const closeDirectory = () => {
+    setDirectoryOpen(false);
+    directoryButtonRef.current?.focus({ preventScroll: true });
+  };
 
   const persist = (next) => {
     setOverrides(next);
     cloudSet(OVERRIDE_KEY, next);
   };
+
+  useEffect(() => {
+    if (!active) return;
+    try {
+      localStorage.setItem(READING_POSITION_KEY, JSON.stringify({ track, view, modId, selectedTag }));
+    } catch { /* 隐私模式或存储空间不足 */ }
+  }, [active, track, view, modId, selectedTag]);
 
   useEffect(() => {
     const apply = (detail) => {
@@ -731,6 +765,18 @@ export default function Knowledge({ onSeedHermes, active = true }) {
     detailRef.current?.scrollTo({ top: 0 });
   }, [selectedTag]);
 
+  useEffect(() => {
+    if (!active || !directoryOpen) return;
+    const onKey = event => {
+      if (event.key === 'Escape') {
+        setDirectoryOpen(false);
+        directoryButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, directoryOpen]);
+
   const tree = useMemo(() => withContentTree(mergeFenbiTree(rows, aliases), contentTopics), [rows, aliases, contentTopics]);
   const fenbiMod = tree.find((m) => m.id === modId) || tree[0];
   const aliasLookup = useMemo(() => aliasMapFrom(aliases), [aliases]);
@@ -752,6 +798,9 @@ export default function Knowledge({ onSeedHermes, active = true }) {
     tag: selectedTag,
   } : null;
   const sidebarTag = contentNode && contentTopic ? contentTag(contentTopic.tag, contentNode) : selectedTag;
+  useEffect(() => {
+    if (active && directoryOpen) directoryRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, directoryOpen, sidebarTag]);
   const discussContent = (tag, title) => onSeedHermes?.({ knowledgeInstruction:
     `我想和你讨论知识点「${title || tag}」。内容定位：${tag}；所属知识点：${selectedRoot?.tag || tag}。` +
     '先围绕这个知识点交流；只有我明确要求修改时，再更新这一页的内容或细分考法。'
@@ -799,16 +848,33 @@ export default function Knowledge({ onSeedHermes, active = true }) {
     if (nextTrack === 'shenlun') {
       setModId('');
       setSelectedTag('');
+      closeDirectory();
+    } else if (!modId) {
+      setModId(tree[0]?.id || '');
+      setSelectedTag(tree[0]?.children?.[0]?.children?.[0]?.tag || '');
     }
   };
 
   const pill = (active) =>
-    `min-h-[34px] px-4 py-1.5 rounded-full text-xs font-black transition-all ${
+    `min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
       active ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0] border border-[#c4ae7a] text-[#6b5428] hover:border-[#1a1a1a]'
     }`;
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2">
+    <div ref={pageRef} className="knowledge-page h-full min-h-0 flex flex-col gap-2" data-fullscreen={fullscreen}>
+      <header className="knowledge-reader-toolbar">
+        <button ref={directoryButtonRef} type="button" className="knowledge-action knowledge-toolbar-button" aria-expanded={directoryOpen} aria-controls="knowledge-directory" onClick={() => setDirectoryOpen(open => !open)}>
+          <PanelLeft size={18} />目录
+        </button>
+        <div className="knowledge-reader-location"><span>{view === 'debts' ? '知识债' : fenbiMod?.name}</span><strong>{view === 'debts' ? '巩固与复测' : track === 'shenlun' ? '申论' : selectedLeaf?.name || '选择知识点开始学习'}</strong></div>
+        <button type="button" className="knowledge-action knowledge-toolbar-button" aria-pressed={fullscreen} onClick={() => { setDirectoryOpen(false); onToggleFullscreen?.(); }}>
+          {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}{fullscreen ? '退出沉浸' : '沉浸阅读'}
+        </button>
+      </header>
+      <div className="knowledge-workspace" data-directory-open={directoryOpen}>
+        {directoryOpen && <button type="button" className="knowledge-directory-backdrop" tabIndex={-1} aria-label="关闭目录" onClick={closeDirectory} />}
+        <aside ref={directoryRef} id="knowledge-directory" className="knowledge-directory" aria-label="知识点目录" hidden={!directoryOpen}>
+          <div className="knowledge-directory-heading"><strong>学习目录</strong><button type="button" className="knowledge-action" aria-label="收起目录" onClick={closeDirectory}><X size={18} /></button></div>
       <div className="flex-shrink-0 flex flex-wrap items-center gap-1.5">
         {TRACKS.map((t) => (
           <button key={t.id} type="button" onClick={() => selectTrack(t.id)} className={pill(track === t.id)}>
@@ -825,7 +891,7 @@ export default function Knowledge({ onSeedHermes, active = true }) {
           <button
             type="button"
             onClick={() => setView('tree')}
-            className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-bold ${
+            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold ${
               view === 'tree' ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0] border border-[#c4ae7a] text-[#6b5428]'
             }`}
           >
@@ -833,8 +899,8 @@ export default function Knowledge({ onSeedHermes, active = true }) {
           </button>
           <button
             type="button"
-            onClick={() => setView('debts')}
-            className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-bold ${
+            onClick={() => { setView('debts'); closeDirectory(); }}
+            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold ${
               view === 'debts' ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0] border border-[#c4ae7a] text-[#6b5428]'
             }`}
           >
@@ -844,6 +910,49 @@ export default function Knowledge({ onSeedHermes, active = true }) {
       )}
       </div>
 
+      {track !== 'shenlun' && <>
+          <nav aria-label="考试模块" className="knowledge-module-list">
+            {tree.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setView('tree');
+                  setModId(m.id);
+                  const first = m.children?.[0]?.children?.[0];
+                  setSelectedTag(first?.tag || '');
+                  setOpenId('');
+                }}
+                aria-current={m.id === fenbiMod?.id ? 'true' : undefined}
+                className={`min-h-[44px] px-3 py-1 rounded-lg flex items-center justify-between gap-2 text-left ${
+                  m.id === fenbiMod?.id ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0] border border-[#c4ae7a] text-[#6b5428]'
+                }`}
+              >
+                <span className="text-xs font-black min-w-0 truncate">{m.name}</span>
+                <span className={`text-[10px] font-bold ${m.id === fenbiMod?.id ? 'opacity-60' : 'text-slate-400'}`}>
+                  {m.qty}
+                </span>
+              </button>
+            ))}
+          </nav>
+
+            <div className="knowledge-tree">
+              <FenbiTree key={fenbiMod?.id}
+                modules={fenbiMod ? [fenbiMod] : []}
+                selectedTag={sidebarTag}
+                filterScored={track === 'mine'}
+                scoresPending={!scoresReady}
+                onSelect={(leaf) => {
+                  setView('tree');
+                  setSelectedTag(leaf.tag);
+                  setOpenId('');
+                  if (pageRef.current?.clientWidth < 900 || window.matchMedia('(orientation: portrait)').matches) closeDirectory();
+                }}
+              />
+            </div>
+      </>}
+        </aside>
+        <div ref={detailRef} className="knowledge-reader min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-3" tabIndex={-1} aria-label="知识点正文">
       {track === 'shenlun' ? (
         <div className="rounded-3xl bg-[#f5eed8] border border-[#c4ae7a] p-10 text-center text-sm text-slate-600 font-medium">
           申论步骤还没写进老师口径。真题上传并要求补的时候再填。
@@ -852,44 +961,6 @@ export default function Knowledge({ onSeedHermes, active = true }) {
         <DebtDashboard onSeedHermes={onSeedHermes} active={active} />
       ) : (
         <>
-          <nav className="flex-shrink-0 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
-            {tree.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setModId(m.id);
-                  const first = m.children?.[0]?.children?.[0];
-                  setSelectedTag(first?.tag || '');
-                  setOpenId('');
-                }}
-                className={`flex-shrink-0 min-h-[34px] px-3 py-1 rounded-lg flex items-center gap-2 text-center ${
-                  m.id === fenbiMod?.id ? 'bg-[#1a1a1a] text-white' : 'bg-[#e8d5b0] border border-[#c4ae7a] text-[#6b5428]'
-                }`}
-              >
-                <span className="text-xs font-black">{m.name}</span>
-                <span className={`text-[10px] font-bold ${m.id === fenbiMod?.id ? 'opacity-60' : 'text-slate-400'}`}>
-                  {m.qty}
-                </span>
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[18rem_minmax(0,1fr)] gap-3">
-            <div className="min-h-0 max-h-[30vh] xl:max-h-none overflow-y-auto overscroll-contain rounded-2xl border border-[#c4ae7a] bg-[#f5eed8] p-2">
-              <FenbiTree key={fenbiMod?.id}
-                modules={fenbiMod ? [fenbiMod] : []}
-                selectedTag={sidebarTag}
-                filterScored={track === 'mine'}
-                scoresPending={!scoresReady}
-                onSelect={(leaf) => {
-                  setSelectedTag(leaf.tag);
-                  setOpenId('');
-                }}
-              />
-            </div>
-
-            <div ref={detailRef} className="min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
               {selectedRoot ? <ContentPanel key={`${selectedRoot.tag}:${learningTag}`} rootTag={selectedRoot.tag} learningTag={learningTag} selectedTag={selectedTag} onSelect={setSelectedTag} active={active && view === 'tree'} onDiscuss={discussContent}
                 legacy={types.some(t => t.custom || overrides.cards[t.id]) ? <details className="mt-5"><summary className="cursor-pointer text-sm text-slate-500 py-3">原有自定义卡片与笔记（已保留）</summary>{types.filter(t => t.custom || overrides.cards[t.id]).map(t => <TypeCard key={t.id} t={t} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} rows={rows} override={overrides.cards[t.id]} onSave={patch => saveCard(t.id, patch, t.custom)} onDelete={t.custom ? () => removeExtra(t.id) : undefined} scoresPending={!scoresReady} />)}</details> : null}
               /> : <>
@@ -940,10 +1011,10 @@ export default function Knowledge({ onSeedHermes, active = true }) {
                 </section>
               )}
               <Assessment rows={shownAssessments} pending={!scoresReady} error={scoresError} />
-            </div>
-          </div>
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 }

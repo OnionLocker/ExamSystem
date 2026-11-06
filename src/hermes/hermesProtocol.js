@@ -64,7 +64,13 @@ export const debtReviewOf = (instruction) => {
 };
 
 export const extractReview = (text) => {
-  const raw = String(text || '');
+  // 自动附加的文件、diff 里可能含有源码中的复盘标记，不能用来识别附件身份。
+  const raw = String(text || '').split(/\r?\n--- (?:Attached Context|Context Warnings) ---\r?\n/, 1)[0];
+  const speed = raw.match(/\[SPEED_MATH_REVIEW id=([a-f0-9-]{36})\]/);
+  if (speed) {
+    const title = raw.match(/速算练习[^\n]*《([^》]+)》/)?.[1] || '速算练习';
+    return { content: visibleUserText(raw), review: { id: speed[1], kind: 'speedMath', title, label: `速算练习复盘 · ${title}` } };
+  }
   const debt = raw.match(KNOWLEDGE_DEBT_RE);
   if (debt) return { content: visibleUserText(raw), review: debtReviewOf(debt[1]) };
   const marked = raw.match(USER_MESSAGE_RE)?.[1] ?? raw.match(USER_NOTE_RE)?.[1];

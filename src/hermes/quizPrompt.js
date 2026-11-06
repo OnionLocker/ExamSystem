@@ -6,6 +6,11 @@ export function buildQuizPrompt({ text = '', audio = false, projectRoot }) {
   const wantsZiliao = !deferred && /资料分析/.test(spokenText) && ziliaoAction;
   const wantsQuiz = !deferred && (wantsZiliao || /出题|给我出|帮我出|出(?:[一-龥\d几]+)(?:道|个)?题|考考我|测测我|来(?:[一-龥\d几]+)(?:道|个)?题|刷题|AI\s*练题|专项练习|生成.{0,6}练习|(?:我要|我想|继续|针对).{0,12}练|(?:来|出|再来|各来|各出|给我|帮我出?|只练)\s*[\d一二两三四五六七八九十几]{1,3}\s*(?:道|个)(?![年月周])/.test(spokenText));
   const inline = /(?:直接|就).{0,8}(?:聊天|这里).{0,8}(?:发|出|做).{0,4}题/.test(spokenText);
+  const speedMath = /速算|算术专项|计算基本功/.test(spokenText) && (wantsQuiz || ziliaoAction);
+  if (!deferred && !inline && speedMath) return {
+    wantsQuiz: true,
+    quizNudge: `这是速算专项出题请求。先读 ${projectRoot}/hermes-skills/speed-math/SKILL.md，调用 node ${projectRoot}/scripts/speed-math.mjs create '<JSON训练需求>'，共用程序出题和判分，结果出现在侧栏“速算练习”。不要调用资料整卷流水线、quiz_lite或手写算式凑题。题量与类型尊重用户指定；仅支持4—24之间4的倍数，其他题量先说明可用规格。不得把纯算式成绩记作资料分析考点掌握。`,
+  };
   if (deferred || inline || (!wantsQuiz && !audio)) return { wantsQuiz, quizNudge: '' };
 
   if (wantsZiliao) {
@@ -46,6 +51,7 @@ export function buildQuizPrompt({ text = '', audio = false, projectRoot }) {
 
   const script = `python3 ${projectRoot}/scripts/quiz_lite.py`;
   const quizNudge = [
+    `若录音要求速算、算术专项或计算基本功，先读 ${projectRoot}/hermes-skills/speed-math/SKILL.md，使用 node ${projectRoot}/scripts/speed-math.mjs create '<JSON训练需求>'，不走下面的资料整卷或文字题流水线。`,
     audio ? '若录音要求出题，以录音中的模块、知识点、题量和难度为准，执行下面流程。' : '这是出题请求，按用户当前要求交付到 ExamSystem AI 练题。',
     `遵守 ${projectRoot}/AGENTS.md 和 ${projectRoot}/hermes-skills/quiz-pipeline/SKILL.md；只讨论拆分时先讨论，不抢先出题。`,
     '用户指定的模块、知识点、题量、题型和难度优先。点名知识点但未说题量默认5题；仅点政治模块默认10题、常识默认5题。不要套用日练或强行混入其他模块。',

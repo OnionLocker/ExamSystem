@@ -18,6 +18,8 @@ const { default: kaodianRouter } = await import('../server/routes/kaodian.js');
 const alias = '数量关系-数学运算-排列组合';
 const canonical = '数量关系-数学运算-排列组合问题';
 const question = db.prepare('SELECT id FROM questions ORDER BY id LIMIT 1').get();
+const tableOnly = db.prepare("INSERT INTO materials(external_id,content,images) VALUES ('table-only-test','','[\"/table.png\"]')").run();
+db.prepare('UPDATE questions SET material_id=? WHERE id=?').run(tableOnly.lastInsertRowid, question.id);
 db.prepare(
   `UPDATE questions
       SET correct_answer='A', category='数量关系', sub_category='数学运算',
@@ -290,6 +292,8 @@ assert.ok(filtered.length > 0);
 assert.ok(filtered.every((row) => row.category === 'test-1'));
 assert.equal(filtered.find((row) => row.id === sessions[0].id).wrong_count, 1);
 const report = await (await fetch(`http://127.0.0.1:${port}/api/practice/sessions/${sessions[0].id}/report`)).json();
+assert.equal(report.items[0].material.content, '');
+assert.deepEqual(report.items[0].material.images, ['/table.png']);
 const combined = await (await fetch(`http://127.0.0.1:${port}/api/practice/sessions/${sessions[0].id}/md?include=report`)).json();
 assert.deepEqual(combined.report, report);
 assert.equal(fs.readFileSync(combined.path, 'utf8'), combined.markdown);

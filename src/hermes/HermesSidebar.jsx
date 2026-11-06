@@ -134,7 +134,7 @@ export default function HermesSidebar({
                         activeStoredId === session.id
                           ? 'bg-[#1a1a1a] text-white'
                           : 'hover:bg-black/5 text-[#444]'
-                      } ${busy ? 'opacity-50 pointer-events-none' : ''}`}
+                      }`}
                     >
                       <button
                         type="button"
@@ -142,7 +142,6 @@ export default function HermesSidebar({
                           onOpen(session);
                           if (overlay) onClose();
                         }}
-                        disabled={busy}
                         title={session.title || session.id}
                         className={`flex-1 min-w-0 text-left ${touch ? 'px-3 py-3 min-h-12' : 'px-2.5 py-2'}`}
                       >
@@ -159,6 +158,7 @@ export default function HermesSidebar({
                       <button
                         type="button"
                         onClick={(event) => onDelete(event, session.id)}
+                        disabled={busy}
                         title="删除会话"
                         aria-label={`删除会话 ${session.title || session.id}`}
                         className={`${touch
