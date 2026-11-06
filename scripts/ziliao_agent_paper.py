@@ -28,9 +28,11 @@ from kaofa_variants import record_variants
 from ziliao_blueprint import build_blueprint, format_blueprint, plan_slot, pick_themes as pick_blueprint_themes
 from ziliao_assembly import assemble as assemble_paper, issue_assembly
 from ziliao_performance import adaptive_plan, summary as performance_summary
+from ziliao_checklist import paper_repair_targets
 
 ROOT = Path(__file__).resolve().parents[1]
-# 后 28 个按 2020–2026 粤考与 2024–2026 国考、2025 浙苏川真题资料分析材料主题整理。
+# 前 40 个按 2020–2026 粤考与 2024–2026 国考、2025 浙苏川真题资料分析材料主题整理；
+# 后 80 个补充宏观民生、公共服务、农业农村、产业数字、文旅教育健康、治理安全等统计口径。
 THEME_POOL = (
     "农业农村经济与主要农产品产量", "文化和旅游消费与接待游客", "港口货物与集装箱吞吐量", "研发投入与专利授权",
     "城镇新增就业与常住人口", "电力生产与能源消费", "数字经济核心产业与软件信息服务", "海洋生产总值与海洋产业",
@@ -42,6 +44,26 @@ THEME_POOL = (
     "居民人均可支配收入与消费支出", "电信业务收入与移动用户", "电影票房与观影人次", "支付系统业务量",
     "机动车保有量与驾驶人", "专精特新中小企业", "林业资源与湿地保护", "节假日旅游接待",
     "基层群众自治组织与村居委会", "教育事业发展与在校生", "住房公积金缴存与提取", "跨境电商交易规模",
+    "地区生产总值与产业结构", "居民消费价格与商品零售价格", "固定资产投资与民间投资", "普惠小微贷款余额与户数",
+    "税收收入与主体税种", "城乡居民收入差距与转移性收入", "居民消费结构与恩格尔系数", "人口出生率与自然增长率",
+    "老年人口与抚养比", "婚姻登记与离婚登记", "最低生活保障与特困救助", "保障性住房建设与棚改",
+    "城市供水与污水处理", "城市燃气与集中供热", "生活垃圾清运与无害化处理", "空气质量与主要污染物",
+    "地表水水质与饮用水源", "危险废物产生量与利用处置率", "水土流失治理与节水灌溉", "化肥农药使用量与减量",
+    "粮食产量与播种面积", "生猪存栏与猪肉产量", "水产品产量与养殖面积", "农产品质量安全监测合格率",
+    "高标准农田建设面积", "农村自来水普及率与卫生厕所", "农村公路里程与通客车率", "县域商业网点与电商服务",
+    "农作物耕种收综合机械化率", "草原综合植被盖度", "规模以上服务业营业收入", "高技术制造业增加值与投资",
+    "原材料购进价格与出厂价格", "货物运输量与周转量", "城市公共交通客运量", "5G基站与千兆宽带用户",
+    "电子商务交易额与网上零售额", "跨境服务贸易额", "实际使用外资与外资企业数", "对外承包工程与劳务合作",
+    "旅游总收入与A级景区", "星级饭店与民宿接待", "文化及相关产业营业收入", "广播电视节目制作与播出",
+    "新闻出版与出版物发行", "体育产业总规模与增加值", "卫生总费用与个人卫生支出", "基层医疗卫生机构诊疗人次",
+    "传染病报告发病率", "孕产妇死亡率与婴儿死亡率", "养老服务床位与社区养老设施", "托育机构与托位数",
+    "义务教育学校课后服务参与率", "高等教育毕业生就业去向", "职业教育校企合作与实习实训", "特殊教育学校与随班就读",
+    "基础研究经费与科研机构", "技术合同成交额与科技成果转化", "高新技术企业数量与营业收入", "科技企业孵化器与众创空间",
+    "产品质量监督抽查合格率", "特种设备万台事故率", "安全生产事故起数与死亡人数", "职业病报告病例",
+    "火灾起数与直接财产损失", "道路交通事故起数与死亡人数", "刑事案件立案与破案", "律师办理诉讼案件与法律顾问",
+    "公证办理与司法鉴定", "信访事项与化解率", "社区服务设施与社工", "志愿服务队伍与活动",
+    "社会组织数量与从业人员", "福利彩票销售与公益金", "残疾人两项补贴与无障碍改造", "退役军人就业创业与培训",
+    "能源生产结构与清洁能源占比", "原油产量与加工量", "天然气产量与消费量", "单位GDP能耗与能耗强度",
 )
 OLD_SKELETON = ("财政", "工业", "外贸", "进出口", "社会消费品零售")
 REGIONS = ("广东省", "深圳市", "广州市", "佛山市", "东莞市", "珠海市", "惠州市", "中山市", "江门市", "湛江市", "汕头市")
@@ -56,6 +78,28 @@ def import_checked(out, db):
     if proc.returncode:
         raise RuntimeError("审核已通过，但入库失败：" + (proc.stdout + proc.stderr)[-2000:])
     return question_count
+
+
+def assemble_with_repairs(out, paths, slots, source, tier, repair_worker):
+    """整卷冲突按题号回修；已通过的其他篇及材料不重新生成。"""
+    for attempt in range(3):
+        assemble_paper(out, paths, slots, source, tier)
+        try:
+            issue_assembly(out, paths)
+            return
+        except ValueError:
+            targets = paper_repair_targets(json.loads((out / 'questions.json').read_text()))
+            if not targets or attempt == 2:
+                raise
+        grouped = {}
+        for qid, reasons in targets.items():
+            match = re.fullmatch(re.escape(out.name) + r'-(M0[1-4])-Q([1-5])', qid)
+            if not match:
+                raise ValueError(f'整卷回修题号无效：{qid}')
+            grouped.setdefault(match[1], {})[match[2]] = reasons
+        write(out / f'paper-repairs-{attempt + 1}.json', grouped)
+        for mid, repairs in grouped.items():
+            paths[int(mid[1:]) - 1] = repair_worker(mid, repairs)
 
 
 def main():
@@ -90,12 +134,17 @@ def main():
     out = args.resume.resolve() if args.resume else args.output_dir.resolve() / batch_id
     batch_id = out.name
     rng = random.Random(batch_id)
-    adaptive = ({"kind_boost": {}, "variant_boost": {}} if args.no_adaptive
-                else adaptive_plan(args.db.resolve(), today, args.output_dir.resolve()))
-    blueprint = build_blueprint(seed=batch_id, tier=tier, overrides=overrides, adaptive=adaptive,
-                                output_dir=args.output_dir.resolve(), db=args.db.resolve())
+    if args.resume:
+        blueprint = json.loads((out / 'paper-blueprint.json').read_text())
+        tier = blueprint['tier']
+        adaptive = {}
+    else:
+        adaptive = ({"kind_boost": {}, "variant_boost": {}} if args.no_adaptive
+                    else adaptive_plan(args.db.resolve(), today, args.output_dir.resolve()))
+        blueprint = build_blueprint(seed=batch_id, tier=tier, overrides=overrides, adaptive=adaptive,
+                                    output_dir=args.output_dir.resolve(), db=args.db.resolve())
     material_types = blueprint["material_types"]
-    themes = pick_blueprint_themes(THEME_POOL, set(blueprint["recent_themes"]), rng)
+    themes = blueprint['themes'] if args.resume else pick_blueprint_themes(THEME_POOL, set(blueprint["recent_themes"]), rng)
     blueprint["themes"] = themes
     slots = [plan_slot(s) for s in blueprint["slots"]]
     runner.validate_gd_quota(slots, count=20)
@@ -113,10 +162,10 @@ def main():
     out.mkdir(parents=True, exist_ok=bool(args.resume))
     (out / "images").mkdir(exist_ok=bool(args.resume))
     regions = ["广东省"] + rng.sample(REGIONS[1:], 3)
-    tier_focus = {"easy": "难度偏易", "mid": "难度偏易到中", "hard": "难度中到难"}[tier]
+    tier_focus = {"easy": "难度偏易", "mid": "广东省考常规真题难度，重视口径转换、取数与选项辨析，不出大量入门直套题，不刻意拔高", "hard": "难度中到难"}[tier]
     plans = [{"id": f"M{i+1:02}", "track": "gd", "difficulty": tier,
               "format": MATERIAL_TYPES[mtype]["format"], "figure_kind": MATERIAL_TYPES[mtype]["figure_kind"],
-              "material_type": mtype,
+              "material_type": mtype, "reading_profile": MATERIAL_TYPES[mtype]["reading_profile"],
               "theme": f"{regions[i]}{themes[i]}", "theme_key": themes[i], "region": regions[i],
               "count": 5, "slots": slots[i*5:(i+1)*5],
               "focus": (f"真实统计公报信息组织，地名用真实广东地名；{tier_focus}；显示数从高精度底数独立舍入；"
@@ -141,26 +190,34 @@ def main():
     print(f"batch_dir={out}", flush=True)
     from generation_progress import Job
     job = Job(batch_id, module="资料分析", title="资料分析整套", planned=20)
-    worker_runs: list[dict] = []
+    worker_runs: list[dict] = (json.loads((out / 'worker-runs.json').read_text())
+                             if args.resume and (out / 'worker-runs.json').is_file() else [])
 
-    def worker(plan, attempt=1):
+    def worker(plan, attempt=1, repairs=None):
         """单篇流水线（材料员→出题员→篇内审核）在子进程里跑完并签名；失败重跑一次。"""
         mid = plan["id"]
         index = int(mid[1:]) - 1
         work = out / "workers" / mid / batch_id
-        if (work / ".gate.json").is_file():
+        if repairs is None and (work / ".gate.json").is_file():
             try:
                 verify(work)
                 return work
             except Exception:
                 pass
-        if work.exists():
+        if work.exists() and repairs is None:
             work.rename(work.with_name(f"{batch_id}.failed-{time.strftime('%H%M%S')}-{attempt}"))
         cmd = [sys.executable, str(ROOT / "scripts/ziliao_material_pipeline.py"),
                "--plan", str(out / f"{mid}-plan.json"), "--keys", "".join(keys[index * 5:index * 5 + 5]),
                "--out", str(work), "--db", str(args.db.resolve()),
                "--progress", str(out / "workers" / mid / "progress.json")]
-        log = out / f"{mid}-pipeline-{attempt}.log"
+        if repairs is not None:
+            feedback_path = out / f'{mid}-repair-feedback.json'
+            write(feedback_path, repairs)
+            cmd += ['--repair-feedback', str(feedback_path)]
+            existing = json.loads((work / 'questions.json').read_text())
+            cmd[cmd.index('--keys') + 1] = ''.join(q['answer'] for q in existing)
+        suffix = f'paper-repair-{uuid.uuid4().hex[:8]}' if repairs is not None else f'pipeline-{attempt}'
+        log = out / f"{mid}-{suffix}.log"
         (out / "workers" / mid).mkdir(parents=True, exist_ok=True)
         print(f"{mid} pipeline started (attempt {attempt})", flush=True)
         with log.open("w") as handle:
@@ -174,7 +231,7 @@ def main():
         if proc.returncode == 0:
             verify(work)
             return work
-        if attempt < 2:
+        if attempt < 2 and repairs is None:
             return worker(plan, attempt + 1)
         raise RuntimeError(f"{mid} 单篇两次未通过：{record.get('error') or log}")
 
@@ -199,8 +256,8 @@ def main():
         stop.set()
         job.update(stage="整卷闸门", detail="核对单篇签名、内容未改动与整卷规则", progress=92)
         source = runner.batch_source("gd", False, tier, today.strftime("%Y%m%d"))
-        assemble_paper(out, paths, slots, source, tier)
-        issue_assembly(out, paths)
+        assemble_with_repairs(out, paths, slots, source, tier,
+                              lambda mid, repairs: worker(plans[int(mid[1:]) - 1], repairs=repairs))
         passed = True
         if args.import_batch:
             job.update(stage="入库", detail="正在写入题库", passed=20, progress=96)

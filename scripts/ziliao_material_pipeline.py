@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import queue
@@ -35,7 +36,7 @@ from generation_progress import Job  # noqa: E402
 from kaofa_variants import record_variants  # noqa: E402
 from service_node import service_node  # noqa: E402
 from ziliao_material_tools import LETTERS, build_question, finalize_material, mode_of  # noqa: E402
-from ziliao_checklist import KIND_STEM_RULES, material_text_issues, rounding_issues  # noqa: E402
+from ziliao_checklist import KIND_STEM_RULES, stem_rule_for, material_text_issues, rounding_issues, READING_PROFILES  # noqa: E402
 from ziliao_tracks import (MATERIAL_TYPES, ZILIAO_FIGURE_RULES, ZILIAO_INFERENCE_RULES,  # noqa: E402
                            material_question_plan, slot_difficulty_rules, track_material_rules, typical_error_rules)
 
@@ -45,15 +46,15 @@ QUESTION_TRIES = 3
 GATE_TRIES = 3
 
 FIGURE_SHAPE = ("bars的categories为4-8个、line为5-8期，每个series.values为等长非空数字数组；pie只有一个series，"
-                "categories为3-6个部分名称、values为各部分绝对量；table至少6行、至少4列。不要双轴。")
+                "categories为3-6个部分名称、values为各部分绝对量；table至少4行、至少3列。不要双轴。")
 NATURAL = ("数字要像真实统计公报：数值带自然的小数与尾数，不要整十整百或末位全是0/5；"
-           "百分比至少三分之二带一位小数；各分项、各年份有高有低，增速有快有慢。")
+           "计数保持整数，金额和百分比按统计精度取整或保留小数；各分项、各年份有高有低，增速有快有慢。")
 GROUP_RULE = (
     "凡“若干分项加起来等于一个合计”的数据（地区合计、门类合计、全年合计等），写进groups："
     "{\"id\":\"G1\",\"label\":\"2024年××合计\",\"unit\":\"亿元\",\"places\":1,"
     "\"parts\":[{\"label\":\"甲\",\"shown\":\"114.4\"},…]}，parts须穷尽该合计的全部分项（2—8项），shown按places位小数书写。"
     "正文和图表里该合计一律写占位符{{G1}}（图表数值处写字符串\"{{G1}}\"），不要自己算合计——程序会从高精度底数独立舍入后填入，"
-    "因此合计可能与分项相加差0.1左右，这是正常的舍入缺口。至少给1组、至多4组。")
+    "合计按底数独立舍入，允许恰好等于分项和；计数用整数。仅有穷尽分项时提供，至多4组，没有时groups=[]，禁止为凑台账补无关数据。")
 
 class Stats:
     def __init__(self, log: Path):
@@ -69,18 +70,20 @@ class Stats:
 
 
 GENERAL_RULES = """只依据材料数据命题，不用材料外常识；分子分母同口径（同年份、同范围、同单位）。
-题干用广东省考真题口吻，结尾带“（ ）”。
+题干参照2024—2026广东真题，年份、主体、指标和比较对象清楚，减少重复限定。填空写成“增加约（ ）万个”“有（ ）个”；排序和判断也可用冒号，不在问号后追加括号。
+参考问法：2025“社会消费品零售额约为（ ）万亿元”；2026“资料未提及（ ）”“增幅排序正确的是”。不照抄题材与数值。不要为套公式额外编“假设持续增长/未实施政策”的情境，必要假设才保留。
 解析像老师讲题：先写从材料哪里取数，再写算式；算式等号右边写算好的结果，保留两位小数，必须算准；百分数写成“318.7÷1184.3≈26.91%”，不要再写×100。
 解析里不写A、B、C、D等选项字母，也不逐项评价选项；选项文字、顺序和各选项的错误算式由程序根据你给的算式生成。
 干扰项必须是考生真会犯的错并写清错法；禁止“计算失误、估算误差、粗心”这类空话，禁止除以(1+2r)、乘无关系数这类凑数公式。
 算式只含数字与+-*/()；乘方、开方用^（如((a/b)^(1/4)-1)*100），解析正文里写“开4次方”，不写^。"""
 
-NUMERIC_RULES = "正确值不得恰好是整数百分比或整数倍；四个选项两两相对差距至少3%，估算即可区分。"
+NUMERIC_RULES = "选项按题目需要取整或保留小数，显示值互不相同且答案唯一。可用整数百分比，不统一要求3%间距；单位与题干衔接。"
 
 MODE_RULES = {
     "interval": "选项是四个首尾相接的区间，由程序按整齐档位生成；你给正确值算式和3个不同的常见错法算式（结果大小要拉开，有偏大也有偏小），程序会让每个错误区间都对应一种错法。",
     "direction": "选项是“上升了不到X／上升了超过X／下降了不到X／下降了超过X”，由程序生成；你给带符号的正确值算式（下降为负）和1—2个常见错法算式。",
-    "count": "解析逐一列出每个主体或时期的判断算式与结论，再汇总个数；四个个数选项由程序生成。",
+    "count": "解析逐一列出每个主体或时期的依据，再汇总个数；population写被比较对象总数，四个选项由程序生成，不能超出对象总数。",
+    "signed": "两期比重变化：给出带正负号的正确百分点value_expr、另一种常见错法幅度wrong_expr和错法wrong_reason；程序将两种幅度分别配上升、下降组成四项。",
 }
 KIND_RULES = {
     "sort": "选项为四种不同排列（用主体名和“＞”连接），解析逐项算出排序依据的数值。",
@@ -98,7 +101,8 @@ MODE_CONTRACT = {
     "direction": ('{"stem":"…（ ）","analysis":"取数与正确答案的算式","unit":"个百分点或亿元等","decimals":1,'
                   '"value_expr":"带符号的正确值算式","up":"上升了/增加了","down":"下降了/减少了",'
                   '"distractors":[{"expr":"常见错法算式","why":"错法，如直接相减两增速"},…1—2个]}'),
-    "count": '{"stem":"…有几个（ ）","analysis":"逐一判断的算式与结论","value_expr":"正确个数（整数）","unit":"个或项"}',
+    "count": '{"stem":"…有（ ）个","analysis":"逐一判断的依据与结论","value_expr":"正确个数（整数）","population":被比较对象总数,"unit":"个或项"}',
+    "signed": '{"stem":"与…相比，…比重（ ）","analysis":"取数、方向与正确算式","value_expr":"带符号的正确百分点算式","wrong_expr":"另一种常见错误幅度算式","wrong_reason":"错法依据","unit":"个百分点","decimals":1}',
     "choice": ('{"stem":"…（ ）","options":[{"text":"选项内容","why":"成立或不成立的依据"},…共4个],"correct":正确选项序号0-3,'
                '"analysis":"用[1][2][3][4]指代四个选项逐项分析，每项写出取数与算式"}'),
     "chart": ('{"stem":"下列哪幅图最能准确反映……（ ）","analysis":"正确图各点的算式与走势",'
@@ -168,9 +172,8 @@ def ask(role: str, prompt: str, max_tokens: int = 12000) -> dict:
 
 # ---------------------------------------------------------------- 材料
 def material_needs(plan: dict) -> str:
-    judge = next((s for s in plan["slots"] if s.get("kind") == "judge"), {})
-    extra = (f"第{next(i for i, s in enumerate(plan['slots'], 1) if s.get('kind') == 'judge')}题综合分析的考查组合是："
-             f"{judge['judge_mix']}材料须提供能支撑这种判断的数据。" if judge.get("judge_mix") else "")
+    extra = "".join(f"第{i}题综合分析的考查组合是：{slot['judge_mix']}材料须提供对应依据。"
+                    for i, slot in enumerate(plan["slots"], 1) if slot.get("kind") == "judge" and slot.get("judge_mix"))
     return plan["question_plan"] + extra
 
 
@@ -188,9 +191,23 @@ def material_prompt(plan: dict) -> str:
 只输出JSON：{{"content":"正文","figure":{{"kind":"{kind}","title":"…","unit":"…","headers":[],"rows":[],"categories":[],"series":[]}},"groups":[…]}}"""
 
 
+def material_word_budget(plan: dict, previous: dict) -> str:
+    """修复时把当前字数和剩余额度直接写明，避免模型盲删数据或继续写长。"""
+    lo, hi, _ = READING_PROFILES.get(str(plan.get("reading_profile") or ""), (0, 0, 0))
+    if not hi:
+        return ""
+    count = len(re.sub(r"\s+", "", str((previous or {}).get("content") or "")))
+    if count > hi:
+        return f"当前正文{count}字，已超上限{hi}字{count - hi}字，删减可压缩的表述，不要删题目要用的数据。"
+    if count < lo:
+        return f"当前正文{count}字，比下限{lo}字少{lo - count}字，用材料自身的分项或背景补足。"
+    return f"当前正文{count}字，上限{hi}字，还可写{hi - count}字。"
+
+
 def material_repair_prompt(plan: dict, previous: dict, issues: list[str]) -> str:
     return (f"你是资料分析材料员。下面是你上一版材料（JSON），未通过检查。只修正列出的问题，其余保持不变；"
             f"合计仍用占位符{{{{G1}}}}，groups规则不变。\n{GROUP_RULE}\n{NATURAL}\n"
+            f"{material_word_budget(plan, previous)}\n"
             f"本篇题目所需数据：{material_needs(plan)}\n上一版：{json.dumps(previous, ensure_ascii=False)}\n"
             f"问题：\n- " + "\n- ".join(issues) + "\n只输出修正后的完整JSON（content、figure、groups）。")
 
@@ -206,9 +223,9 @@ def issues_of(result: dict) -> list[str]:
 def local_material_issues(trial: Trial, candidate: dict) -> list[str]:
     """与 Trial.submit_material 的本地检查一致，先在不花审核请求的情况下拦掉。"""
     kind = runner.figure_kind(trial.plan)
-    if (not candidate.get("content") or (candidate.get("figure") or {}).get("kind") != kind
+    if ((candidate.get("figure") or {}).get("kind") != kind
             or not runner.valid_material({"material": candidate})):
-        return [f"须非空正文和指定figure.kind={kind}，图表规格见要求"]
+        return [f"须有效材料和指定figure.kind={kind}，图表规格见要求"]
     return (runner.material_realism_errors(candidate, track="gd", long_text=trial.plan["format"] == "text")
             + rounding_issues(candidate) + material_text_issues(candidate) + trial.figure_shape_issues(candidate))
 
@@ -220,6 +237,8 @@ def make_material_and_drafts(trial: Trial, plan: dict, slots: list[dict], stats:
     for attempt in range(1, MATERIAL_TRIES + 1):
         try:
             candidate = finalize_material(raw, rng)
+            if plan.get("reading_profile"):
+                candidate["reading_profile"] = plan["reading_profile"]
             issues = local_material_issues(trial, candidate)
         except Exception as exc:
             candidate, issues = None, [f"{type(exc).__name__}: {exc}"]
@@ -257,7 +276,8 @@ def precheck_images(out: Path) -> None:
         pass  # 只是提前缓存，失败了篇内审核会照常检查
 
 
-def align_answers(trial: Trial, slots: list[dict], raws: dict[int, dict], planned: list[str], stats: Stats) -> None:
+def align_answers(trial: Trial, slots: list[dict], raws: dict[int, dict], planned: list[str], stats: Stats,
+                  locked: set[int] | None = None) -> None:
     """让本篇答案字母组合与蓝图一致。先算出每题实际能落到哪些字母（区间要隔开错法、个数按数值排，
     不是每个位置都可行），再找改动最少的分配；纯程序计算，不调模型。"""
     n = len(slots)
@@ -268,6 +288,9 @@ def align_answers(trial: Trial, slots: list[dict], raws: dict[int, dict], planne
     reachable: dict[int, dict[str, str]] = {}
     unnatural: set[tuple[int, str]] = set()  # 数值题只有打乱升序才能落到的字母，尽量不用
     for i in ids:
+        if locked and i in locked:
+            reachable[i] = {current[i]: current[i]}
+            continue
         options = {}
         for key in LETTERS:
             try:
@@ -322,7 +345,7 @@ def slot_rules(slot: dict) -> str:
                 if slot.get("judge_form") == "计数" else "四个选项各是一句陈述。")
         return (f"题干必须以「{slot.get('judge_stem')}」开头，不得改成其他问法。{form}"
                 f"考查组合：{slot.get('judge_mix') or ''}每句陈述都能用材料数据核算，解析每句写出取数与算式，"
-                "至少两句需要计算；错误的陈述必须确实不成立，解析写“不成立/与材料不符”，不要写“无法判断”（除非确实缺数据）；"
+                "涉及计算的陈述给算式，直接查找给原文依据；错误的陈述必须确实不成立，解析写“不成立/与材料不符”，不要写“无法判断”（除非确实缺数据）；"
                 "“百分点与百分比”“累计当当年”“缺数据无法比较”这类文字陷阱至多一句。\n"
                 + ZILIAO_INFERENCE_RULES)
     if slot.get("quick"):
@@ -331,8 +354,9 @@ def slot_rules(slot: dict) -> str:
     parts = [slot_difficulty_rules("gd", slot), typical_error_rules(slot)]
     if kind != "multiple" and "倍" not in str(slot.get("kaofa_variant_name") or ""):
         parts.append("不要问成“是……的多少倍”，按本题题型的常规问法设问。")
-    if kind in KIND_STEM_RULES:
-        parts.append(KIND_STEM_RULES[kind][1] + "。")
+    stem_rule = stem_rule_for(slot)
+    if stem_rule:
+        parts.append(stem_rule[1] + "。")
     if mode == "numeric":
         parts.append(NUMERIC_RULES)
     parts.append(MODE_RULES.get(mode, "") + KIND_RULES.get(kind, ""))
@@ -360,16 +384,19 @@ def material_view(material: dict) -> str:
 def question_prompt(material: dict, slots: list[dict], index: int) -> str:
     slot, mode = slots[index - 1], mode_of(slots[index - 1])
     others = "；".join(f"第{i}题 {slot_label(s)}" for i, s in enumerate(slots, 1) if i != index)
+    profile = material.get("reading_profile")
+    source_rule = ("本题必须读取图表独有数据，正文不足以单独作答。" if profile in READING_PROFILES and index <= READING_PROFILES[profile][2] else "")
     return f"""你是资料分析出题员，只出本篇第{index}题。材料已冻结，不得修改任何数字、单位或口径。
 {material_view(material)}
 
 本题要求：{slot.get('brief') or ''}
 {slot_rules(slot)}
 {placement_hint(slot)}
+{source_rule}
 本篇其他题（不要和它们求同一个量，也不要泄露它们的答案）：{others}
 
 {GENERAL_RULES}
-只输出这一道题的JSON：{MODE_CONTRACT[mode]}"""
+只输出这一道题的JSON，额外写data_source为text/figure/both，供独立审核核对实际取数：{MODE_CONTRACT[mode]}"""
 
 
 def question_repair_prompt(material: dict, slots: list[dict], index: int, previous: dict, issues: list[str],
@@ -421,6 +448,8 @@ def settle(trial: Trial, slots: list[dict], raws: dict[int, dict], targets, stat
                     failures.pop(i)
         for i, reasons in failures.items():
             stats.reject(stage, f"Q{i}", reasons)
+        if set(failures) - set(targets):
+            raise RuntimeError('本地检查要求修改回修范围外的题，保留现场并停止：' + json.dumps(failures, ensure_ascii=False))
         if not todo:
             return
         if attempt > QUESTION_TRIES:
@@ -463,7 +492,8 @@ def gate_failures(trial: Trial, result: dict) -> tuple[dict[int, list[str]], lis
     return per_question, other
 
 
-def run_gate(trial: Trial, slots: list[dict], raws: dict[int, dict], stats: Stats, job, planned: list[str]) -> None:
+def run_gate(trial: Trial, slots: list[dict], raws: dict[int, dict], stats: Stats, job, planned: list[str],
+             locked: set[int] | None = None) -> None:
     for attempt in range(1, GATE_TRIES + 1):
         job.update(stage="篇内审核", detail=f"第{attempt}轮：盲解、考官、视觉质检", progress=75 + attempt * 5)
         result = trial.review()
@@ -479,6 +509,8 @@ def run_gate(trial: Trial, slots: list[dict], raws: dict[int, dict], stats: Stat
             per_question, other = gate_failures(trial, result)
         for i, reasons in per_question.items():
             stats.reject("gate", f"Q{i}", reasons)
+        if locked and locked.intersection(per_question):
+            raise RuntimeError('篇内复核要求修改原已通过题，保留现场并停止：' + json.dumps(per_question, ensure_ascii=False))
         if other:
             stats.reject("gate", "整篇", other)
         if attempt == GATE_TRIES or not per_question:
@@ -489,7 +521,7 @@ def run_gate(trial: Trial, slots: list[dict], raws: dict[int, dict], stats: Stat
             i: question_repair_prompt(trial.material, slots, i, raws.get(i, {}), reasons + other, siblings)
             for i, reasons in sorted(per_question.items())}))
         settle(trial, slots, raws, per_question, stats, job, "question_check")
-        align_answers(trial, slots, raws, planned, stats)
+        align_answers(trial, slots, raws, planned, stats, locked=locked)
 
 
 # ---------------------------------------------------------------- 入口
@@ -508,7 +540,7 @@ def plan_from_blueprint(seed: str, material: int, db: Path) -> tuple[dict, list[
     region = "广东省" if material == 0 else rng.choice(REGIONS[1:])
     plan = {"id": f"M{material + 1:02}", "track": "gd", "difficulty": blueprint["tier"],
             "format": MATERIAL_TYPES[mtype]["format"], "figure_kind": MATERIAL_TYPES[mtype]["figure_kind"],
-            "material_type": mtype, "theme": f"{region}{themes[material]}", "theme_key": themes[material],
+            "material_type": mtype, "reading_profile": MATERIAL_TYPES[mtype]["reading_profile"], "theme": f"{region}{themes[material]}", "theme_key": themes[material],
             "region": region, "count": 5, "slots": slots,
             "question_plan": material_question_plan(mtype, slots), "figure_shape": MATERIAL_TYPES[mtype]["figure_shape"],
             "focus": "真实统计公报信息组织，地名用真实广东地名；显示数从高精度底数独立舍入", "chart_tasks": []}
@@ -533,7 +565,7 @@ def material_types_for(fmt: str | None) -> tuple[str, ...]:
 def base_plan(material_id: str, mtype: str, tier: str, theme: str, region: str, slots: list[dict]) -> dict:
     return {"id": material_id, "track": "gd", "difficulty": tier,
             "format": MATERIAL_TYPES[mtype]["format"], "figure_kind": MATERIAL_TYPES[mtype]["figure_kind"],
-            "material_type": mtype, "theme": f"{region}{theme}", "theme_key": theme, "region": region, "count": len(slots),
+            "material_type": mtype, "reading_profile": MATERIAL_TYPES[mtype]["reading_profile"], "theme": f"{region}{theme}", "theme_key": theme, "region": region, "count": len(slots),
             "slots": slots, "question_plan": material_question_plan(mtype, slots),
             "figure_shape": MATERIAL_TYPES[mtype]["figure_shape"],
             "focus": "真实统计公报信息组织，地名用真实广东地名；显示数从高精度底数独立舍入", "chart_tasks": []}
@@ -714,18 +746,23 @@ class FileProgress:
 
 
 def run_pipeline(plan: dict, keys: list[str], out: Path, db: Path, do_import: bool = False,
-                 progress_file: Path | None = None) -> dict:
+                 progress_file: Path | None = None, *, repairs: dict | None = None) -> dict:
     global CALL_DIR
     batch_id = out.name
     stats = Stats(out.parent / f"{batch_id}.calls")
     out.parent.mkdir(parents=True, exist_ok=True)
-    stats.log.unlink(missing_ok=True)
+    if repairs is None:
+        stats.log.unlink(missing_ok=True)
     os.environ["MODEL_CALL_LOG"] = str(stats.log)
     os.environ["EXAM_DB"] = str(db)
     n = len(plan["slots"])
     if len(keys) != n:
         raise ValueError(f"答案字母{len(keys)}个，槽位{n}个")
-    trial = Trial(out, db, plan)
+    if repairs is not None:
+        if not repairs or any(not str(i).isdigit() or not 1 <= int(i) <= n for i in repairs):
+            raise ValueError('回修须指定本篇有效题号和原因')
+        shutil.copytree(out, out.with_name(f'{batch_id}.before-repair-{uuid.uuid4().hex[:8]}'))
+    trial = Trial(out, db, plan, resume=repairs is not None)
     CALL_DIR = out / "calls"
     HEDGES.clear()
     (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -735,15 +772,25 @@ def run_pipeline(plan: dict, keys: list[str], out: Path, db: Path, do_import: bo
     rng = random.Random(batch_id + plan["id"])
     error, imported = None, 0
     try:
-        progress.update(stage="材料", detail="材料员撰写中", progress=5)
-        raws = make_material_and_drafts(trial, plan, slots, stats, progress, rng)
+        locked = set(range(1, n + 1)) - {int(i) for i in repairs} if repairs is not None else set()
+        if repairs is None:
+            progress.update(stage="材料", detail="材料员撰写中", progress=5)
+            raws = make_material_and_drafts(trial, plan, slots, stats, progress, rng)
+            targets = range(1, n + 1)
+        else:
+            targets = [int(i) for i in repairs]
+            siblings = [q['stem'] for q in trial.questions.values()]
+            raws = ask_many('question_repair', {
+                int(i): question_repair_prompt(trial.material, slots, int(i),
+                    trial.questions[f'{trial.material_id}-Q{i}'], reasons, siblings)
+                for i, reasons in repairs.items()})
         mark = time.monotonic()
         progress.update(stage="出题", detail=f"{n}题初稿已出，本地校验中", progress=45)
-        settle(trial, slots, raws, range(1, n + 1), stats, progress, "question_check")
-        align_answers(trial, slots, raws, keys, stats)
+        settle(trial, slots, raws, targets, stats, progress, "question_check")
+        align_answers(trial, slots, raws, keys, stats, locked=locked)
         stats.stages["出题"] = round(time.monotonic() - mark, 1)
         mark = time.monotonic()
-        run_gate(trial, slots, raws, stats, progress, keys)
+        run_gate(trial, slots, raws, stats, progress, keys, locked=locked)
         stats.stages["篇内审核"] = round(time.monotonic() - mark, 1)
         if do_import:
             progress.update(stage="入库", detail="写入题库", progress=96)
@@ -789,7 +836,10 @@ def main() -> int:
     parser.add_argument("--keys", help="worker 模式：本篇5题的预分配答案字母，如 ABCDA")
     parser.add_argument("--out", type=Path, help="worker 模式：单篇产物目录（目录名即批次号）")
     parser.add_argument("--progress", type=Path, help="worker 模式：进度文件")
+    parser.add_argument('--repair-feedback', type=Path, help='worker模式：只回修指定题号，保留材料和其余题')
     args = parser.parse_args()
+    if args.repair_feedback and not args.plan:
+        parser.error('--repair-feedback 只能用于 --plan worker模式')
     db = args.db.resolve()
     if args.plan:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
@@ -797,7 +847,7 @@ def main() -> int:
         if not (args.keys and args.out) or len(args.keys) != width:
             parser.error(f"worker 模式须同时给 --plan、--keys（{width}个字母）与 --out")
         summary = run_pipeline(plan, list(args.keys), args.out.resolve(), db, False,
-                               args.progress)
+                               args.progress, repairs=json.loads(args.repair_feedback.read_text()) if args.repair_feedback else None)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0 if summary["passed"] else 1
     if args.batch_id and not re.fullmatch(r"[\w-]{1,160}", args.batch_id):

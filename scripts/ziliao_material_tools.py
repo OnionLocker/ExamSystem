@@ -17,9 +17,9 @@ PLACEHOLDER = re.compile(r"\{\{\s*(G\d+)\s*\}\}")
 
 
 def build_rounding(groups: list, rng: random.Random) -> tuple[list[dict], dict[str, str]]:
-    """从分项展示值反推高精度底数，独立舍入出合计；至少一组保留真实舍入缺口。"""
-    if not isinstance(groups, list) or not groups:
-        raise ValueError("缺少groups：至少给1组穷尽分项及其合计占位符")
+    """从展示值建立底数并独立舍入合计；计数保留整数，不强造舍入差。"""
+    if not isinstance(groups, list):
+        raise ValueError("groups须为数组；没有穷尽分项时写空数组")
     built, totals = [], {}
     for group in groups:
         places = int(group["places"])
@@ -29,11 +29,11 @@ def build_rounding(groups: list, rng: random.Random) -> tuple[list[dict], dict[s
             raise ValueError(f"{group.get('id')}：分项须为2—24项")
         best = None
         for _ in range(400):
-            raws = [s + Decimal(rng.randint(-49, 49)) * quantum / 100 for s in shown]
+            raws = [s if places == 0 else s + Decimal(rng.randint(-49, 49)) * quantum / 100 for s in shown]
             total_raw = sum(raws)
             total_shown = total_raw.quantize(quantum, rounding=ROUND_HALF_UP)
             best = (raws, total_raw, total_shown)
-            if sum(shown) != total_shown:
+            if places == 0 or sum(shown) != total_shown:
                 break
         raws, total_raw, total_shown = best
         totals[str(group["id"])] = str(total_shown)
@@ -81,9 +81,13 @@ def mode_of(slot: dict) -> str:
         return "count"
     if slot.get("quick") or skip_calculation(slot) or kind in ("text_reading",):
         return "choice"
+    if kind == "share_change" and slot.get("kaofa_variant_name") == "两期比重升降判断":
+        return "signed"
     from ziliao_blueprint import entity_answer
     if entity_answer(slot):  # “下列哪个最高”“占比上升的是”：选项是主体名称，不是数值
         return "choice"
+    if kind == "share_change":
+        return "signed"
     return "numeric"
 
 
@@ -220,6 +224,8 @@ def build_question(raw: dict, slot: dict, index: int, material_id: str) -> tuple
     question = {"external_id": qid, "category": "资料分析", "question_type": "single", "material_id": material_id,
                 "tags": [slot["tag"]], "difficulty": int(slot.get("difficulty_score") or 2), "family": slot.get("family")}
     calc = {"question_id": qid}
+    if raw.get("data_source") in ("text", "figure", "both"):
+        question["data_source"] = raw["data_source"]
     if mode == "numeric":
         decimals = int(raw.get("decimals") if raw.get("decimals") is not None else 1)
         unit = str(raw.get("unit") or "")
@@ -260,14 +266,44 @@ def build_question(raw: dict, slot: dict, index: int, material_id: str) -> tuple
                  for expr, why, v in traps]
         explanation = (analysis + f"\n算得{pretty(raw['value_expr'])}≈{value:.{decimals + 1}f}，"
                        f"对应“{texts[hit]}”，故选{LETTERS[hit]}项。" + ("\n" + "；".join(lines) + "。" if lines else ""))
+    elif mode == "signed":
+        expr, wrong = str(raw["value_expr"]), str(raw["wrong_expr"])
+        value, trap = evaluate(expr), evaluate(wrong)
+        decimals, unit = int(raw.get("decimals", 1)), str(raw.get("unit") or "个百分点")
+        if not value or not trap or number_text(abs(value), decimals) == number_text(abs(trap), decimals):
+            raise ValueError("升降题须有两种显示后仍不同的非零幅度")
+        magnitudes = [(expr, value, True), (wrong, trap, False)]
+        if position >= 2:
+            magnitudes.reverse()
+        signs = (1, -1) if (value > 0) == (position % 2 == 0) else (-1, 1)
+        options, lines = [], []
+        for source, magnitude, is_correct in magnitudes:
+            for sign in signs:
+                key = LETTERS[len(options)]
+                expression = source if (magnitude > 0) == (sign > 0) else f"(-1)*({source})"
+                text = ("上升约" if sign > 0 else "下降约") + number_text(abs(magnitude), decimals) + unit
+                options.append({"key": key, "text": text})
+                calc.setdefault("options", {})[key] = calc_value(expression)
+                ok = is_correct and (sign > 0) == (value > 0)
+                why = "为正确答案" if ok else ("升降方向判断相反" if is_correct else str(raw.get("wrong_reason") or "将两增速之差当作比重变化"))
+                lines.append(f"{key}项：{pretty(expression)}≈{evaluate(expression):.2f}，{why}。")
+                if ok:
+                    question["answer"] = key
+        calc.update(correct=calc_value(expr), tolerance=1e-9)
+        explanation = analysis + "\n" + "\n".join(lines)
     elif mode == "count":
-        value = int(round(evaluate(raw["value_expr"])))
-        start = max(1 if value >= 1 else 0, value - position)
+        value = evaluate(raw["value_expr"])
+        population = raw.get("population")
+        if type(population) is not int or population < 3 or value != int(value) or not 0 <= value <= population:
+            raise ValueError("计数题须给出population（所列对象总数，至少3）及范围内的整数答案")
+        value = int(value)
+        start = min(max(1 if value >= 1 and population >= 4 else 0, value - position), population - 3)
         counts = list(range(start, start + 4))
         unit = str(raw.get("unit") or "个")
-        options = [{"key": k, "text": f"{c}{unit}"} for k, c in zip(LETTERS, counts)]
+        option_unit = "" if re.search(r"[（(]\s*[）)]\s*[个项类年种家]", stem) else unit
+        options = [{"key": k, "text": f"{c}{option_unit}"} for k, c in zip(LETTERS, counts)]
         question["answer"] = LETTERS[counts.index(value)]
-        calc.update(correct=value, options={k: c for k, c in zip(LETTERS, counts)}, tolerance=1e-9)
+        calc.update(correct=value, options={k: c for k, c in zip(LETTERS, counts)}, tolerance=1e-9, population=population)
         explanation = analysis + f"\n满足条件的共{value}{unit}，故选{question['answer']}项。"
     elif mode == "choice":
         given = raw.get("options") or []

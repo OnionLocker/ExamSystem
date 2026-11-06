@@ -4,7 +4,10 @@ import math
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
-VERSION = "gd-agent-v2"
+VERSION = "gd-agent-v3"
+DETAIL_MAX = 6
+READING_PROFILES = {"text": (320, 800, 0), "table_only": (0, 60, 5),
+                    "chart": (0, 300, 3), "mixed": (0, 500, 1)}
 GD_PLACES = ("广东", "广州", "深圳", "珠海", "汕头", "佛山", "韶关", "湛江", "肇庆", "江门", "茂名", "惠州",
              "梅州", "汕尾", "河源", "阳江", "清远", "东莞", "中山", "潮州", "揭阳", "云浮", "珠三角", "粤东",
              "粤西", "粤北", "大湾区", "横琴", "前海", "南沙")
@@ -19,7 +22,7 @@ CONTRIVED = (
 ARITH = re.compile(r"\d(?:\.\d+)?\s*[%％]?\s*\)?\s*[×÷*/+＋\-−－]\s*\(?\s*\d")
 MATERIAL_RULES = """材料验收清单：
 先生成多一至两位小数的原创底层金额，按同一底数推导总计，再把各数分别四舍五入到公报显示精度。
-不要求每组都有缺口，但本篇至少保留一组有真实舍入缺口的穷尽分项，不能直接给合计加0.1造假。
+有穷尽分项才提供舍入台账，允许展示分项和等于合计；不得为凑台账添加无关指标，不能直接给合计加0.1造假。计数保持整数。
 地名用广东省及其地市真实名称；禁止G省、S市、某省等占位，禁止“本次统计范围严格限定为”等人造口径句。
 不穷尽的部分列举不得当作舍入缺口。面向考生的材料不要写现价口径或四舍五入分项差异的附注。
 material额外携带rounding_checks数组（仅供验收，不给考生看），每组格式：
@@ -31,18 +34,18 @@ material额外携带rounding_checks数组（仅供验收，不给考生看），
 正文与图表内的全部总分关系都要核对，台账不能代替统计口径审查。
 审查增长率反推时也须尊重显示精度，不能通过更改答案或放宽容差掩盖不自洽。"""
 
-QUESTION_RULES = """新增轨A质量清单：
+QUESTION_RULES = f"""新增轨A质量清单：
 问比重、占比、利润率等比率的两期变化，使用“上升/下降多少个百分点”，不问这些比率本身相对增长百分之几。
 growth槽可问营业收入/利润额等绝对指标的同比增长率，不可为了百分点问法偷换槽位/主标签。
 混合槽如问两部分的倍数关系，正确结果不得精确或按选项精度近似落成整数倍（例如5.0倍）；
 不能微调标答，须依据合理底层数据更换取数对象或重设材料。优先自然混合加权增速，避免反推整数配比。
 四个选项的错误路径须可实际复现；禁止审核用“计算失误/取数错误”等泛话替缺乏依据的干扰项辩护。
 计算题解析须逐个写“X项：错误算式=结果”，程序会检查每个错误选项字母后紧跟算式；解析出现“计算失误/估算误差/粗心”即退回。
-数值选项两两相对差距须≥3%；比重、增长率、平均数类正确值不得是整数百分比，倍数类正确值不得是整数倍。
-图表篇至少两个只在图表出现的数据须写进本篇解析算式；年均增长题须用图中至少两个年份数据。
+数值选项按真题需要取整或保留小数，显示值须不同且答案唯一；不统一要求3%间距，不禁止整数百分比。
+图表主导篇多数题必须读取图表；图文混合篇按计划分工。解析明确取数位置，不得重复正文数字冒充读图。
 问“高/低多少个百分点”的题，任何干扰项都不得等于两增速的相对比值（如7.4%与5.0%时的48.0%、1.48倍），否则按相对比较也成立形成双答案。
-细节查找、纯读数、读图排序（无需计算即可得出排名或数值）全卷至多1题。
-综合分析每题解析至少两处写出算式；百分点/累计/缺数据三类文字陷阱每篇至多一句、全卷至多两篇使用。
+直接查找、文字理解和读图题按广东真题安排，同篇可有两题，全卷至多{DETAIL_MAX}题。
+综合分析逐项给材料依据，涉及计算的陈述给算式；不强制每篇末题综合判断，不强制四篇问法不同。
 解析中明确列出的纯数字算式须与写出的结果在展示精度内一致。按舍入后的增速反推基期，
 结果可能与图表直接给的上年数略有不同；不得把图表旧数伪写成反推算式的计算结果。
 选项图只用于槽位kind=chart_match的图表匹配题：四个选项都给figure数据，图中不标数值，正确图须与材料算出的值一致，干扰图凭形状可区分。饼图每一块都必须为正数且占比不低于8%，不得把某一块写成0。
@@ -50,10 +53,10 @@ growth槽可问营业收入/利润额等绝对指标的同比增长率，不可�
 
 
 def rounding_issues(material):
-    errors, gaps = [], []
+    errors = []
     groups = material.get("rounding_checks")
-    if not isinstance(groups, list) or not 1 <= len(groups) <= 12:
-        return ["缺少1—12组可复算rounding_checks；至少一组须有真实舍入缺口"]
+    if not isinstance(groups, list) or len(groups) > 12:
+        return ["须提供rounding_checks数组；没有穷尽分项时写空数组"]
     visible = str(material.get("content") or "") + json.dumps(material.get("figure") or {}, ensure_ascii=False)
     numbers = {Decimal(s) for s in re.findall(r"-?\d+(?:\.\d+)?", visible)}
     for group in groups:
@@ -77,11 +80,8 @@ def rounding_issues(material):
                     raise ValueError(f"{item['label']}显示值不在正文或图表中")
             if sum(Decimal(str(p["raw"])) for p in parts) != Decimal(str(total["raw"])):
                 raise ValueError("底层分项之和不等于底层总计，禁止人为改合计")
-            gaps.append(sum(Decimal(str(p["shown"])) for p in parts) - Decimal(str(total["shown"])))
         except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
             errors.append(f"舍入台账无效：{exc}")
-    if not any(gaps):
-        errors.append("全部展示分项恰好等于合计；本篇须从高精度底数独立舍入保留一组真实缺口")
     if re.search(r"按现价|现价名义|现价计算|现行价格|四舍五入|分项之和与总计略有差异", str(material.get("content") or "")):
         errors.append("不要在材料中写现价口径或四舍五入分项差异的附注")
     return errors
@@ -132,7 +132,7 @@ def material_text_issues(material):
         errors.append(f"材料含人造口径句或命题提示「{ARTIFICIAL.search(content)[0]}」；按统计公报自然行文")
     percents = re.findall(r"(\d+(?:\.\d+)?)\s*[%％]", visible)
     integers = [p for p in percents if "." not in p]
-    if len(percents) >= 4 and len(integers) * 3 > len(percents):
+    if material.get("reading_profile") is None and len(percents) >= 4 and len(integers) * 3 > len(percents):
         errors.append(f"材料百分比过整：{len(integers)}/{len(percents)}个为整数百分比，至少三分之二应带小数")
     return errors
 
@@ -182,14 +182,39 @@ KIND_STEM_RULES = {
     "share_change": (r"比重|占比|份额", "比重变化题须问比重的两期变化"),
     "percentage_point": (r"百分点", "百分点题须在题干或选项使用“个百分点”"),
     "average_diff": (r"平均|人均|户均|均价|每(?:个|家|人|户|件|吨|亩|台|辆|艘|项|笔|次|架|名)", "平均数差值题须问平均数（人均、平均每…）的差值或比较"),
-    "count": (r"几个|几项|几类|几年|几种|几家|有几|多少个", "计数题须问“有几个/几项”"),
+    "count": (r"几个|几项|几类|几年|几种|几家|有几|多少个|有\s*[（(]\s*[）)]\s*[个项类年种家]", "计数题须问“有几个”或“有（ ）个”"),
     "sort": (r"排序|排列|从高到低|从大到小|从多到少|由高到低|由大到小", "排序题须要求按某指标排序"),
     "projection": (r"如|若|假设|保持|按此|照此", "假设推算题须写明假设条件"),
     "delta_share": (r"增量|增加值|增长量|贡献|拉动|新增", "增量占比题须问增量占比、贡献率或拉动"),
     "cumulative": (r"累计|月均|日均|当月|季度|[一二三四]季度|\d+\s*[~～—\-－至]\s*\d+\s*月", "累计题须涉及累计、当月、季度或月均"),
-    "text_reading": (r"未提及|不包括|不属于|主题|原因|表述|说法|符合|关于", "文字理解题须问资料未提及、原因不包括或表述是否符合原文"),
     "chart_match": (r"图", "图表匹配题须问哪幅图最能反映"),
 }
+
+# 文字理解按蓝图分配的变式分派措辞：中心理解型和细节判断题各用各的词表。
+# 2026-11-06 修正：原来只按 kind 查一张细节判断词表，分配给 text-theme 的题写
+# 「围绕/聚焦/目标」全被误退，只能靠猜「主题」两个字才过。
+TEXT_READING_STEM_RULES = {
+    "text-theme": (
+        r"主题|主要介绍|主要说明|中心|围绕|聚焦|重点|议题|领域|方面|目标|旨在|意在|说明",
+        "文字理解题（中心理解）：须问材料的主题、中心、面向的领域或目标，不做计算"),
+    "text-not-mentioned": (
+        r"未提及|未提到|没有提到|不包括|不属于|原因",
+        "文字理解题（细节判断）：须问资料未提及的内容或原因不包括哪项"),
+}
+TEXT_READING_DEFAULT_STEM_RULE = (
+    r"未提及|未提到|没有提到|不包括|不属于|原因|主题|主要介绍|主要说明|中心|围绕|聚焦|重点|议题|领域|目标|旨在|意在|说明"
+    r"|表述|说法|符合|关于|主要包括",
+    "文字理解题须依据原文设问",
+)
+
+
+def stem_rule_for(slot: dict) -> tuple[str, str] | None:
+    """按槽位实际分配的变式取题干措辞规则；未指定变式的旧批次取并集。"""
+    kind = str((slot or {}).get("kind") or "")
+    if kind == "text_reading":
+        return TEXT_READING_STEM_RULES.get(str((slot or {}).get("kaofa_variant") or ""),
+                                           TEXT_READING_DEFAULT_STEM_RULE)
+    return KIND_STEM_RULES.get(kind)
 
 NON_ARITH_KINDS = {"count", "sort", "chart_match", "text_reading"}
 
@@ -236,6 +261,23 @@ def question_style_issues(question, calculation=None, slot=None):
     explanation = str(question.get("explanation") or "")
     family = question.get("family") or slot.get("family")
     kind = str(slot.get("kind") or "")
+    if re.search(r"[？?]\s*[（(]\s*[）)]", stem):
+        issues.append("题干不要在问号后追加空括号；按真题将空格和单位放进句子")
+    if kind == "count":
+        counts = _option_values(question)
+        population = (calculation or {}).get("population")
+        if population is None:
+            match = re.search(r"(?:所列|共有|共|列出)[^。；]{0,20}?(\d+)\s*(?:个|项|类|种|家|年)", stem)
+            population = int(match[1]) if match else None
+        if population is not None and any(v < 0 or v > population or v != int(v) for v in counts.values()):
+            issues.append(f"计数选项须为0—{population}之间的整数，不得超过所列对象总数")
+        if len(counts) == 4 and list(counts.values()) != sorted(counts.values()):
+            issues.append("计数选项须按个数从小到大排列")
+    if kind == "share_change" and not slot.get("quick"):
+        texts = [str(o.get("text") or "") for o in question.get("options") or []]
+        if len(texts) == 4 and any(re.search(r"上升|下降|增加|减少", t) for t in texts):
+            if sum(bool(re.search(r"上升|增加|提高", t)) for t in texts) != 2 or sum(bool(re.search(r"下降|减少|降低", t)) for t in texts) != 2:
+                issues.append("升降幅度选项须为两种幅度各配升降，或同一阈值各配升降和不到/超过")
     if VAGUE.search(explanation):
         issues.append(f"解析用「{VAGUE.search(explanation)[0]}」搪塞干扰项；写出该选项对应的错误算式")
     if kind and question.get("family") and slot.get("family") and question["family"] != slot["family"]:
@@ -246,8 +288,9 @@ def question_style_issues(question, calculation=None, slot=None):
             issues.append(f"干扰项公式「{found[0]}」是考生不会犯的凑数算法；改用本题型常见错法（漏乘(1+r)、基期现期倒置、取错主体或年份等）")
             break
     issues.extend(point_ratio_issues(question, kind))
-    if kind in KIND_STEM_RULES:
-        pattern, message = KIND_STEM_RULES[kind]
+    stem_rule = stem_rule_for(slot)
+    if stem_rule:
+        pattern, message = stem_rule
         blob = stem + (" ".join(str(o.get("text")) for o in question.get("options") or [])
                        if kind in ("percentage_point", "share_change") else "")
         if not re.search(pattern, blob):
@@ -283,26 +326,24 @@ def question_style_issues(question, calculation=None, slot=None):
             for (k1, v1), (k2, v2) in zip(ordered, ordered[1:]):
                 if units.get(k1) != units.get(k2):
                     continue
-                scale = max(abs(v1), abs(v2))
-                if scale and abs(v2 - v1) / scale < 0.03:
-                    issues.append(f"选项{k1}与{k2}过近（{v1:g}与{v2:g}，相对差<3%），需精算才能区分；拉开选项间距")
+                if v1 == v2:
+                    issues.append(f"选项{k1}与{k2}显示数值相同，须保证选项可区分")
                     break
-        answer = next((str(o.get("text")) for o in question.get("options", []) if o.get("key") == question.get("answer")), "")
-        if kind in {"share", "growth_rate", "average", "interval_growth", "mixed_growth", "annual_growth"} and "百分点" not in answer:
-            matched = re.search(r"(\d+(?:\.\d+)?)\s*[%％]", answer)
-            if matched and float(matched[1]) == round(float(matched[1])):
-                issues.append("正确值恰为整数百分比，数字不自然；调整底层数据")
-        if kind == "multiple":
-            matched = re.search(r"(\d+(?:\.\d+)?)\s*倍", answer)
-            if matched and float(matched[1]) == round(float(matched[1])):
-                issues.append("倍数题正确值为整数倍，数字不自然；调整底层数据")
     issues.extend(_legacy_style_issues(question, slot))
     return issues
 
 
+def cumulative_trap(text):
+    # 提到累计或对累计数做计算本身不是陷阱，须明确混淆累计与当期/新增。
+    period = r"(?:当年|本年|当期|本期|单月|当月|新增)"
+    confusion = r"(?:误当|误作|误用|当作|视为|等同|混淆|不能当|不能作|并非|不等于|不代表|不是)"
+    clause = r"[^。；\n]{0,40}"
+    return bool(re.search(rf"累计{clause}{confusion}{clause}{period}|{period}{clause}{confusion}{clause}累计", text))
+
+
 TRAP_PATTERNS = {
     "百分点与百分比": lambda t: "百分比" in t and "百分点" in t,
-    "累计当当年": lambda t: "累计" in t,
+    "累计当当年": cumulative_trap,
     "缺数据无法比较": lambda t: bool(re.search(r"(?:无法|不能)(?:比较|判断|得出|确定|计算|求出)|未(?:给出|提及|提供)|缺少|缺乏|没有给出", t)),
 }
 
@@ -317,6 +358,22 @@ def _is_lookup(question, slot):
     if family == "judge":
         return False
     return bool(LOOKUP_STEM.search(str(question.get("stem") or ""))) and not ARITH.search(str(question.get("explanation") or ""))
+
+
+def paper_repair_targets(questions):
+    """整卷冲突只退超额题；保留蓝图明确分配的读数题与前两篇陷阱题。"""
+    targets = {}
+    lookups = [q for q in questions if _is_lookup(q, {})]
+    if len(questions) == 20 and len(lookups) > DETAIL_MAX:
+        lookups.sort(key=lambda q: q.get('family') != 'detail')
+        for question in lookups[DETAIL_MAX:]:
+            targets[question['external_id']] = [f'整卷细节查找/读数/读图排序至多{DETAIL_MAX}题；保留原考点和考法，改用材料中需计算才能得到的量排序或比较，解析列出各主体算式。']
+    traps = [q for q in questions if q.get('family') == 'judge'
+             and any(test(str(q.get('explanation') or '')) for test in TRAP_PATTERNS.values())]
+    for question in traps[2:]:
+        targets.setdefault(question['external_id'], []).append(
+            '整卷已有两篇使用文字陷阱；本题保留综合问法与考查组合，所有陈述改用材料数据核算，不依赖百分点/百分比、累计/当期或缺数据的文字陷阱。')
+    return targets
 
 
 def paper_issues(materials, questions, slots=None):
@@ -334,11 +391,20 @@ def paper_issues(materials, questions, slots=None):
         mid = material.get("external_id")
         own = [q for q in questions if q.get("material_id") == mid]
         figure = material.get("figure") or {}
+        profile = material.get("reading_profile")
         figure_only = {v for v in _figure_values(figure) - _decimals(material.get("content") or "")
-                       if v >= 10 or v != v.to_integral_value()}
+                       if profile or v >= 10 or v != v.to_integral_value()}
         calculators = [q for q in own
                         if (q.get("family") or slot_by_id.get(q.get("external_id"), {}).get("family")) != "detail"]
-        if figure.get("kind") in {"bars", "table"} and calculators:
+        if profile in READING_PROFILES and figure.get("kind") != "none":
+            needed = min(len(own), READING_PROFILES[profile][2])
+            used_questions = [q for q in own if q.get("data_source") in ("figure", "both")
+                              and figure_only & _decimals(q.get("explanation") or "")]
+            if len(used_questions) < needed:
+                missing = [q for q in own if q not in used_questions][:needed - len(used_questions)]
+                for q in missing:
+                    errors.append(f"{q.get('external_id')}: {profile}材料须有至少{needed}题读取图表独有数据，实际仅{len(used_questions)}题；本题须改用图表独有数据并标明data_source")
+        elif figure.get("kind") in {"bars", "table"} and calculators:
             used = set()
             for question in calculators:
                 used |= figure_only & _decimals(question.get("explanation") or "")
@@ -351,16 +417,14 @@ def paper_issues(materials, questions, slots=None):
                     errors.append(f"{question.get('external_id')}: 年均增长须用图中多年序列的至少两个数据")
             if (question.get("family") or slot.get("family")) == "judge":
                 explanation = str(question.get("explanation") or "")
-                if len(ARITH.findall(explanation)) < 2:
-                    errors.append(f"{question.get('external_id')}: 综合分析解析至少两处写出核算算式，不能只靠文字陷阱")
                 hits = [name for name, test in TRAP_PATTERNS.items() if test(explanation)]
                 if len(hits) > 1:
                     errors.append(f"{question.get('external_id')}: 综合分析同时依赖{'、'.join(hits)}文字陷阱；每篇至多一类")
                 if hits:
                     trap_papers.append(mid)
     lookups = [q.get("external_id") for q in questions if _is_lookup(q, slot_by_id.get(q.get("external_id"), {}))]
-    if len(questions) == 20 and len(lookups) > 1:
-        errors.append(f"{'、'.join(map(str, lookups))}: 细节查找/读数/读图排序全卷至多1题，当前{len(lookups)}题；改为需计算的题型")
+    if len(questions) == 20 and len(lookups) > DETAIL_MAX:
+        errors.append(f"{'、'.join(map(str, lookups))}: 细节查找/读数/读图排序全卷至多{DETAIL_MAX}题，当前{len(lookups)}题；改为需计算的题型")
     if len(set(trap_papers)) > 2:
         errors.append(f"{'、'.join(sorted(set(trap_papers)))}: 综合分析有{len(set(trap_papers))}篇依赖百分点/累计/缺数据文字陷阱，全卷至多两篇")
     return errors

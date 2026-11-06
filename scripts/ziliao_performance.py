@@ -49,7 +49,8 @@ def _plan_slots(batch_id: str, cache: dict, paper_dir: Path) -> dict:
 def collect(conn: sqlite3.Connection, today: dt.date | None = None, days: int = WINDOW_DAYS,
             paper_dir: Path = PAPER_DIR) -> dict:
     today = today or dt.date.today()
-    since = (today - dt.timedelta(days=days)).isoformat()
+    since = today - dt.timedelta(days=days)
+    from scheduler_common import TZ
     from ziliao_tracks import judge_mix_id
     stats = {"tag": defaultdict(lambda: [0, 0]), "kind": defaultdict(lambda: [0, 0]),
              "variant": defaultdict(lambda: [0, 0]), "judge_mix": defaultdict(lambda: [0, 0])}
@@ -63,7 +64,12 @@ def collect(conn: sqlite3.Connection, today: dt.date | None = None, days: int = 
     for qid, answer, correct, seconds, when, raw_tags, external_id, batch_id in rows:
         first = qid not in seen
         seen.add(qid)
-        if not first or str(when or "")[:10] < since:
+        try:
+            moment = dt.datetime.fromisoformat(str(when or '').replace('Z', '+00:00'))
+            day = (moment if moment.tzinfo else moment.replace(tzinfo=dt.timezone.utc)).astimezone(TZ).date()
+        except ValueError:
+            continue
+        if not first or not since <= day <= today:
             continue
         if not str(answer or "").strip() and (seconds or 0) < SKIP_SECONDS:
             continue
@@ -127,15 +133,28 @@ def boosts(stats: dict) -> tuple[dict, dict]:
 
 
 def adaptive_plan(db: Path = DB, today: dt.date | None = None, paper_dir: Path = PAPER_DIR) -> dict:
+    from coverage_priority import campaign, multiplier
+    from scheduler_common import local_today
+    today = today or local_today()
+    focus = campaign(today)
     if not Path(db).is_file():
         return {"stats": None, "kind_boost": {}, "variant_boost": {}, "mix_boost": {}}
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
     try:
         stats = collect(conn, today, paper_dir=paper_dir)
+        focused = collect(conn, today, days=(today - dt.date.fromisoformat(focus['starts'])).days,
+                          paper_dir=paper_dir) if focus else None
     finally:
         conn.close()
     kind_boost, variant_boost = boosts(stats)
-    return {"stats": stats, "kind_boost": kind_boost, "variant_boost": variant_boost, "mix_boost": mix_boosts(stats)}
+    coverage = {}
+    for kind in focus['kinds'] if focus else []:
+        completed = focused['kind'].get(kind, {}).get('n', 0)
+        boost = multiplier(completed, today, config=focus)
+        coverage[kind] = {'completed': completed, 'multiplier': boost, 'campaign': focus['id']}
+        kind_boost[kind] = round(kind_boost.get(kind, 1) * boost, 3)
+    return {"stats": stats, "kind_boost": kind_boost, "variant_boost": variant_boost,
+            "mix_boost": mix_boosts(stats), 'coverage_priority': coverage}
 
 
 def summary(plan: dict) -> dict:
@@ -151,6 +170,7 @@ def summary(plan: dict) -> dict:
         "judge": (stats.get("kind") or {}).get("judge"),
         "judge_mix": stats.get("judge_mix"),
         "judge_mix_boost": plan.get("mix_boost"),
+        "coverage_priority": plan.get("coverage_priority", {}),
     }
 
 

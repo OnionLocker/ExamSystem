@@ -2,10 +2,16 @@
 """Regression cases reported in the user's audit; no network or model calls."""
 from copy import deepcopy
 from ziliao_checklist import (rounding_issues, question_style_issues, explanation_math_issues,
-                              material_text_issues, paper_issues)
+                              material_text_issues, paper_issues, cumulative_trap, paper_repair_targets)
 
 
 def main():
+    for normal in ['五年累计值为1496.8+1574.3=3071.1亿元。',
+                   '累计建成482处，覆盖1043个村，平均1043÷482≈2.16个。',
+                   '两期累计受益人口增速=(297.35-286.53)÷286.53≈3.78%。']:
+        assert not cumulative_trap(normal), normal
+    for trap in ['累计值不能当当年。', '将累计受益人口误当作当年新增人数。', '当月新增值不等于累计值。']:
+        assert cumulative_trap(trap), trap
     material = {"content": "收入合计200.5亿元，其中甲114.4亿元、乙86.2亿元。",
                 "rounding_checks": [{"label": "收入", "unit": "亿元", "places": 1,
                                     "parts": [{"label": "甲", "raw": "114.36", "shown": "114.4"},
@@ -26,7 +32,7 @@ def main():
     fake["rounding_checks"][0]["total"] = {"label": "合计", "raw": "200.62", "shown": "200.6"}
     fake["rounding_checks"][0]["parts"][0]["raw"] = "114.44"
     fake["rounding_checks"][0]["parts"][1]["raw"] = "86.18"
-    assert any("全部展示" in s for s in rounding_issues(fake))
+    assert not rounding_issues(fake), rounding_issues(fake)
     assert question_style_issues({"family": "growth", "stem": "利润率比上年约增长多少？"})
     assert not question_style_issues({"family": "base_share", "stem": "利润率比上年上升多少个百分点？"})
     assert not question_style_issues({"family": "growth", "stem": "利润额比上年约增长多少？"})
@@ -62,11 +68,11 @@ def main():
     issues = question_style_issues(vague, slot=slot)
     assert any("计算失误" in s for s in issues) and any("干扰项" in s for s in issues)
     close = deepcopy(good)
-    close["options"][0]["text"] = "6.6%"
-    assert any("过近" in s for s in question_style_issues(close, slot=slot))
+    close["options"][0]["text"] = close["options"][1]["text"]
+    assert any("显示数值相同" in s for s in question_style_issues(close, slot=slot))
     whole = deepcopy(good)
     whole["options"][1]["text"] = "25.0%"
-    assert any("整数百分比" in s for s in question_style_issues(whole, slot={"family": "growth", "kind": "share"}))
+    assert not any("整数百分比" in s for s in question_style_issues(whole, slot={"family": "growth", "kind": "share"}))
     assert any("年均" in s for s in question_style_issues(good, slot={"family": "avg_cmp", "kind": "annual_growth"}))
     assert any("间隔增长率" in s for s in question_style_issues(good, slot={"family": "growth", "kind": "interval_growth"}))
     contrived = deepcopy(good)
@@ -121,12 +127,24 @@ def main():
     paper = [q(m, n, "judge" if n == 5 else "growth", "同比增长约多少", "(12.4-11.2)/11.2≈10.7%")
              for m in range(1, 5) for n in range(1, 6)]
     paper[0] = q(1, 1, "detail", "深圳港集装箱吞吐量为多少万标准箱？")
+    paper[5] = q(2, 1, "detail", "广州港集装箱吞吐量为多少万标准箱？")
+    paper[10] = q(3, 1, "detail", "珠海港集装箱吞吐量为多少万标准箱？")
+    for index in (1, 6, 11):
+        paper[index] = q(index // 5 + 1, 2, "detail", "资料未提及的是：")
     assert not any("读图排序" in s for s in paper_issues([], paper))
     paper[15] = q(4, 1, "share_add", "床位数排在第二位的是：", "城区13115张、松山湖8056张，第二位为松山湖。")
     assert any("读图排序" in s for s in paper_issues([], paper))
+    targets = paper_repair_targets(paper)
+    assert list(targets) == ['x-M04-Q1'], targets
     paper[15] = q(4, 1, "growth", "同比增量最多的是：", "2024年：218.4-191.8=26.6亿元，最多。")
     assert not any("读图排序" in s for s in paper_issues([], paper))
-    print("PASS: percentage-point distractor equal to relative ratio, paper-wide lookup/sort limit")
+    assert not paper_repair_targets(paper)
+    for m in range(1, 4):
+        paper[(m - 1) * 5 + 4] = q(m, 5, 'judge', '判断正误', '12.4-11.2=1.2；24.8÷2=12.4；累计不能当当年。')
+    assert list(paper_repair_targets(paper)) == ['x-M03-Q5']
+    from ziliao_tracks import DETAIL_MAX, GD_QUOTA
+    assert DETAIL_MAX == GD_QUOTA['detail'][1] == 6
+    print("PASS: percentage-point distractor equal to relative ratio, shared paper-wide lookup/sort limit")
 
 
 if __name__ == "__main__":

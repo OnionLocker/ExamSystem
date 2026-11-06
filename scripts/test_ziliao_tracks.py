@@ -14,6 +14,27 @@ from kaodian_taxonomy import ZILIAO_MIX, ZILIAO_QI
 
 
 class QuotaTest(unittest.TestCase):
+    def test_rotating_papers_allow_text_and_apply_chart_priority(self):
+        import random
+        chart_counts = []
+        for boost in (1, 3):
+            charts, most_detail = 0, 0
+            for seed in range(60):
+                _types, slots = tracks.gd_rotating_paper('mid', random.Random(seed),
+                    kind_boost={tracks.KIND_TEXT_READING: 3, tracks.KIND_DETAIL: 3,
+                                tracks.KIND_CHART_MATCH: boost})
+                tracks.validate_gd_quota(slots)
+                details = sum(s['family'] == tracks.FAMILY_DETAIL for s in slots)
+                most_detail = max(details, most_detail)
+                self.assertLessEqual(details, tracks.DETAIL_MAX)
+                self.assertIn(sum(s['kind'] == tracks.KIND_JUDGE for s in slots), (3, 4, 6))
+                for start in range(0, 20, 5):
+                    self.assertLessEqual(sum(s['family'] == tracks.FAMILY_DETAIL for s in slots[start:start+5]), 2)
+                charts += sum(s['kind'] == tracks.KIND_CHART_MATCH for s in slots)
+            self.assertGreaterEqual(most_detail, 2)
+            chart_counts.append(charts)
+        self.assertGreater(chart_counts[1], chart_counts[0])
+
     def test_gd_20_matches_yuekao_mix(self):
         slots = tracks.gd_slots_20()
         self.assertEqual(len(slots), 20)
@@ -223,8 +244,9 @@ class DifficultyAndExplainTest(unittest.TestCase):
             + [{"tags": [ZILIAO_MIX]}] * 2
         )
         tracks.validate_gd_question_mix(questions)
+        tracks.validate_gd_question_mix([{"stem": "未提及的是"}] * 3 + questions[1:18])
         with self.assertRaisesRegex(ValueError, "细节查找"):
-            tracks.validate_gd_question_mix([{"stem": "未提及的是"}] * 2 + questions[1:19])
+            tracks.validate_gd_question_mix([{"stem": "未提及的是"}] * 7 + questions[1:14])
 
     def test_chart_match_renders_option_figures(self):
         self.assertTrue(tracks.CHART_MATCH_HOOK["implemented"])
@@ -266,12 +288,11 @@ class JudgeFormTest(unittest.TestCase):
         self.assertEqual(len({tracks.classify_judge_form(stem) for stem in correct}), 1)
         self.assertEqual(len({tracks.classify_judge_form(stem) for stem in wrong}), 1)
 
-    def test_quota_rejects_single_wording(self):
+    def test_quota_allows_repeated_true_exam_wording(self):
         slots = tracks.gd_slots_20()
         for slot in slots[4::5]:
             slot["judge_stem"] = "根据资料，下列说法正确的是"
-        with self.assertRaisesRegex(ValueError, "至少 2 种"):
-            tracks.validate_gd_quota(slots)
+        tracks.validate_gd_quota(slots)
 
 
 
@@ -292,7 +313,7 @@ class JudgeFormTest(unittest.TestCase):
         )
         self.assertTrue(any("可以判断属实" in err or "属实" in err for err in errors))
 
-    def test_gate_rejects_all_generic_correct(self):
+    def test_gate_preserves_other_checks_when_wording_repeats(self):
         import generation_gate
         questions = []
         for i in range(20):
@@ -314,17 +335,15 @@ class JudgeFormTest(unittest.TestCase):
                 {"external_id": f"M{m:02d}", "content": f"2024年G省第{m}产业增加值{1876.43 + m}亿元，同比增长{12.7 + m}%。"}
                 for m in range(1, 5)
             ]), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "跨篇轮换"):
+            with self.assertRaisesRegex(ValueError, "难度"):
                 generation_gate.validate_paper_hard_rules(manifest, questions, Path(tmp))
 
 
 class GeminiConfigTest(unittest.TestCase):
-    def test_model_reads_env_only(self):
-        with patch.dict(os.environ, {"ZILIAO_GEMINI_MODEL": "gemini-test-high"}, clear=False):
-            self.assertEqual(tracks.resolve_gemini_model(), "gemini-test-high")
-        with patch.dict(os.environ, {"ZILIAO_GEMINI_MODEL": "", "DAILY_GEMINI_MODEL": ""}, clear=False):
-            os.environ.pop("ZILIAO_GEMINI_MODEL", None)
-            self.assertTrue(tracks.resolve_gemini_model().startswith("gemini-"))
+    def test_model_follows_router(self):
+        # 模型路由改造后，资料脚本不再读 ZILIAO_GEMINI_MODEL，而是跟随 model_router 的 active profile。
+        import model_router
+        self.assertEqual(tracks.resolve_gemini_model(), model_router.resolve_model("ziliao"))
 
     def test_credentials_do_not_read_repo_dotenv(self):
         with patch.dict(os.environ, {"CLIPROXY_API_KEY": ""}, clear=False):
@@ -419,10 +438,10 @@ class RotationTest(unittest.TestCase):
         for _ in range(40):
             types, slots = tracks.gd_rotating_paper("mid", rng, recent_kinds, recent_types)
             tracks.validate_gd_quota(slots, count=20)
-            self.assertEqual(types[0], "text")
+            self.assertIn(types[0], ("text", "table_only"))
             self.assertTrue(any(t in tracks.TABLE_TYPES for t in types) and any(t in tracks.CHART_TYPES for t in types))
             kinds = [s["kind"] for s in slots]
-            self.assertEqual([s["family"] for s in slots[4::5]], ["judge"] * 4)
+            self.assertIn(sum(s["family"] == "judge" for s in slots), (3, 4, 6))
             for kind, count in Counter(k for k in kinds if k != tracks.KIND_JUDGE).items():
                 self.assertLessEqual(count, tracks.kind_cap(kind) if kind in tracks.KIND_SPECS else 1)
             for index, slot in enumerate(slots):
@@ -433,7 +452,7 @@ class RotationTest(unittest.TestCase):
             totals.update(kinds)
             recent_kinds = [set(kinds)] + recent_kinds[:2]
             recent_types = [set(types)] + recent_types[:2]
-        self.assertGreater(len(seen), 35)
+        self.assertGreater(len(seen), 25)
         for kind in (tracks.KIND_COUNT, tracks.KIND_SORT, tracks.KIND_AVG_DIFF, tracks.KIND_CHART_MATCH,
                      tracks.KIND_PROJECTION, tracks.KIND_CUMULATIVE, tracks.KIND_TEXT_READING):
             self.assertGreater(totals[kind], 0, kind)

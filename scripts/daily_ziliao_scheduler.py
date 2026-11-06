@@ -3,7 +3,7 @@
 
 不看遗忘曲线：题型按广东真题频率 × 近 3 套降权 × 近 60 天做题表现系数轮转，
 每题再挑同题型、适配材料形态、近期少练且错得多的细分考法（ziliao_agent_paper 内置）。
-当天已入库就不再出；前一天那套一题没做也不出，免得堆题；失败时下一次调度换新批次号重出。
+当天已入库就不再出；不再因为前一天没做而停发（2026-10-27 取消该闸门）；失败时下一次调度换新批次号重出。
 """
 from __future__ import annotations
 
@@ -47,21 +47,6 @@ def todays_paper(conn: sqlite3.Connection, day: dt.date) -> dict | None:
     return None
 
 
-def untouched_previous(conn: sqlite3.Connection, day: dt.date) -> dict | None:
-    """本调度器出的上一套一题没做：今天不再出（已删掉的、旧版日练不算）。"""
-    row = conn.execute(
-        """SELECT batch_id FROM ai_daily_batch_runs
-            WHERE module=? AND source='daily-ziliao' AND status IN ('imported','completed') AND plan_date<?
-            ORDER BY plan_date DESC LIMIT 1""",
-        (MODULE, str(day))).fetchone()
-    if not row or not row[0] or not imported_count(conn, row[0]):
-        return None
-    done = conn.execute(
-        "SELECT COUNT(*) FROM practice_answers pa JOIN questions q ON q.id = pa.question_id WHERE q.batch_id=?",
-        (row[0],)).fetchone()[0]
-    return None if done else {"batch_id": row[0]}
-
-
 def claim_run(conn: sqlite3.Connection, day: dt.date, batch_id: str) -> None:
     """练题页的「生成中 / 生成失败」卡片看 ai_daily_batch_runs。"""
     conn.execute(
@@ -94,10 +79,6 @@ def run(args: argparse.Namespace) -> dict:
         done = todays_paper(conn, day)
         if done:
             return {**base, **done}
-        stale = None if args.force else untouched_previous(conn, day)
-        if stale:
-            return {**base, "status": "skipped_untouched", "batch_id": stale["batch_id"],
-                    "reason": "上一套每日资料分析还一题没做，今天不再出"}
         batch_id = new_batch_id(day, SLUG)
         claim_run(conn, day, batch_id)
         conn.commit()
@@ -157,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.dry_run:
                 conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
                 try:
-                    decision = todays_paper(conn, args.date) or (None if args.force else untouched_previous(conn, args.date))
+                    decision = todays_paper(conn, args.date)
                 finally:
                     conn.close()
                 from ziliao_performance import adaptive_plan, summary

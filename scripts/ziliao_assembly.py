@@ -84,7 +84,7 @@ def assembly_issues(out: Path, worker_dirs: list[Path], verify_worker=None) -> l
                 issues.append(f"{question['external_id']} 在单篇签发后被改动")
     for mid, signed in signed_materials.items():
         mine = materials.get(mid) or {}
-        if any(mine.get(k) != signed.get(k) for k in ("content", "figure", "images", "rounding_checks")):
+        if any(mine.get(k) != signed.get(k) for k in ("content", "figure", "images", "rounding_checks", "reading_profile")):
             issues.append(f"{mid} 材料在单篇签发后被改动")
     expected = [f"{out.name}-M{m:02d}-Q{q}" for m in range(1, 5) for q in range(1, 6)]
     if len(questions) == 20 and [q["external_id"] for q in questions] != expected:

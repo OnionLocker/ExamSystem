@@ -9,6 +9,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -20,8 +21,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import daily_batch_scheduler
+import daily_paper_scheduler
 import daily_plan_scheduler
+import daily_politics_scheduler
 import daily_review_plan
+from quantity_exam import REFERENCE, parent, tier_counts
 from china_workday import is_workday, workday_reason
 from kaodian_profile import ensure_schema
 from scheduler_common import (
@@ -45,6 +49,264 @@ SNAPSHOT = {
     "open_mistake_families": [],
     "compact": "test snapshot",
 }
+
+
+class PaperSchedulerTest(unittest.TestCase):
+    def setUp(self):
+        history = mock.patch.object(daily_paper_scheduler, 'recent_history', return_value=[])
+        history.start()
+        self.addCleanup(history.stop)
+
+    def test_observation_plan_closes_only_after_both_modules_finish_three_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan_path = root/'alignment-plan.json'
+            plan_path.write_text(json.dumps({'phases':[{'id':'P5','status':'awaiting_observation'}]}))
+            for n in (5,6,7):
+                for module in ('判断推理','言语理解与表达'):
+                    day = dt.date(2026,11,n)
+                    directory = root/str(day)/'batch';directory.mkdir(parents=True,exist_ok=True)
+                    questions = [{'external_id':str(i),'category':module,'difficulty':3,
+                                  'tags':['判断推理-逻辑判断-原因解释' if module == '判断推理' else f'{module}-片段阅读-中心理解题'],'stem':'原文。',
+                                  'options':[{'key':k,'text':'选项'} for k in 'ABCD']} for i in range(15)]
+                    (directory/'questions.json').write_text(json.dumps(questions))
+                    with mock.patch.object(daily_paper_scheduler,'OUTPUT_ROOT',root), \
+                            mock.patch.object(daily_paper_scheduler,'ALIGNMENT_OBSERVATIONS',root/'observations'), \
+                            mock.patch('generation_gate.verify',return_value={'ok':True}):
+                        daily_paper_scheduler.record_alignment_observation(module,day,'batch')
+                    phase = json.loads(plan_path.read_text())['phases'][0]
+                    self.assertEqual(phase['status'],'complete' if n == 7 and module == '言语理解与表达' else 'awaiting_observation')
+            self.assertEqual(len(phase['observed_reports']),6)
+
+    def test_observation_failure_preserves_successful_import_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp)/'test.db'
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE questions(id INTEGER PRIMARY KEY,batch_id TEXT)')
+            with mock.patch.object(daily_paper_scheduler, 'DB', db), \
+                    mock.patch.object(daily_paper_scheduler, 'run_quiz', return_value={'imported':15,'error':None}), \
+                    mock.patch.object(daily_paper_scheduler, 'record_alignment_observation', side_effect=ValueError('bad evidence')):
+                result = daily_paper_scheduler.run_paper('判断推理', dt.date(2026,11,5))
+            self.assertEqual(result['status'], 'imported')
+            self.assertEqual(result['imported_count'], 15)
+            self.assertEqual(result['observation_error'], 'bad evidence')
+
+    def test_observation_records_three_dates_without_modifying_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            questions = [{'external_id': f'b_{i}', 'category': '判断推理', 'difficulty': 3,
+                          'tags': ['判断推理-逻辑判断-论证结构'], 'stem': '甲推出乙。',
+                          'options': [{'key':k,'text':'选项'} for k in 'ABCD']} for i in range(15)]
+            for offset in range(3):
+                day = dt.date(2026,11,5) + dt.timedelta(days=offset)
+                directory = root/str(day)/'batch';directory.mkdir(parents=True)
+                path = directory/'questions.json';path.write_text(json.dumps(questions))
+                before = path.read_bytes()
+                with mock.patch.object(daily_paper_scheduler, 'OUTPUT_ROOT', root), \
+                        mock.patch.object(daily_paper_scheduler, 'ALIGNMENT_OBSERVATIONS', root/'observations'), \
+                        mock.patch('generation_gate.verify', return_value={'ok':True}) as gate:
+                    report = Path(daily_paper_scheduler.record_alignment_observation('判断推理',day,'batch'))
+                gate.assert_called_once_with(directory)
+                data = json.loads(report.read_text())
+                self.assertEqual(data['plan_date'], str(day))
+                self.assertEqual(data['metrics']['论证结构']['stem_median'], 5)
+                self.assertEqual(data['difficulty_counts'], {'3':15})
+                self.assertEqual(data['necessary_premise_count'], 0)
+                self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(len(list((root/'observations').glob('*.json'))),3)
+
+    def test_quantity_runner_uses_rotating_five_and_ten_slots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp)/'test.db'
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE questions(id INTEGER PRIMARY KEY,batch_id TEXT)')
+            blueprints = []
+            def generated(module, batch_id, blueprint):
+                slots = json.loads(blueprint)['slots']
+                blueprints.append(slots)
+                return {'imported': sum(s['count'] for s in slots), 'error': None}
+            with mock.patch.object(daily_paper_scheduler, 'DB', db), \
+                    mock.patch.object(daily_paper_scheduler, 'OUTPUT_ROOT', Path(tmp)), \
+                    mock.patch.object(daily_paper_scheduler, 'run_quiz', side_effect=generated):
+                result = daily_paper_scheduler.run_paper('数量关系', dt.date(2026,11,2))
+            self.assertEqual(result['status'], 'imported')
+            self.assertEqual(result['imported_count'], 15)
+            self.assertEqual([len(s) for s in blueprints], [5,10])
+            self.assertIn('数量关系-数字推理-机械划分', [parent(s['tag']) for s in blueprints[0]])
+
+    def test_four_weeks_keep_all_papers_and_cover_new_methods(self):
+        from collections import Counter
+        start = dt.date(2026, 11, 2)
+        math_seen, reading_seen, seq_seen = set(), set(), set()
+        history = []
+        for i in range(28):
+            day = start + dt.timedelta(days=i)
+            for module in ('数量关系', '言语理解与表达', '判断推理'):
+                slots = daily_paper_scheduler.paper_slots(module, day, history=history)
+                self.assertEqual(sum(s['count'] for s in slots), 15)
+                if module == '数量关系':
+                    self.assertEqual(Counter(s['difficulty'] for s in slots),
+                                     Counter(tier_counts(day, 'sequence')) + Counter(tier_counts(day, 'math')))
+                    self.assertTrue(all('数字推理' in s['tag'] for s in slots[:5]))
+                    self.assertTrue(all('数学运算' in s['tag'] for s in slots[5:]))
+                    self.assertLessEqual(max(Counter(parent(s['tag']) for s in slots[5:]).values()), 3)
+                    math_seen.update(parent(s['tag']) for s in slots[5:])
+                    seq_seen.update(parent(s['tag']) for s in slots[:5])
+                    self.assertIn('数量关系-数字推理-机械划分', [parent(s['tag']) for s in slots[:5]])
+                    history.extend({'day':str(day),'tag':s['tag']} for s in slots)
+                elif module == '言语理解与表达':
+                    self.assertTrue(all(s['difficulty'] == 'mid' for s in slots))
+                    self.assertEqual(sum(s['count'] for s in slots if '逻辑填空' in s['tag']), 5)
+                    counts = Counter(s['tag'].split('-')[2] for s in slots if '逻辑填空' not in s['tag'])
+                    self.assertIn(counts['语句排序题'], (1, 2))
+                    self.assertIn(counts['细节判断题'], (1, 2))
+                    self.assertLessEqual(counts['词句理解题'], 1)
+                    self.assertTrue(all(s['tag'].endswith('-@poetry-view-match')
+                                        for s in slots if '词句理解题' in s['tag']))
+                    reading_seen.update(s['tag'] for s in slots if s['tag'] in daily_paper_scheduler.DISTRIBUTION['reading_cycle'])
+                    reading_seen.update(s['brief'][:5] for s in slots if s['tag'].endswith('-语句排序题'))
+                    reading_seen.update('quote' for s in slots if s.get('kaofa_variant') == 'quote-principle-insertion')
+                    reading_seen.update('spirit' for s in slots if s.get('kaofa_variant') == 'spirit-slogan-match')
+                    reading_seen.update('detail-negative' for s in slots
+                                        if s['tag'].endswith('-细节判断题') and '不能得出' in str(s.get('brief')))
+                    reading_seen.update('author-agree' for s in slots if '最有可能认同' in str(s.get('brief')))
+                else:
+                    self.assertTrue(all(s['difficulty'] == 'mid' for s in slots))
+                    counts = Counter(s['tag'].split('-')[2] for s in slots)
+                    self.assertEqual(counts['加强题型'], 4)
+                    self.assertEqual(counts['原因解释'], 3)
+                    self.assertEqual(counts['论证结构'], 3)
+                    self.assertEqual(counts['组合排列'], 2)
+                    self.assertEqual(counts['翻译推理'] + counts['削弱题型'], 3)
+                    gaps = {'linear-seat-position', 'add-condition-must', 'add-premise-derive'}
+                    self.assertEqual(len([s for s in slots if s.get('kaofa_variant') in gaps]), 1)
+                    gaps |= {'cannot-explain-except', 'impossible-option-substitution'}
+                    reading_seen.update(s['kaofa_variant'] for s in slots if s.get('kaofa_variant') in gaps)
+        self.assertEqual(len(seq_seen), 5)
+        self.assertEqual(reading_seen, set(daily_paper_scheduler.DISTRIBUTION['reading_cycle'])
+                         | {'本题用4个', '本题用6个', 'quote',
+                            'linear-seat-position', 'add-condition-must', 'add-premise-derive',
+                            'cannot-explain-except', 'impossible-option-substitution',
+                            'spirit', 'detail-negative', 'author-agree'})
+        self.assertEqual(math_seen, {parent(r['tag']) for r in REFERENCE['references'] if '-数学运算-' in r['tag']})
+
+    def test_three_day_internal_quotas_survive_leaf_and_variant_resolution(self):
+        from collections import Counter
+        from kaofa_variants import assign_variants, load_catalog, variants_for
+        start = dt.date(2026, 11, 2)
+        premise_count = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(3):
+                day = start + dt.timedelta(days=i)
+                for module in ('言语理解与表达', '判断推理'):
+                    slots = daily_paper_scheduler.paper_slots(module, day)
+                    for slot in slots:
+                        if slot.get('kaofa_variant'):
+                            self.assertIn(slot['kaofa_variant'], [v['id'] for v in variants_for(slot['tag'], load_catalog())])
+                    resolved = assign_variants(module, slots, seed=str(day), ledger=Path(tmp)/'empty', boost={})
+                    self.assertEqual(sum(s['count'] for s in resolved), 15)
+                    self.assertTrue(all(s['difficulty'] == 'mid' for s in resolved))
+                    if module == '言语理解与表达':
+                        blanks = [int(re.search(r'恰为(\d)空', s['brief'])[1])
+                                  for s in resolved if '逻辑填空' in s['tag']]
+                        self.assertEqual(Counter(blanks), [Counter({1:1,2:3,3:1}), Counter({1:2,2:2,3:1}), Counter({1:3,2:2})][i])
+                        self.assertFalse(any('connective-logic' in s['tag'] or 'poetry-scene-match' in s['tag'] for s in resolved))
+                    else:
+                        premise_count += sum(s['count'] for s in resolved if '@strengthen-premise' in s['tag'])
+            self.assertEqual(premise_count, 8)
+
+    def test_review_row_does_not_block_paper_set(self):
+        conn = sqlite3.connect(":memory:")
+        conn.executescript("""
+            CREATE TABLE ai_daily_batch_runs (
+                plan_date TEXT NOT NULL, module TEXT NOT NULL, batch_id TEXT, status TEXT NOT NULL,
+                UNIQUE (plan_date, module));
+            CREATE TABLE questions (id INTEGER PRIMARY KEY, batch_id TEXT);
+        """)
+        day = dt.date(2026, 10, 27)
+        conn.execute(
+            "INSERT INTO ai_daily_batch_runs(plan_date,module,batch_id,status) VALUES (?,?,?,?)",
+            ("2026-10-27", "数量关系", "daily-20261027-shuliang-aaa", "imported"),
+        )
+        # 20 题复习卷占着模块行，不能把真题样式那套误判成“今天已出”
+        self.assertFalse(daily_paper_scheduler.already_done(conn, "数量关系", "shuliangzt", day))
+        conn.executemany("INSERT INTO questions(batch_id) VALUES (?)", [("daily-20261027-shuliangzt-bbb",)] * 5)
+        self.assertFalse(daily_paper_scheduler.already_done(conn, "数量关系", "shuliangzt", day))
+        conn.executemany("INSERT INTO questions(batch_id) VALUES (?)", [("daily-20261027-shuliangzt-bbb",)] * 10)
+        self.assertTrue(daily_paper_scheduler.already_done(conn, "数量关系", "shuliangzt", day))
+
+    def test_quantity_recovery_reuses_parts_and_merges_only_complete_paper(self):
+        for math_count in (0, 10):
+            with self.subTest(math_count=math_count), tempfile.TemporaryDirectory() as tmp:
+                root, day = Path(tmp), dt.date(2026, 11, 3)
+                db = root / 'test.db'
+                seq_id, math_id = (f'daily-20261103-shuliangzt-{part}' for part in ('seq', 'math'))
+                slots = daily_paper_scheduler.paper_slots('数量关系', day)
+                for bid, part in ((seq_id, slots[:5]), (math_id, slots[5:])):
+                    directory = root / str(day) / bid
+                    directory.mkdir(parents=True)
+                    (directory / 'generation-input.json').write_text(json.dumps({
+                        'batch_id': bid, 'module': '数量关系', 'planned_count': len(part), 'slots': part}))
+                with sqlite3.connect(db) as conn:
+                    conn.execute('CREATE TABLE questions(id INTEGER PRIMARY KEY,batch_id TEXT)')
+                    conn.executemany('INSERT INTO questions(batch_id) VALUES (?)', [(seq_id,)] * 5 + [(math_id,)] * math_count)
+                    daily_paper_scheduler.ensure_run_schema(conn)
+                    conn.execute("INSERT INTO ai_daily_batch_runs(plan_date,module,batch_id,status,planned_count,source)"
+                                 " VALUES (?, '数量关系', ?, 'failed', 15, 'daily-paper')", (str(day), math_id))
+
+                def generate(module, bid, blueprint):
+                    self.assertEqual(bid, math_id)
+                    with sqlite3.connect(db) as conn:
+                        conn.executemany('INSERT INTO questions(batch_id) VALUES (?)', [(bid,)] * 10)
+                    return {'imported': 10, 'error': None}
+
+                with mock.patch.object(daily_paper_scheduler, 'DB', db), \
+                        mock.patch.object(daily_paper_scheduler, 'OUTPUT_ROOT', root), \
+                        mock.patch.object(daily_paper_scheduler, 'run_quiz', side_effect=generate) as runner:
+                    result = daily_paper_scheduler.run_paper('数量关系', day)
+                    again = daily_paper_scheduler.run_paper('数量关系', day)
+                self.assertEqual(result['imported_count'], 15)
+                self.assertEqual(again['status'], 'skipped_imported')
+                self.assertEqual(runner.call_count, 0 if math_count else 1)
+                with sqlite3.connect(db) as conn:
+                    self.assertEqual(conn.execute('SELECT batch_id, COUNT(*) FROM questions GROUP BY batch_id').fetchall(), [(math_id, 15)])
+                    self.assertEqual(conn.execute('SELECT status,error FROM ai_daily_batch_runs').fetchall(), [('imported', None)])
+
+    def test_quantity_run_quiz_uses_resume_without_new_blueprint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, bid = Path(tmp), 'daily-20261103-shuliangzt-math'
+            directory = root / '2026-11-03' / bid
+            directory.mkdir(parents=True)
+            (directory / 'generation-input.json').write_text('{}')
+            db = root / 'test.db'
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE questions(id INTEGER PRIMARY KEY,batch_id TEXT)')
+                daily_paper_scheduler.ensure_run_schema(conn)
+            result = subprocess.CompletedProcess([], 1, '{"error":"test failure"}', '')
+            with mock.patch.object(daily_paper_scheduler, 'DB', db), \
+                    mock.patch.object(daily_paper_scheduler, 'OUTPUT_ROOT', root), \
+                    mock.patch.object(daily_paper_scheduler.subprocess, 'run', return_value=result) as runner:
+                daily_paper_scheduler.run_quiz('数量关系', bid, '{"slots":[]}')
+            command = runner.call_args.args[0]
+            self.assertEqual(command[command.index('--resume') + 1], str(directory))
+            self.assertNotIn('--blueprint', command)
+            self.assertNotIn('--count', command)
+
+    def test_quantity_partial_import_does_not_report_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, day = Path(tmp), dt.date(2026, 11, 3)
+            db = root / 'test.db'
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE questions(id INTEGER PRIMARY KEY,batch_id TEXT)')
+            with mock.patch.object(daily_paper_scheduler, 'DB', db), \
+                    mock.patch.object(daily_paper_scheduler, 'OUTPUT_ROOT', root), \
+                    mock.patch.object(daily_paper_scheduler, 'run_quiz', side_effect=[
+                        {'imported': 5, 'error': None}, {'imported': 9, 'error': None}]):
+                result = daily_paper_scheduler.run_paper('数量关系', day)
+            self.assertEqual(result['status'], 'failed')
+            self.assertIn('9/10', result['error'])
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute('SELECT status FROM ai_daily_batch_runs').fetchone(), ('failed',))
 
 
 class WorkdayCalendarTest(unittest.TestCase):
@@ -83,6 +345,53 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(REVIEW_QUOTAS, (("数量关系", "shuliang", 20),))
         self.assertNotIn("数量关系", PAUSED_DAILY_MODULES)
         conn.close()
+
+
+class PoliticsPreflightTest(unittest.TestCase):
+    def test_merge_preserves_specific_common_question_plan(self):
+        from policy_daily_plan import record_plan
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'exam.db'
+            with sqlite3.connect(path) as conn:
+                conn.executescript('CREATE TABLE questions(batch_id TEXT); '
+                                   'CREATE TABLE ai_daily_batch_runs(batch_id TEXT, updated_at TEXT);')
+                for batch in ('zz', 'cs'):
+                    conn.execute('INSERT INTO questions VALUES(?)', (batch,))
+                    conn.execute('INSERT INTO ai_daily_batch_runs(batch_id) VALUES(?)', (batch,))
+            for module, batch in (('政治理论', 'zz'), ('常识判断', 'cs')):
+                record_plan(path, {'module': module, 'batch_id': batch, 'slots': [
+                    {'tag': module + '-时事政治-重要文件', 'count': 1, 'source_id': batch,
+                     'policy_point': {'id': batch + ':p1', 'title': '原文考点', 'role': 'coverage',
+                                      'reason': '补充覆盖'}}]}, [{'external_id': batch + '_01'}])
+            results = [{'module': module, 'batch_id': batch, 'status': 'imported', 'planned_count': 1}
+                       for module, batch in (('政治理论', 'zz'), ('常识判断', 'cs'))]
+            with mock.patch.object(daily_politics_scheduler, 'DB', path):
+                daily_politics_scheduler.merge_into_single_paper(results)
+            with sqlite3.connect(path) as conn:
+                raw, = conn.execute('SELECT plan_json FROM daily_review_plans WHERE batch_id="zz"').fetchone()
+                self.assertEqual({q['external_id'] for q in json.loads(raw)['questions']}, {'zz_01', 'cs_01'})
+                self.assertEqual(conn.execute('SELECT DISTINCT batch_id FROM questions').fetchall(), [('zz',)])
+
+    def test_missing_source_coverage_is_saved_to_daily_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = Path(temp) / "exam.db"
+            day = dt.date(2026, 10, 28)
+            slot = {"tag": "政治理论-时事政治-重要文件-@topic", "count": 1, "difficulty": "auto"}
+            with (
+                mock.patch.object(daily_politics_scheduler, "DB", db),
+                mock.patch.object(daily_politics_scheduler, "resolve_generation_slots", return_value=[slot]),
+                mock.patch.object(daily_politics_scheduler, "ensure_selected_sources_current",
+                                  return_value=["缺少能覆盖此考点的有效原文：" + slot["tag"]]),
+                mock.patch("policy_quiz.module_slots", return_value=[slot]),
+            ):
+                result = daily_politics_scheduler.run_politics_round("政治理论", "zhengzhi", 1, day)
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("@topic", result["error"])
+            conn = sqlite3.connect(db)
+            row = conn.execute("SELECT status,error FROM ai_daily_batch_runs").fetchone()
+            conn.close()
+            self.assertEqual(row[0], "failed")
+            self.assertIn("@topic", row[1])
 
     def test_leftover_scheduled_runs_are_paused_not_recreated(self):
         conn = sqlite3.connect(":memory:")
@@ -236,8 +545,9 @@ MATH = "数量关系-数学运算-"
 
 
 def stub_leaves(module, tags):
-    """测试不读知识点目录：每个考点一个子考法。"""
-    table = {tag: [{"tag": f"{tag}-@a", "title": "A"}] for tag in tags}
+    """测试不读知识点目录，只提供当前真题考法。"""
+    table = {tag: [{'tag': t, 'title': t.rsplit('-@', 1)[-1]} for t in sorted({
+        r['tag'] for r in REFERENCE['references'] if parent(r['tag']) == tag})] for tag in tags}
     return table, {leaf["tag"]: leaf["tag"] for items in table.values() for leaf in items}
 
 

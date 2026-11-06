@@ -60,7 +60,7 @@ class OptionTest(unittest.TestCase):
 
     def test_count_options_avoid_zero(self):
         slot = {"kind": "count", "family": "avg_cmp", "tag": ZILIAO_SHARE, "answer_key": "D"}
-        question, _ = tools.build_question({"stem": "有几个（ ）", "analysis": "逐一判断。", "value_expr": "3", "unit": "个"},
+        question, _ = tools.build_question({"stem": "有几个（ ）", "analysis": "逐一判断。", "value_expr": "3", "unit": "个", "population": 5},
                                            slot, 3, MID)
         self.assertNotIn("0个", [o["text"] for o in question["options"]])
 
@@ -77,7 +77,7 @@ class ModeTest(unittest.TestCase):
         self.assertEqual(tools.mode_of({"kind": "growth_rate", "kaofa_variant_name": "多主体增速比较",
                                         "brief": "本题考法变式：多主体增速比较。比较同比增长率最高或最低者"}), "choice")
         self.assertEqual(tools.mode_of({"kind": "share_change", "kaofa_variant_name": "两期比重差算百分点",
-                                        "brief": "本题考法变式：两期比重差算百分点。求比重提高多少个百分点"}), "numeric")
+                                        "brief": "本题考法变式：两期比重差算百分点。求比重提高多少个百分点"}), "signed")
 
 
 class BuildQuestionTest(unittest.TestCase):

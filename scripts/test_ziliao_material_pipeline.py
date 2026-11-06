@@ -30,7 +30,7 @@ MATERIAL = {
                           (("越秀", "318.7"), ("天河", "426.3"), ("海珠", "251.9"), ("番禺", "187.4"))]}],
 }
 
-Q1_INTEGER = {"stem": "2024年，天河区文旅消费额约占四个重点区合计的（ ）", "analysis": "天河区426.3亿元。",
+Q1_DUPLICATE = {"stem": "2024年，天河区文旅消费额约占四个重点区合计的（ ）", "analysis": "天河区426.3亿元。",
               "unit": "%", "decimals": 1, "correct_expr": f"426.3/{FOUR}*100",
               "distractors": [{"expr": f"318.7/{FOUR}*100", "why": "分子取相邻主体越秀区"},
                               {"expr": f"251.9/{FOUR}*100", "why": "分子取海珠区"},
@@ -45,7 +45,9 @@ Q2 = {"stem": "2024年，天河区文旅消费额同比增长约（ ）",
       "analysis": "2024年426.3亿元，2023年381.2亿元，增长率=(426.3−381.2)÷381.2×100≈11.83%。",
       "unit": "%", "decimals": 1, "value_expr": "(426.3-381.2)/381.2*100",
       "distractors": [{"expr": "(426.3-381.2)/426.3*100", "why": "用现期作分母"}]}
-Q3 = {"stem": "表中6个区，2024年文旅消费额同比增速超过10%的有几个（ ）",
+Q1_DUPLICATE["distractors"][0]["expr"] = Q1_DUPLICATE["correct_expr"]
+
+Q3 = {"population": 6, "stem": "表中6个区，2024年文旅消费额同比增速超过10%的有几个（ ）",
       "analysis": "越秀10.1%、天河11.8%、番禺13.4%超过10%；海珠6.4%、白云5.3%、荔湾8.5%未超过。",
       "value_expr": "3", "unit": "个"}
 Q4 = {"stem": "2024年，越秀、海珠、白云三区文旅消费额同比增量从高到低排序正确的是（ ）",
@@ -57,7 +59,7 @@ Q5 = {"stem": "根据资料，以下说法可以判断属实的是（ ）", "cor
                   {"text": "2024年天河区接待游客比越秀区多1000万人次以上"}, {"text": "2024年海珠区增速高于全市旅游收入增速"}],
       "analysis": "[1]番禺187.4亿元，200−187.4=12.60，不超过200；[2]荔湾131.6亿元，140−131.6=8.40，不高于140；"
                   "[3]5263.9−4127.6=1136.30万人次，超过1000，属实；[4]9.4−6.4=3.00个百分点，海珠低于全市，不成立。"}
-DRAFTS = {1: Q1_INTEGER, 2: Q2, 3: Q3, 4: Q4, 5: Q5}
+DRAFTS = {1: Q1_DUPLICATE, 2: Q2, 3: Q3, 4: Q4, 5: Q5}
 
 
 def slot(kind, tag, label, variant, fmt="exact", score=2, **extra):
@@ -128,7 +130,7 @@ def main():
         repairs = [json.loads((out / "calls" / n).read_text()) for n in calls if "question_repair" in n]
         repaired = sorted(int(re.search(r"只出本篇第(\d)题", r["prompt"])[1]) for r in repairs)
         assert repaired == [1, 2], repaired
-        print("PASS: 材料1次、出题5次并行；本地校验只回修Q1（整数百分比），审核只回修点名的Q2")
+        print("PASS: 材料1次、出题5次并行；本地校验只回修Q1（重复选项），审核只回修点名的Q2")
 
         prompt = json.loads((out / "calls" / next(n for n in calls if "questions" in n)).read_text())["prompt"]
         for banned in ("calculation写ranges", "options[].figure", "解析逐项写出“X项", "价格口径"):
@@ -147,6 +149,29 @@ def main():
         stages = [r["stage"] + ":" + r["target"] for r in summary["rejections"]]
         assert stages == ["question_check:Q1", "gate:Q2"], stages
         print("PASS: 退回记录准确：", stages)
+        original = {q['external_id']: q for q in questions}
+        material_before = (out / 'materials.json').read_bytes()
+        fake_review.reject_first = False
+        def repair_call(prompt, max_tokens=12000, role=None):
+            assert role == 'question_repair', role
+            result = fake_call(prompt, max_tokens, role)
+            return dict(result, stem='根据表格，' + result['stem'])
+        with patch.object(pipe.runner, 'call', side_effect=repair_call), \
+             patch.object(pipe.Trial, 'review', fake_review), \
+             patch.object(pipe, 'make_material_and_drafts') as material_writer, \
+             patch.object(pipe, 'Job'):
+            repaired = pipe.run_pipeline(PLAN, KEYS, out, Path(tmp) / 'exam.db',
+                                         repairs={'2': ['保留材料，只修Q2表述']})
+        assert repaired['passed'], repaired['error']
+        material_writer.assert_not_called()
+        assert (out / 'materials.json').read_bytes() == material_before
+        restored = {q['external_id']: q for q in json.loads((out / 'questions.json').read_text())}
+        for qid in original:
+            if not qid.endswith('-Q2'):
+                assert restored[qid] == original[qid], qid
+        assert restored[next(q for q in original if q.endswith('-Q2'))]['stem'] != original[next(q for q in original if q.endswith('-Q2'))]['stem']
+        fake_review.reject_first = True
+        print('PASS: 整卷定向回修只改Q2，材料与其余四题原样保留')
 
 
 def offline_patches():

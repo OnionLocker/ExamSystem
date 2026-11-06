@@ -124,7 +124,7 @@ def valid_material(result: dict) -> bool:
     if kind == "none": return bool(material.get("content"))
     if kind == "table":
         rows = figure.get("rows") or []
-        return len(figure.get("headers") or []) >= 4 and len(rows) >= 6 and all(len(row) == len(figure["headers"]) for row in rows)
+        return len(figure.get("headers") or []) >= 3 and len(rows) >= 4 and all(len(row) == len(figure["headers"]) for row in rows)
     if kind in ("bars", "line", "pie"):
         categories = figure.get("categories") or []
         series = figure.get("series") or []
@@ -156,6 +156,19 @@ def render_option_figure(figure: dict, path: Path) -> None:
 
 
 
+def _question_signature(question: dict) -> str:
+    """题干结构签名：数字抹平后逐字比对。
+
+    判断型综合题的题干只有一句被 blueprint 写死的引导语（「根据资料，下列说法不准确的是」），
+    差异全在四个选项里；只比题干会把两道正常的判断题永远判成重复，故把选项并入签名。
+    """
+    stem = re.sub(r"\d+(?:\.\d+)?", "<n>", str(question.get("stem") or ""))
+    if str(question.get("family") or "") == "judge":
+        options = "|".join(str(o.get("text") or "") for o in question.get("options") or [])
+        stem += "##" + re.sub(r"\d+(?:\.\d+)?", "<n>", options)
+    return stem
+
+
 def question_errors(question: dict, calculation: dict, material: dict, plan: dict,
                     expected_id: str, slot: dict, sibling_questions: list[dict]) -> list[str]:
     errors = []
@@ -176,9 +189,9 @@ def question_errors(question: dict, calculation: dict, material: dict, plan: dic
         errors.append("四个选项必须存在且互不重复")
     if str(question.get("answer") or "") not in {"A", "B", "C", "D"}:
         errors.append("answer必须是A-D之一")
-    signature = re.sub(r"\d+(?:\.\d+)?", "<n>", str(question.get("stem") or ""))
+    signature = _question_signature(question)
     for sibling in sibling_questions:
-        other = re.sub(r"\d+(?:\.\d+)?", "<n>", str(sibling.get("stem") or ""))
+        other = _question_signature(sibling)
         if signature and signature == other:
             errors.append("题干结构与本篇其他题重复")
             break

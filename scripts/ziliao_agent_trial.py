@@ -40,12 +40,25 @@ def write(path, data):
 
 
 class Trial:
-    def __init__(self, out, db, plan):
+    def __init__(self, out, db, plan, *, resume=False):
         self.out, self.db = out, db
         self.started = time.monotonic()
         self.material_reviews = self.gate_attempts = 0
         self.material = None
         self.questions, self.calculations = {}, {}
+        if resume:
+            self.frame = json.loads((out / 'framework.json').read_text())
+            self.plan = self.frame['materials'][0]
+            frozen = lambda s: {k: v for k, v in s.items() if k != 'definition'}
+            if self.plan['id'] != plan['id'] or [frozen(s) for s in self.plan['slots']] != [frozen(s) for s in plan['slots']]:
+                raise ValueError('续跑计划与冻结槽位不一致')
+            self.material_id = f"{out.name}-{self.plan['id']}"
+            self.tier = self.plan['difficulty']
+            self.material = json.loads((out / 'materials.json').read_text())[0]
+            self.questions = {q['external_id']: q for q in json.loads((out / 'questions.json').read_text())}
+            self.calculations = {c['question_id']: c for c in json.loads((out / 'calculations.json').read_text())['questions']}
+            self.gate_attempts = max((int(p.name) for p in (out / 'gate-attempts').glob('*') if p.name.isdigit()), default=0)
+            return
         slots = plan["slots"]
         run = {"module": "资料分析", "slots": slots}
         n = len(slots)
@@ -94,9 +107,11 @@ class Trial:
         # Accept only content and structured figure, never model-supplied paths/receipts.
         candidate = {"external_id": self.material_id, "content": material.get("content"),
                      "figure": material.get("figure"), "rounding_checks": material.get("rounding_checks")}
+        if self.plan.get("reading_profile"):
+            candidate["reading_profile"] = self.plan["reading_profile"]
         kind = runner.figure_kind(self.plan)
-        if not candidate["content"] or (candidate["figure"] or {}).get("kind") != kind or not runner.valid_material({"material": candidate}):
-            raise ValueError(f"须非空正文和指定figure.kind={kind}")
+        if (candidate["figure"] or {}).get("kind") != kind or not runner.valid_material({"material": candidate}):
+            raise ValueError(f"须有效材料和指定figure.kind={kind}")
         errors = (runner.material_realism_errors(candidate, track="gd", long_text=self.plan["format"] == "text")
                   + rounding_issues(candidate) + material_text_issues(candidate) + self.figure_shape_issues(candidate))
         if errors:
@@ -148,7 +163,7 @@ class Trial:
         if len(set(ids)) != len(ids) or not set(ids) <= allowed or set(calc) != set(ids) or len(calc) != len(calculations):
             raise ValueError(f"题号须为本篇Q1—Q{n}，且与验算一一对应")
         fields = {"external_id", "category", "question_type", "material_id", "stem", "options",
-                  "answer", "explanation", "tags", "difficulty", "family"}
+                  "answer", "explanation", "tags", "difficulty", "family", "data_source"}
         for q in questions:
             qid = q["external_id"]
             slot = self.plan["slots"][question_number(qid) - 1]
@@ -159,7 +174,7 @@ class Trial:
             qs[qid] = {k: v for k, v in q.items() if k in fields}
             qs[qid]["category"], qs[qid]["question_type"] = "资料分析", "single"
             cs[qid] = {k: v for k, v in calc[qid].items()
-                       if k in {"question_id", "correct", "options", "tolerance", "ranges", "target"}}
+                       if k in {"question_id", "correct", "options", "tolerance", "ranges", "target", "population"}}
         errors = {}
         for qid, q in qs.items():
             slot = self.plan["slots"][question_number(qid) - 1]

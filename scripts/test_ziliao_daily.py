@@ -84,6 +84,21 @@ class JudgeRotationTest(unittest.TestCase):
 
 
 class VariantReviewTest(unittest.TestCase):
+    def test_base_period_share_uses_share_slot_and_still_requires_variant(self):
+        import quality_orchestrator as qo
+        from ziliao_tracks import KIND_FAMILY, KIND_SHARE
+        self.assertIn('基期比重反推（base-period-share，A/B×(1+b)/(1+a)）仍归share_add', qo.ZILIAO_QUALITY_RULES)
+        q = {'explanation': '反推上年比重，A项符合。', 'requested_slot': {
+            'family': KIND_FAMILY[KIND_SHARE], 'kaofa_variant': 'base-period-share',
+            'kaofa_variant_name': '基期比重反推'}}
+        review = dict(material_consistent=True, slot_match=True, actual_family='share_add',
+                      actual_difficulty=3, difficulty_reason='分别反推基期后相除',
+                      variant_match={'ok': True, 'reason': '按基期比重公式计算'},
+                      claim_checks=[{'index': 1, 'valid': True, 'reason': '复算正确'}])
+        self.assertEqual(qo.ziliao_review_issues(q, review), [])
+        self.assertTrue(qo.ziliao_review_issues(q, review | {
+            'variant_match': {'ok': False, 'reason': '退回成现期比重'}}))
+
     def test_variant_match_is_required_when_slot_has_variant(self):
         import quality_orchestrator as qo
         q = {"explanation": "A项符合。", "requested_slot": {"family": "share_add", "kaofa_variant_name": "多部分合计占比"}}
@@ -184,7 +199,9 @@ class LockedAnswerTest(unittest.TestCase):
         questions = self.paper("ABCDA" "ABCDB" "ABCDA" "BCCDD")
         manifest = {"batch_id": "b", "generation": {}}
         self.assertTrue(nab.answer_distribution_ok(manifest, questions))
-        questions[0]["answer"] = "D"
+        # 均衡口径是「最多 − 最少 < 5」：把三处 A 改成 D（A2 B5 C5 D8，差 6）才判不合格。
+        for index in (0, 5, 10):
+            questions[index]["answer"] = "D"
         self.assertFalse(nab.answer_distribution_ok(manifest, questions))
         locked = {q["external_id"] for q in questions} - {"b-M01-Q1"}
         before = {q["external_id"]: q["answer"] for q in questions}
@@ -214,16 +231,14 @@ class SchedulerTest(unittest.TestCase):
             self.conn.execute("INSERT INTO practice_answers(question_id,user_answer,is_correct,answered_at)"
                               " VALUES (?,?,?,?)", (qid, "A", 1, "2026-10-23"))
 
-    def test_skips_when_previous_untouched_but_ignores_legacy(self):
+    def test_previous_untouched_no_longer_blocks(self):
         self.add_run("2026-09-14", "daily-20260914-ziliao-old", source="hermes-scheduler")
-        self.assertIsNone(sched.untouched_previous(self.conn, TODAY))
-        self.add_run("2026-10-23", "daily-20261023-ziliao-x")
-        self.assertEqual(sched.untouched_previous(self.conn, TODAY)["batch_id"], "daily-20261023-ziliao-x")
-
-    def test_answered_previous_and_today_imported(self):
-        self.add_run("2026-10-23", "daily-20261023-ziliao-x", answered=True)
-        self.assertIsNone(sched.untouched_previous(self.conn, TODAY))
         self.assertIsNone(sched.todays_paper(self.conn, TODAY))
+        self.add_run("2026-10-23", "daily-20261023-ziliao-x")  # 一题没做
+        # 2026-10-27 起取消“前一天没做就不出”，今天照出
+        self.assertIsNone(sched.todays_paper(self.conn, TODAY))
+
+    def test_today_imported_is_skipped(self):
         self.add_run("2026-10-24", "daily-20261024-ziliao-y")
         self.assertEqual(sched.todays_paper(self.conn, TODAY)["status"], "skipped_imported")
 

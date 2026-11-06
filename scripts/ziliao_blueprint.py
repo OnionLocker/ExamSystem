@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
 import json
 import random
 import re
@@ -66,9 +67,56 @@ def plan_slot(slot: dict) -> dict:
     return {k: v for k, v in slot.items() if k not in BLUEPRINT_ONLY}
 
 
-def pick_themes(theme_pool, recent_themes: set, rng: random.Random) -> list[str]:
-    fresh = [t for t in theme_pool if t not in recent_themes]
-    return rng.sample(fresh if len(fresh) >= 4 else list(theme_pool), 4)
+THEME_SIMILARITY_LIMIT = 0.62
+
+
+def theme_similarity(left: str, right: str) -> float:
+    """主题名的字符相似度；只用于避免近义换名，不是语义模型。"""
+    norm = lambda value: re.sub(r"[\s\W_]+", "", str(value or "")).lower()
+    one, two = norm(left), norm(right)
+    if not one or not two:
+        return 0.0
+    return difflib.SequenceMatcher(None, one, two).ratio()
+
+
+def pick_themes(theme_pool, recent_themes: set, rng: random.Random,
+                *, similarity_limit: float = THEME_SIMILARITY_LIMIT) -> list[str]:
+    """抽 4 个主题：避开最近用过的具体主题，并尽量避开与近期/已选主题近义换名。
+
+    主题池仍是单层级字符串；这里不引入族或指标元数据，只做名称近似检查。
+    如果约束太紧抽不满 4 个，按“先放宽近期近似、再放宽已选近似、最后补足”的顺序回退，
+    保证不会因为去重导致整套排不出来。
+    """
+    recent = {str(item) for item in (recent_themes or set()) if str(item or "").strip()}
+    fresh = [t for t in theme_pool if t not in recent]
+    source = list(fresh if len(fresh) >= 4 else list(theme_pool))
+    rng.shuffle(source)
+    selected: list[str] = []
+
+    def take(candidate: str, *, avoid_recent: bool) -> bool:
+        if candidate in selected:
+            return False
+        if any(theme_similarity(candidate, chosen) >= similarity_limit for chosen in selected):
+            return False
+        if avoid_recent and any(theme_similarity(candidate, old) >= similarity_limit for old in recent):
+            return False
+        selected.append(candidate)
+        return True
+
+    for candidate in source:
+        take(candidate, avoid_recent=True)
+        if len(selected) == 4:
+            return selected
+    for candidate in source:
+        take(candidate, avoid_recent=False)
+        if len(selected) == 4:
+            return selected
+    for candidate in [*source, *theme_pool]:
+        if candidate not in selected:
+            selected.append(candidate)
+        if len(selected) == 4:
+            return selected
+    return selected
 
 
 def plan_dirs(output_dir: Path) -> list[Path]:
@@ -113,7 +161,7 @@ def recent_rotation(dirs: list[Path]) -> tuple[list[set], list[set], list[set], 
 
 def wording(slot: dict) -> tuple:
     if slot.get("kind") == "judge":
-        return ("judge", slot.get("judge_stem"))
+        return ("judge", slot.get("judge_mix_id") or slot.get("judge_stem"))
     return (slot.get("kind"), slot.get("kaofa_variant") or slot.get("brief"), slot.get("option_format") or "exact")
 
 
