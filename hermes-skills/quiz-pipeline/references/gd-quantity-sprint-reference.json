@@ -1,0 +1,539 @@
+{
+  "id": "gd-quantity-sprint-20261104",
+  "start": "2026-11-05",
+  "evidence": {
+    "true_years": [
+      2024,
+      2025,
+      2026
+    ],
+    "mock_seasons": [
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "ratings": "data/manual-quantity-calibration-20261103/ratings.json",
+    "note": "原真题评级保留为教研参照，非官方难度系数。2026-11-05起日常生成只从基础与常规中等参照选取，较难题留作边界，不参与配额。三日基础/中等比例按排除较难后的参照池近似安排（数推7:7，运算14:12），不是实际评级硬配额；不为凑中等增加条件。"
+  },
+  "math_core": [
+    "数量关系-数学运算-和差倍比问题",
+    "数量关系-数学运算-工程问题",
+    "数量关系-数学运算-排列组合问题",
+    "数量关系-数学运算-行程问题"
+  ],
+  "sequence_core": [
+    "数量关系-数字推理-分数数列",
+    "数量关系-数字推理-机械划分",
+    "数量关系-数字推理-递推数列"
+  ],
+  "tier_cycles": {
+    "sequence": [
+      {
+        "easy": 3,
+        "mid": 2,
+        "hard": 0
+      },
+      {
+        "easy": 2,
+        "mid": 3,
+        "hard": 0
+      },
+      {
+        "easy": 3,
+        "mid": 2,
+        "hard": 0
+      }
+    ],
+    "math": [
+      {
+        "easy": 5,
+        "mid": 5,
+        "hard": 0
+      },
+      {
+        "easy": 6,
+        "mid": 4,
+        "hard": 0
+      },
+      {
+        "easy": 5,
+        "mid": 5,
+        "hard": 0
+      }
+    ],
+    "extra_math": [
+      {
+        "easy": 11,
+        "mid": 9,
+        "hard": 0
+      },
+      {
+        "easy": 10,
+        "mid": 10,
+        "hard": 0
+      },
+      {
+        "easy": 11,
+        "mid": 9,
+        "hard": 0
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "2024-31",
+      "tag": "数量关系-数字推理-机械划分-@grid-relations",
+      "difficulty": "easy",
+      "title": "九宫格横向求和",
+      "brief": "固定行列位置做一次加减关系，数阵须完整可读",
+      "reference_data": {
+        "stem": "$$\\begin{array}{ccc}4&9&5\\\\ 6&?&8\\\\ 2&5&3\\end{array}$$",
+        "source_note": "依据2024原PDF第5页原图按位置转录；考法参照，不作为新题使用。"
+      },
+      "shortest_solution": "每行左数加右数等于中数，6+8=14。"
+    },
+    {
+      "id": "2024-32",
+      "tag": "数量关系-数字推理-多重数列-@multiple-alternating",
+      "difficulty": "easy",
+      "title": "交替加10、12",
+      "brief": "奇偶拆列或相邻增量交替，只保留一层简单规律",
+      "shortest_solution": "相邻增量10、12交替，67+10=77；亦可隔项等差。"
+    },
+    {
+      "id": "2024-33",
+      "tag": "数量关系-数字推理-分数数列-@fraction-expand",
+      "difficulty": "easy",
+      "title": "分数等比",
+      "brief": "分数等比，分子分母按同一倍率变化，不叠加隐藏规律",
+      "shortest_solution": "每项乘3/4，9/40×3/4=27/160。",
+      "reference_data": {
+        "stem": "$\\frac8{15}$，$\\frac25$，$\\frac3{10}$，$\\frac9{40}$，（ ），$\\frac{81}{640}$",
+        "options": {
+          "A": "$\\frac{12}{55}$",
+          "B": "$\\frac{21}{80}$",
+          "C": "$\\frac{27}{160}$",
+          "D": "$\\frac{49}{240}$"
+        },
+        "has_figure": false,
+        "source_note": "已按2024原PDF第6页分数原图完整转录。"
+      }
+    },
+    {
+      "id": "2024-34",
+      "tag": "数量关系-数字推理-机械划分-@decimal-split",
+      "difficulty": "mid",
+      "title": "小数机械划分",
+      "brief": "小数整数部分与小数位拆分，核对一条组内关系",
+      "shortest_solution": "将21.98拆为21、9、8，均满足前数减后两数为4；选12.26。"
+    },
+    {
+      "id": "2024-35",
+      "tag": "数量关系-数字推理-递推数列-@multiple-modify",
+      "difficulty": "hard",
+      "title": "变倍数与交替修正",
+      "brief": "变倍数递推并作交替常数修正，不再叠加第三层规律",
+      "shortest_solution": "依次乘-1、-2、-3、-4并交替减2、加2；202×(-5)-2=-1012。"
+    },
+    {
+      "id": "2024-36",
+      "tag": "数量关系-数学运算-工程问题-@basic-special-value",
+      "difficulty": "mid",
+      "title": "提前完工反求期限",
+      "brief": "总工作量不变，提前一天与每日增量反求原工期",
+      "shortest_solution": "设期限n，300/(n-1)-300/n=10，n(n-1)=30，n=6；选项也可代入。"
+    },
+    {
+      "id": "2024-37",
+      "tag": "数量关系-数学运算-经济利润问题-@profit-special-value",
+      "difficulty": "easy",
+      "title": "折扣反求原价",
+      "brief": "已知折后付款与折扣，反求原价及优惠额",
+      "shortest_solution": "4000÷0.8-4000=1000。"
+    },
+    {
+      "id": "2024-38",
+      "tag": "数量关系-数学运算-几何问题-@plane-cut-special-angle",
+      "difficulty": "easy",
+      "title": "方位转等边三角形",
+      "brief": "方位角转为特角三角形求距离，必要角度和边长用文字给全",
+      "shortest_solution": "北偏西30度与正西夹角60度，两邻边均6，构成等边三角形，距离6。",
+      "reference_data": {
+        "stem": "甲、乙、丙三艘船在海上航行。甲观测到乙位于它的北偏西30°方向，甲、乙相距6千米；甲观测到丙位于它的正西方向，甲、丙相距6千米，求乙丙距离。",
+        "options": {
+          "A": "3",
+          "B": "4",
+          "C": "5",
+          "D": "6"
+        },
+        "has_figure": false,
+        "source_note": "已核对2024原PDF第6页，原结构化记录丢失的角度为北偏西30°。"
+      }
+    },
+    {
+      "id": "2024-39",
+      "tag": "数量关系-数学运算-和差倍比问题-@static-ratio-multiple",
+      "difficulty": "easy",
+      "title": "库存一元一次方程",
+      "brief": "两类库存已知差额和售出比例，用一元方程求原总量",
+      "shortest_solution": "乙库存x，甲x+100；1.6x+100=1260得x=725，总库存1550。"
+    },
+    {
+      "id": "2024-40",
+      "tag": "数量关系-数学运算-星期日期问题-@cycle-calendar-date",
+      "difficulty": "mid",
+      "title": "月末星期边界",
+      "brief": "依据月内某星期出现次数判断下月首日可能星期；使用具体年份，不额外叠加轮休",
+      "shortest_solution": "31天中有5个星期六，则3月1日为周四至周六；4月1日可为周日、周一、周二，选周二。"
+    },
+    {
+      "id": "2024-41",
+      "tag": "数量关系-数学运算-排列组合问题-@grouping-order-reduction",
+      "difficulty": "easy",
+      "title": "女生至少2名",
+      "brief": "两类人员中无序选取，满足一类至少若干人，只需少量分类或补集",
+      "shortest_solution": "总选法C(6,4)=15，减1女3男的3种，得12；也可分2女、3女两类。"
+    },
+    {
+      "id": "2024-42",
+      "tag": "数量关系-数学运算-最值问题-@extreme-reverse-construct",
+      "difficulty": "mid",
+      "title": "错题反向构造",
+      "brief": "多人答题得分不同且每题至多一人答错，反向构造共同答对数上界并证明可达",
+      "shortest_solution": "三人得分各异且无人满分，至少分别错1、2、3题；每题最多一人错，最多4题全对，错题互不重叠可达。"
+    },
+    {
+      "id": "2024-43",
+      "tag": "数量关系-数学运算-容斥原理问题-@periodic-overlap",
+      "difficulty": "easy",
+      "title": "周期点位去重",
+      "brief": "线段上按两种等间隔布置点位，扣除重合点，明确端点口径",
+      "shortest_solution": "4米倍数点24个，扣除12米倍数重合点8个，剩16。"
+    },
+    {
+      "id": "2024-44",
+      "tag": "数量关系-数学运算-行程问题-@basic-encounter-average-speed",
+      "difficulty": "mid",
+      "title": "往返时间与中点",
+      "brief": "上下山匀速往返，利用中点、分段时间与距离关系反求全程",
+      "shortest_solution": "下山凉亭把总路程分成1小时和半小时对应的2:1，故上山1小时只走1/3；500米为全程1/6，得3000米。"
+    },
+    {
+      "id": "2024-45",
+      "tag": "数量关系-数学运算-和差倍比问题-@surplus-deficit-allocation",
+      "difficulty": "mid",
+      "title": "人数整数与不等式",
+      "brief": "两种人均服务方案与剩余量给出不等式，结合整数求最大人数",
+      "shortest_solution": "老人10v+5≤8(v+2)，v≤5.5；v为整数最多5人，老人最多55。"
+    },
+    {
+      "id": "2025-31",
+      "tag": "数量关系-数字推理-递推数列-@multiple-modify",
+      "difficulty": "mid",
+      "title": "倍数加等比修正",
+      "brief": "固定倍数递推，修正项构成等比数列",
+      "shortest_solution": "相邻项为前项×2再加1、3、9、27，下一修正81，113×2+81=307。"
+    },
+    {
+      "id": "2025-32",
+      "tag": "数量关系-数字推理-递推数列-@sum-product-recur",
+      "difficulty": "easy",
+      "title": "固定首项作增量",
+      "brief": "以固定首项作为后续等差增量，识别后直接延伸",
+      "shortest_solution": "从第二项13开始，每次加首项12，49+12=61。"
+    },
+    {
+      "id": "2025-33",
+      "tag": "数量关系-数字推理-幂次数列-@power-modified",
+      "difficulty": "easy",
+      "title": "隔项奇立方偶平方",
+      "brief": "奇偶项分别为连续奇数立方与偶数平方，不再叠加修正",
+      "shortest_solution": "奇数位1³、3³、5³，偶数位2²、4²、6²，下一项7³=343。"
+    },
+    {
+      "id": "2025-34",
+      "tag": "数量关系-数字推理-分数数列-@fraction-expand",
+      "difficulty": "mid",
+      "title": "反约分还原双等差",
+      "brief": "反约分还原分数后，分子分母分别形成等差链",
+      "shortest_solution": "还原1/6、3/21、5/36、7/51，下一项9/66=3/22。",
+      "reference_data": {
+        "stem": "$\\frac16$，$\\frac17$，$\\frac5{36}$，$\\frac7{51}$，（ ）",
+        "options": {
+          "A": "$\\frac1{17}$",
+          "B": "$\\frac3{22}$",
+          "C": "$\\frac3{44}$",
+          "D": "$\\frac9{57}$"
+        },
+        "has_figure": false,
+        "source_note": "核对2025原PDF第6页分数原图转录，参照图保存在data/manual-quantity-two-tier-20261105/reference-2025-p6.png。"
+      }
+    },
+    {
+      "id": "2025-35",
+      "tag": "数量关系-数字推理-机械划分-@grid-relations",
+      "difficulty": "mid",
+      "title": "数表两列商递增",
+      "brief": "数表固定列之间的商按相邻整数递增，表格须完整可读",
+      "shortest_solution": "每行第一数除第二数为1、2、3，除第三数为2、3、4；下一行应分别为4和5，选60、15、12。",
+      "reference_data": {
+        "stem": "$$\\begin{array}{ccc}5&5&2.5\\\\ 24&12&8\\\\ 54&18&13.5\\\\ ?&?&?\\end{array}$$",
+        "options": {
+          "A": "55，11，5.5",
+          "B": "40，10，2.5",
+          "C": "75，15，10",
+          "D": "60，15，12"
+        },
+        "has_figure": false,
+        "source_note": "核对2025原PDF第6页表格原图按行列转录。"
+      }
+    },
+    {
+      "id": "2025-36",
+      "tag": "数量关系-数学运算-最值问题-@extreme-drawer",
+      "difficulty": "easy",
+      "title": "同色小球最不利",
+      "brief": "若干颜色物品中保证同色数量，最不利各差一个再加一",
+      "shortest_solution": "五种颜色各取9个仍不足10个同色，再加1个保证，9×5+1=46。"
+    },
+    {
+      "id": "2025-37",
+      "tag": "数量关系-数学运算-平均数问题-@average-baseline-shift",
+      "difficulty": "easy",
+      "title": "平均数差额",
+      "brief": "一个对象高于总平均，其余对象均值低于总平均，用差额平衡反求个数",
+      "shortest_solution": "快捷窗口比总体平均多12单，其余每个少1单，故其余12个，总共13个。"
+    },
+    {
+      "id": "2025-38",
+      "tag": "数量关系-数学运算-行程问题-@basic-encounter-average-speed",
+      "difficulty": "mid",
+      "title": "折返相遇比例",
+      "brief": "同起点到终点再折返相遇，利用首次到达时的距离差求相遇位置",
+      "shortest_solution": "父子速度5:3；父亲折返时相距40，儿子再跑40×3/8=15，距终点25。"
+    },
+    {
+      "id": "2025-39",
+      "tag": "数量关系-数学运算-工程问题-@multischeme-equation",
+      "difficulty": "hard",
+      "title": "三队分段进出工程",
+      "brief": "多支队伍分时进出场，由阶段工作量与总工期反求效率比，时间线必须明确",
+      "shortest_solution": "赋总量30，甲乙和效率1；5天合作及15天乙单干完成15，得乙2/3、甲1/3；总用时28天，丙做8天，得丙1、为甲3倍。"
+    },
+    {
+      "id": "2025-40",
+      "tag": "数量关系-数学运算-计数模型问题-@tree-planting-intervals",
+      "difficulty": "easy",
+      "title": "直角三角形周长植树",
+      "brief": "直角三角形边界等间隔植树，求斜边后用封闭周长计数，顶点不重复",
+      "shortest_solution": "直角边12、16，斜边20，封闭周长48，每4米1棵，共12棵。"
+    },
+    {
+      "id": "2025-41",
+      "tag": "数量关系-数学运算-经济利润问题-@profit-batch-discount",
+      "difficulty": "easy",
+      "title": "折扣补贴直接比较",
+      "brief": "比较少量商品折扣与补贴规则下的优惠额，必要信息完整，不扩写多层促销",
+      "shortest_solution": "四项补贴依次210、270、270、288元，丁空调最多。",
+      "reference_data": {
+        "stem": "四款家电的能效、标价及折扣如下：甲冰箱二级、2000元、七折；乙油烟机一级、1500元、九折；丙电视二级、3000元、六折；丁空调一级、1800元、八折。二级能效按最终售价补贴15%，一级能效补贴20%，最终售价为标价乘折扣。购买哪款获得的补贴最多？",
+        "options": {
+          "A": "甲冰箱",
+          "B": "乙油烟机",
+          "C": "丙电视",
+          "D": "丁空调"
+        },
+        "has_figure": false,
+        "source_note": "2025原PDF第7页数据表按行完整转录为文字，供同考法参照。"
+      }
+    },
+    {
+      "id": "2025-42",
+      "tag": "数量关系-数学运算-排列组合问题-@grouping-order-reduction",
+      "difficulty": "hard",
+      "title": "双技能人员分组",
+      "brief": "单技能与双技能人员组成两支满足技能要求的团队，按双技能者同组或分组分类并去重",
+      "shortest_solution": "分两类：两个双技能者分到不同团队时，各队配1软1硬，有2×P(3,2)×P(2,2)=24种；双技能者同队时，另一队配2软2硬，有2×C(3,2)=6种，共30。"
+    },
+    {
+      "id": "2025-43",
+      "tag": "数量关系-数学运算-和差倍比问题-@ratio-invariant-conservation",
+      "difficulty": "easy",
+      "title": "混合增长率",
+      "brief": "两类销量一增一减与总体增幅，按原总量权重反求原占比",
+      "shortest_solution": "蜜柚上月占比x，0.4x-0.2(1-x)=0.04，x=40%。"
+    },
+    {
+      "id": "2025-44",
+      "tag": "数量关系-数学运算-年龄问题-@age-timeline",
+      "difficulty": "mid",
+      "title": "年龄差与工龄差",
+      "brief": "参加工作时的年龄与现龄、工龄倍数关系，列时间轴联立，不加多人未出生陷阱",
+      "shortest_solution": "设哥哥工作时年龄为a、现弟弟工龄t，弟弟现龄a=20+t，哥哥工龄t+2；年龄和=2a+t+2=8(2t+2)，代入a=20+t得42+3t=16t+16，t=2，年龄差a+2-20=4。"
+    },
+    {
+      "id": "2025-45",
+      "tag": "数量关系-数学运算-概率问题-@classical",
+      "difficulty": "hard",
+      "title": "六抽覆盖五题概率",
+      "brief": "多人各从同一有限题池等可能抽取若干不同题，求恰有一题未被覆盖；明确独立抽取与样本空间",
+      "shortest_solution": "每人15种二题组合，总15³；固定漏题后对其余5题作容斥，6×[10³-5×6³+10×3³-10]=1080，概率32%，选超过30%。"
+    },
+    {
+      "id": "2026-31",
+      "tag": "数量关系-数字推理-机械划分-@cyclic-digit-shift",
+      "difficulty": "easy",
+      "title": "四位数循环移位",
+      "brief": "整数数位按固定方向循环移位，不叠加数位运算",
+      "shortest_solution": "首位移到末位，1123后为1231。"
+    },
+    {
+      "id": "2026-32",
+      "tag": "数量关系-数字推理-递推数列-@sum-product-recur",
+      "difficulty": "easy",
+      "title": "前两项均值递推",
+      "brief": "后一项为前两项平均，识别后直接计算",
+      "shortest_solution": "每项为前两项平均，(22+14)/2=18，且(14+18)/2=16。"
+    },
+    {
+      "id": "2026-33",
+      "tag": "数量关系-数字推理-递推数列-@sum-product-recur",
+      "difficulty": "mid",
+      "title": "两项和交替修正",
+      "brief": "前两项相加后作交替常数修正",
+      "shortest_solution": "前两项之和交替减8、减2，下一项342+548-8=882。"
+    },
+    {
+      "id": "2026-34",
+      "tag": "数量关系-数字推理-多重数列-@triple-grouping",
+      "difficulty": "mid",
+      "title": "三项分组乘法修正",
+      "brief": "每三项一组，由前两项经一次乘加得到第三项，保持同位置关系",
+      "shortest_solution": "三项一组，第三项=(第一项+1)×第二项，(12+1)×14=182。"
+    },
+    {
+      "id": "2026-35",
+      "tag": "数量关系-数字推理-分数数列-@fraction-expand",
+      "difficulty": "mid",
+      "title": "分子分母差二级规律",
+      "brief": "保留原始分数，分子分母差构成简单二级变化链，禁止先自动约分丢失线索",
+      "reference_data": {
+        "stem": "$\\frac{99}{75}$，$\\frac{67}{49}$，$\\frac{38}{25}$，$\\frac{29}{20}$，$\\frac{17}{11}$，$\\frac{10}{6}$，（ ）",
+        "options": {
+          "A": "1",
+          "B": "$\\frac{80}{79}$",
+          "C": "$\\frac{23}{21}$",
+          "D": "$\\frac{53}{50}$"
+        },
+        "source_note": "依据2026原PDF第6页转录，保留未约分原式与全部选项。"
+      },
+      "shortest_solution": "原分数分子减分母得24、18、13、9、6、4；减少量6、5、4、3、2，下一差3，只有53/50满足。"
+    },
+    {
+      "id": "2026-36",
+      "tag": "数量关系-数学运算-和差倍比问题-@static-ratio-multiple",
+      "difficulty": "easy",
+      "title": "百分比差求总量",
+      "brief": "由三类占比的和及两类数量差求总体，必要百分比直接给出",
+      "shortest_solution": "生物质能占25%，光伏35%，120÷10%=1200。"
+    },
+    {
+      "id": "2026-37",
+      "tag": "数量关系-数学运算-平均数问题-@weighted-average-cross",
+      "difficulty": "mid",
+      "title": "两组比例再求平均",
+      "brief": "两组客户数量比和金额比反求其中一组，再求该组平均值",
+      "shortest_solution": "周日客户40÷2.5=16家，周日金额720÷1.8=400万元，均额25万元。"
+    },
+    {
+      "id": "2026-38",
+      "tag": "数量关系-数学运算-工程问题-@basic-special-value",
+      "difficulty": "easy",
+      "title": "设备总工作量守恒",
+      "brief": "总电量或工作量守恒，先运行半天后增加设备，求剩余运行时间",
+      "shortest_solution": "总量20×5=100台天，先用10台天，剩90÷25=3.6天。"
+    },
+    {
+      "id": "2026-39",
+      "tag": "数量关系-数学运算-统筹规划问题-@linear-programming",
+      "difficulty": "mid",
+      "title": "产能与配额双约束",
+      "brief": "两种产品的资源上限与最低配比约束，求线性收益最大值并核对可达",
+      "shortest_solution": "服务器x、终端y，y≥4x且x+y≤2000；最优x400、y1600，利润5200。"
+    },
+    {
+      "id": "2026-40",
+      "tag": "数量关系-数学运算-概率问题-@total-probability",
+      "difficulty": "easy",
+      "title": "全概率直接加权",
+      "brief": "两种互斥完备情形下的条件概率，按发生率直接加权，不叠加贝叶斯反推",
+      "shortest_solution": "0.3×0.7+0.7×0.2=35%。"
+    },
+    {
+      "id": "2026-41",
+      "tag": "数量关系-数学运算-几何问题-@scaling-similarity",
+      "difficulty": "mid",
+      "title": "对角线面积乘积关系",
+      "brief": "四边形对角线分区面积的乘积或相似关系，结合面积差求未知量；图形关系必须文字给全",
+      "shortest_solution": "青菜A=1.4B，番茄C=D+40，A=C+140；又AD=BC，得D100、A280、B200，差100。",
+      "reference_data": {
+        "stem": "四边形菜地沿两条对角线分为四个三角形区域，绕交点依次为青菜、毛豆、茄子、番茄（青菜与茄子相对，毛豆与番茄相对）。青菜面积比毛豆多40%；番茄面积比茄子多40平方米，比青菜少140平方米。求毛豆面积比茄子多多少平方米。",
+        "options": {
+          "A": "60",
+          "B": "70",
+          "C": "90",
+          "D": "100"
+        },
+        "has_figure": true,
+        "figure_note": "两条对角线交于内点；四个小三角形按青菜、毛豆、茄子、番茄循环排列，相对区域面积乘积相等。",
+        "source_note": "已核对2026原PDF第7页原图的区域位置，文字转录补足原结构化题干遗漏的相对关系。"
+      }
+    },
+    {
+      "id": "2026-42",
+      "tag": "数量关系-数学运算-排列组合问题-@position-restriction",
+      "difficulty": "easy",
+      "title": "不相邻组合",
+      "brief": "若干天选取不相邻日期，预留必要间隔后压缩计数，不额外叠加排班规则",
+      "shortest_solution": "7天选3天且中间至少空1天，压缩两个必留空位，C(5,3)=10。"
+    },
+    {
+      "id": "2026-43",
+      "tag": "数量关系-数学运算-不定方程问题-@binary-diophantine",
+      "difficulty": "mid",
+      "title": "严格排序加整数约束",
+      "brief": "少数人员的严格名次与两组得分和，利用正整数与不等式筛选唯一可行值",
+      "shortest_solution": "设丙c，则甲c+4、乙96-c、丁80-c；甲>乙>丙给46<c<48，c=47，丁33。"
+    },
+    {
+      "id": "2026-44",
+      "tag": "数量关系-数学运算-统筹规划问题-@queue-scheduling",
+      "difficulty": "mid",
+      "title": "加工顺序与累计等待",
+      "brief": "少量批次依次加工，按短作业优先计算累计等待费用，不加多机器调度",
+      "shortest_solution": "短作业先取，仓库等待时间0、4、10、17，总31小时×100=3100。"
+    },
+    {
+      "id": "2026-45",
+      "tag": "数量关系-数学运算-行程问题-@multi-encounter-circular",
+      "difficulty": "hard",
+      "title": "折返追及与迎面相遇区分",
+      "brief": "线段两端折返的第几次同向追上，区分迎面相遇与追及；不增加变速或停留",
+      "shortest_solution": "展开往返路线，追上对应速度差40累计多跑400米的整数倍；第二次t=20分钟，乙跑2000米回到起点。"
+    }
+  ],
+  "rotation": {
+    "policy": "gd-frequency-coverage-v1",
+    "core_share_target": 0.7,
+    "daily_core": "三年均出现的大类；较难原题计入考频，但不进入生成池",
+    "leaf_intervals_days": {
+      "3_years": 4,
+      "2_years": 7,
+      "1_year": 9,
+      "grid_relations": 2
+    },
+    "note": "以考频优先和约七成核心为起点；到期补练优先于软配比，受可用真题、分档和单点上限约束。只读最近30天已入库题目避重，不因弱项扩围或加难。"
+  }
+}

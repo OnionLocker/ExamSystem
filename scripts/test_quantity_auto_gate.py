@@ -6,13 +6,57 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from generation_gate import QUANTITY_HARD_POLICY, digest, validate_batch_constraints, validate_lite_review, verify
+from generation_gate import GD_EXAM_POLICY, QUANTITY_HARD_POLICY, digest, validate_batch_constraints, validate_lite_review, verify
 import quiz_lite
 from test_quiz_lite import FakeModel, TAG, blind_ok, examiner_ok, question
 from unittest.mock import patch
 
 
 class QuantityAutoGate(unittest.TestCase):
+    def test_resume_preserves_passed_question_and_only_generates_missing_one(self):
+        run = {'module': '数量关系', 'batch_id': 'resume', 'difficulty': 'mid',
+               'exam_difficulty_policy': GD_EXAM_POLICY, 'planned_count': 2,
+               'slots': [{'tag': TAG, 'count': 2, 'difficulty': 'mid'}],
+               'kaofa_canon': {TAG: '测试考点'}}
+        passed = quiz_lite.stamp(run, question(1), 0, run['slots'][0], 'test')
+        item = {'question_id': 'resume_01', 'answer': passed['answer'], 'verdict': 'PASS',
+                'blind': blind_ok(tier='mid'), 'examiner': examiner_ok('mid'), 'issues': []}
+        record = {'round': 1, 'items': [{'index': 1}, {'index': 2}],
+                  'draft': {'questions': [question(1), question(2)]},
+                  'reviewed_questions': [passed], 'review': {'resume_01': item, 'resume_02': {'verdict': 'REJECT'}},
+                  'rejected': [{'question_id': 'resume_02', 'issues': ['难度不足']}], 'asked': [1, 2], 'accepted': 1}
+        path = self.directory / 'attempt-1.json'
+        path.write_text(json.dumps(record))
+        original = path.read_bytes()
+        replacement = question(2, stem='某车间加工两种不同规格的零件，已知生产时间及产量的约束条件，问最多可完成多少套产品？')
+        fake = FakeModel([[replacement]], {}, {})
+
+        def review(run, questions, per_item, current):
+            self.assertEqual([q['external_id'] for q in questions], ['resume_02'])
+            return {'resume_02': {**item, 'question_id': 'resume_02', 'answer': questions[0]['answer'],
+                                  'blind': blind_ok(questions[0]['answer'], 'mid')}}
+
+        with patch.object(quiz_lite, 'call', fake), patch.object(quiz_lite, 'review', side_effect=review):
+            questions, results, log = quiz_lite.build_batch(run, 1, 'test', self.directory, resume=True)
+        self.assertEqual(questions[0], passed)
+        self.assertEqual(results['resume_01'], item)
+        self.assertEqual(log[-1]['asked'], [2])
+        self.assertEqual(len(fake.writer_prompts), 1)
+        self.assertEqual(path.read_bytes(), original)
+        quiz_lite.write_batch(run, self.directory, questions, 'test')
+        quiz_lite.sign(self.directory, run, results, log)
+        self.assertTrue(verify(self.directory)['ok'])
+
+    def test_resume_auto_retains_examiner_rating(self):
+        run = {'module': '数量关系', 'batch_id': 'resume', 'planned_count': 1, 'difficulty': 'auto',
+               'slots': [{'tag': TAG, 'count': 1, 'difficulty': 'auto'}]}
+        q = quiz_lite.stamp(run, question(1), 0, run['slots'][0], 'test')
+        item = {'verdict': 'PASS', 'blind': blind_ok(tier='easy'), 'examiner': examiner_ok('mid')}
+        (self.directory / 'attempt-1.json').write_text(json.dumps({
+            'round': 1, 'reviewed_questions': [q], 'review': {'resume_01': item}}))
+        restored = quiz_lite.restore_attempts(run, self.directory, 'test')[0]
+        self.assertEqual(restored[0]['difficulty'], 3)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -56,6 +100,48 @@ class QuantityAutoGate(unittest.TestCase):
         self.question["difficulty"] = 2
         with self.assertRaisesRegex(ValueError, "实际难度与考官评级不一致"):
             self.check()
+
+    def test_exam_policy_checks_both_ratings_even_after_resigning(self):
+        self.manifest['generation']['exam_difficulty_policy'] = GD_EXAM_POLICY
+        self.evidence['exam_difficulty_policy'] = GD_EXAM_POLICY
+        self.manifest['generation']['batch_constraints']['slot_plan'][0]['difficulty'] = 'mid'
+        item = self.evidence['results'][0]
+        item['blind']['actual_difficulty'] = 'mid'
+        self.check()
+        # 2026-11-06：声明 mid 时实评 easy 也收，只有 hard 才判不匹配。
+        for role in ('blind', 'examiner'):
+            for actual in ('easy', 'mid'):
+                with self.subTest(role=role, actual=actual):
+                    item[role]['actual_difficulty'] = actual
+                    self.check()
+            for actual in ('hard',):
+                with self.subTest(role=role, actual=actual):
+                    item[role]['actual_difficulty'] = actual
+                    with self.assertRaisesRegex(ValueError, '不匹配声明档位'):
+                        self.check()
+            item[role]['actual_difficulty'] = 'mid'
+        self.evidence.pop('exam_difficulty_policy')
+        with self.assertRaisesRegex(ValueError, '策略与复核记录不一致'):
+            self.check()
+
+    def test_exam_quantity_hard_accepts_mid_and_records_actual_rating(self):
+        self.manifest['generation']['exam_difficulty_policy'] = GD_EXAM_POLICY
+        self.evidence['exam_difficulty_policy'] = GD_EXAM_POLICY
+        self.manifest['generation']['batch_constraints']['slot_plan'][0]['difficulty'] = 'hard'
+        item = self.evidence['results'][0]
+        for blind, examiner in (('mid', 'mid'), ('mid', 'hard'), ('hard', 'mid'), ('hard', 'hard')):
+            with self.subTest(blind=blind, examiner=examiner):
+                item['blind']['actual_difficulty'] = blind
+                item['examiner']['actual_difficulty'] = examiner
+                self.question['difficulty'] = 4 if blind == examiner == 'hard' else 3
+                self.check()
+        for role in ('blind', 'examiner'):
+            item['blind']['actual_difficulty'] = 'mid'
+            item['examiner']['actual_difficulty'] = 'mid'
+            item[role]['actual_difficulty'] = 'easy'
+            self.question['difficulty'] = 3
+            with self.subTest(role=role), self.assertRaisesRegex(ValueError, '不匹配声明档位'):
+                self.check()
 
     def test_auto_keeps_required_reasoning_and_content_checks(self):
         original = copy.deepcopy(self.evidence)

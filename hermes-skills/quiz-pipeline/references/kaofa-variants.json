@@ -4295,9 +4295,18 @@
    {
     "id": "categorize-select-non",
     "name": "分述归类选非",
-    "ask": "多条并列材料（留言、首先其次），把每条概括成一个维度，选“不包括”的维度。",
+    "ask": "多条并列材料（留言、首先其次），把每条概括成一个维度；设问写“文段论述的方面不包括”或“概括的维度不包括”，选不在其中的维度。",
     "example": "浙2025A第40题：从这些留言中可以概括出年轻人选择“断亲”的原因不包括；浙2025A第41题：这段文字思考了人工智能在战争中的困境，不包括",
     "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "spirit-slogan-match",
+    "name": "精神表述提炼",
+    "ask": "文段以事例展现某种作风或精神但不点名，问哪项精神最贴合文段要求；四项均为党政文献常用规范表述（如一张蓝图绘到底、功成不必在我、钉钉子精神、久久为功），不自造口号，干扰项为侧重点不同的正面精神。",
+    "example": "粤2026：一任接着一任干、一茬接着一茬干的事例，问以下干事创业精神最贴合上文要求的是；粤2022乡镇卷：以下最能概括上述文段所表达的“脱贫攻坚精神”内涵的是",
+    "weight": 2,
     "typical": false,
     "level": 2
    }
@@ -4790,7 +4799,7 @@
    {
     "id": "pronoun-reference-binding",
     "name": "指代词前后捆绑",
-    "ask": "句中出现“这、其、该、这种”等指代词，先找明确先行句并形成紧邻组合，再用选项验证首尾。",
+    "ask": "找“这、其、该、这种”等指代的具体内容，区分回指单句与总结整个句群，再确定位置；至少一个干扰次序保留表面指代线索，须比较指代范围，不能一律要求紧邻先行句。",
     "example": "粤2026：这两大主张契合大多数国家和各国民众的普遍诉求",
     "weight": 5,
     "typical": true,
@@ -4799,7 +4808,7 @@
    {
     "id": "conjunction-pair-binding",
     "name": "关联词成对捆绑",
-    "ask": "利用“虽然—但是、不仅—而且、与此同时、为此”等关联关系锁定相邻句与先后顺序。",
+    "ask": "根据“虽然—但是、不仅—而且、与此同时”等关联关系比较句意；至少一个干扰次序保留显式关联词对，须再比较话题衔接。四项共有的捆绑不能作为排除依据。",
     "example": "粤2024：与此同时，网络也给未成年人保护带来一些隐患",
     "weight": 5,
     "typical": false,
@@ -4808,7 +4817,7 @@
    {
     "id": "chronological-evolution",
     "name": "时间演变顺序",
-    "ask": "句群含年代、阶段或“随后、如今”等时间标记，按事件发生与发展顺序排列，并处理阶段总结句。",
+    "ask": "按年代、阶段或“随后、如今”等顺序排列事件，干扰项保留部分时间链，在阶段总结或因果承接处设差别；呈现句子须打乱，不改成问题分析对策链。",
     "example": "粤2025：隶书与小篆同时产生于秦始皇时期",
     "weight": 4,
     "typical": false,
@@ -4817,7 +4826,7 @@
    {
     "id": "problem-analysis-solution",
     "name": "问题分析对策链",
-    "ask": "句群构成“背景/问题—危害或原因—对策—效果”，先确定逻辑链，再用指代与关联词细化位置。",
+    "ask": "句群构成“背景/问题—危害或原因—对策—效果”，至少一个错项保留合理首句与部分逻辑链，须区分具体原因、危害与相应对策；不要靠每句首部直接写出步骤名定序。",
     "example": "粤2022县：种种乱象对青少年心理、观念、行为和健康成长容易产生消极影响",
     "weight": 4,
     "typical": false,
@@ -4826,7 +4835,7 @@
    {
     "id": "general-specific-structure",
     "name": "总分结构排序",
-    "ask": "找概念总起句、分述例证和总结评价句，按总—分—总或总—分排列，排除具体例句作首句。",
+    "ask": "区分概念总起、分述例证与总结评价，围绕总—分或总—分—总组织句群；至少一个竞争次序保留同一首句，比较分述与总结的位置，不套问题对策链。",
     "example": "粤2024：工业文化资源，既包括历史上人类工业活动产生的艺术品和手工艺品",
     "weight": 3,
     "typical": false,
@@ -4835,7 +4844,7 @@
    {
     "id": "concept-mechanism-result",
     "name": "概念机理结果链",
-    "ask": "科普句群依次提出旧认识或现象、引入新概念、解释机制、得出影响；按认知推进而非表面词序排列。",
+    "ask": "科普句群提出旧认识或现象、引入新概念、解释机制并得出影响；干扰项在定义、机制与结论的先后上设差别，须比较解释关系，不套治理问题对策链。",
     "example": "粤2025：汉字在发展演变的历程中共形成了五种字体",
     "weight": 3,
     "typical": false,
@@ -6134,6 +6143,24 @@
     "weight": 2,
     "typical": false,
     "level": 3
+   },
+   {
+    "id": "linear-seat-position",
+    "name": "一排座位相对定桩",
+    "ask": "一排座位、窗口或展位安排5—6个主体，条件用左手边/右手边、紧邻、隔着一个、不相邻等相对位置；先抓紧邻或间隔条件画线段定桩，再用设问追加的“如果……”锁定，问哪项位置必然正确。不写成人物属性匹配。",
+    "example": "粤2026第62题：一排6个职能局座位，财政局在人社局右手边并相邻、在住建局左手边但不相邻，教育局与交通局隔着一个；如果农业局和财政局相邻，则必然正确的是",
+    "weight": 5,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "two-dim-floor-room",
+    "name": "楼层房间二维定位",
+    "ask": "主体分住两三层、每层两三个房间，条件含同层、正上方、相邻房间、高于某层；按行列画格先定唯一层或唯一列，再推必然项。",
+    "example": "",
+    "weight": 1,
+    "typical": false,
+    "level": 3
    }
   ]
  },
@@ -6357,10 +6384,10 @@
     "id": "add-premise-derive",
     "name": "补一前提推出指定结论",
     "ask": "已给多条假言、选言，问增加哪项作前提可推出指定结论；从结论倒推缺哪一环，逐项代入验证。",
-    "example": "苏2025B第102题：增加以下哪项作为前提，可以推出“小李是计算机专业的”；苏2025A第103题：增加以下哪个选项作为前提，可以推出小吴练游泳",
-    "weight": 3,
+    "example": "粤2026第54题：补充下列选项中的（ ），可以得出“该单位一定会去科技馆”的结论；苏2025B第102题：增加以下哪项作为前提，可以推出“小李是计算机专业的”；苏2025A第103题：增加以下哪个选项作为前提，可以推出小吴练游泳",
+    "weight": 5,
     "typical": false,
-    "level": 3
+    "level": 2
    }
   ]
  },
@@ -6379,18 +6406,18 @@
    {
     "id": "affirm-consequent-parallel",
     "name": "肯后肯前同误",
-    "ask": "题干为A→B、B成立，所以A成立；选择同样犯肯定后件错误的选项。",
-    "example": "国2026副省：强降雨，故出现冷暖气流交汇",
-    "weight": 5,
+    "ask": "题干为A→B、B成立，所以A成立；设问写“下列选项所犯的逻辑错误与题干最为相似的是”，选同样肯定后件的一项。",
+    "example": "粤2021：以下选项存在与题干最为相似的逻辑错误的是；国2026副省：强降雨，故出现冷暖气流交汇",
+    "weight": 3,
     "typical": false,
     "level": 2
    },
    {
     "id": "deny-antecedent-parallel",
     "name": "否前否后同误",
-    "ask": "题干为A→B、非A，所以非B；选择命题极性和箭头位置完全相同的错误结构。",
+    "ask": "题干为A→B、非A，所以非B；设问写“下列选项所犯的逻辑错误与题干最为相似的是”，选极性和箭头位置相同的一项。",
     "example": "粤2024：人不是水火，所以人不是无情的",
-    "weight": 5,
+    "weight": 3,
     "typical": false,
     "level": 2
    },
@@ -6399,7 +6426,7 @@
     "name": "逆否推理同构",
     "ask": "题干为A→B、非B，所以非A；选择同样是否后否前的有效推理。",
     "example": "国2025副省：公共场所禁烟；吸烟不违法则非公共场所",
-    "weight": 4,
+    "weight": 2,
     "typical": false,
     "level": 2
    },
@@ -6444,7 +6471,7 @@
     "name": "分组穷尽归纳同构",
     "ask": "题干分别证明互斥且穷尽的各类对象都具有同一属性，再推出总体均有该属性；匹配同样按完整分组归纳总体的选项。",
     "example": "粤2024：成年人读书有好处，儿童读书也有好处，所以任何人读书都有好处",
-    "weight": 2,
+    "weight": 3,
     "typical": false,
     "level": 3
    },
@@ -6471,7 +6498,7 @@
     "name": "对话反驳方式相似",
     "ask": "甲提出论点，乙用另一指标反驳（增速对占比等），选反驳方式相同的对话。",
     "example": "苏2025A第92题：以下哪项与上述对话方式最为相似？",
-    "weight": 2,
+    "weight": 1,
     "typical": false,
     "level": 2
    }
@@ -7102,6 +7129,15 @@
     "weight": 3,
     "typical": false,
     "level": 3
+   },
+   {
+    "id": "add-condition-must",
+    "name": "补充条件推出一定成立",
+    "ask": "题干给“不能都去/至少其一/不既…又…/已排除某项”等选言假言约束，留一处断层；设问为“补充下列哪项，可以得出‘X一定成立’”，四项均为假言表述（如果…就…/只有…才…），考生从结论反推缺口并逐项代入检验。",
+    "example": "粤2026第54题：参观四馆不能都去，不既去文化馆又去博物馆，美术馆和文化馆至少其一，今年不去美术馆；补充下列选项中的（ ），可以得出“该单位一定会去科技馆”",
+    "weight": 4,
+    "typical": false,
+    "level": 2
    }
   ]
  },
@@ -7909,6 +7945,36 @@
     ],
     "need": "成段的原因或举措表述",
     "level": 2
+   },
+   {
+    "id": "similar-indicator-locate",
+    "name": "相近指标辨析定位",
+    "ask": "题干用长定语限定两个极相近指标（如营业收入与营业成本、固定资产投资与项目投资），要求按定语准确锁定其中一列，不计算或只做一步比较。",
+    "example": "",
+    "weight": 4,
+    "typical": false,
+    "level": 2,
+    "kind": "detail_lookup"
+   },
+   {
+    "id": "total-vs-subitem-locate",
+    "name": "合计与其中分项定位",
+    "ask": "材料同时给合计与“其中”分项，题干用“其中”“合计”“分行业看”等定语设问，要求区分总量与分项，避免把分项当合计。",
+    "example": "",
+    "weight": 4,
+    "typical": false,
+    "level": 2,
+    "kind": "detail_lookup"
+   },
+   {
+    "id": "cross-source-scope-locate",
+    "name": "跨段同口径定位",
+    "ask": "同一指标在文字段与表格或图表中重复出现，或分属不同时间口径，题干用长定语限定时间段与口径，要求选对数据来源。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2,
+    "kind": "detail_lookup"
    }
   ]
  },
@@ -8135,6 +8201,385 @@
     ],
     "need": "同一指标连续7年以上数值",
     "level": 1
+   }
+  ]
+ },
+ "数量关系-数字推理-机械划分-@grid-relations": {
+  "title": "图形数阵与行列运算",
+  "variants": [
+   {
+    "id": "row-equation",
+    "name": "行列同式补缺",
+    "ask": "以文字表格给出若干行数字，每行使用相同位置的四则运算，已知完整行全部满足同式，求空格。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "center-from-periphery",
+    "name": "外周定位求中心",
+    "ask": "用清晰的文字位置表给出外周与中心数字，固定取数方向，经同一简单运算得到中心；逐组核验后补缺。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "column-crosscheck",
+    "name": "横纵双向核验",
+    "ask": "给数阵并提供足以唯一定位的行列约束，求空格时同时满足横向与纵向关系，干扰项只满足其中之一。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "数量关系-数字推理-机械划分-@cyclic-digit-shift": {
+  "title": "数字循环移位",
+  "variants": [
+   {
+    "id": "left-one-cycle",
+    "name": "左移一位循环",
+    "ask": "等长数码串每步将首位移至末尾，要求所有相邻项按相同置换成立，求下一项，避免等价干扰选项。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "fixed-step-shift",
+    "name": "固定多位轮换",
+    "ask": "每步按同方向固定移动两位等统一步长循环，用全体已知项核验后求空缺，不引入第二层数值运算。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "shift-then-transform",
+    "name": "轮换叠加数位变化",
+    "ask": "等长数码串除固定位置循环外还有统一且可验证的逐位变换，两步均满足全部相邻项，求下一项。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 3
+   }
+  ]
+ },
+ "数量关系-数字推理-多重数列-@triple-grouping": {
+  "title": "三三分组与组内递推",
+  "variants": [
+   {
+    "id": "within-triple-product",
+    "name": "三项组内乘加",
+    "ask": "长数列按三项分组，每组a、b、c服从同一个带小常数的乘加关系，至少三组完整数据核验后补缺。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 2
+   },
+   {
+    "id": "triple-sum-difference",
+    "name": "三数同位加减",
+    "ask": "三项一组的数列，各组固定位置满足统一和差关系；要求分组后直接求缺项，不改为奇偶交叉。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 1
+   },
+   {
+    "id": "same-position-progress",
+    "name": "组间同位递推",
+    "ask": "每组三个数的同一位置各自递推，完整组足以验证三条规律，求末组空缺，题面提示可辨于组内运算。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 3
+   }
+  ]
+ },
+ "数量关系-数学运算-概率问题-@total-probability": {
+  "title": "全概率与条件分支加权",
+  "variants": [
+   {
+    "id": "two-branch-weighted",
+    "name": "二分情形加权",
+    "ask": "给两种互斥且完备情形的占比和各情形下事件发生率，先逐支相乘再相加，求总体概率。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "multi-source-weighted",
+    "name": "多来源总体概率",
+    "ask": "三个以上互斥来源各有占比及合格或成功概率，求总体目标概率；检查占比和为1，禁止直接平均。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "unknown-branch-rate",
+    "name": "总体反推条件率",
+    "ask": "给总体发生率、两种情形占比及其中一支条件发生率，依全概率等式反求另一支，未知率须在0至1。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@word-context-meaning": {
+  "title": "词句含义与语境替换",
+  "variants": [
+   {
+    "id": "replace-under-context",
+    "name": "代入语境换说法",
+    "ask": "选项改写文段中被问词句，选符合上下文所指对象、程度、态度与逻辑的一项，排除仅按字面解释。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "pronoun-referent",
+    "name": "限定指代对象",
+    "ask": "问“这、此、该现象”等具体所指，依据前后文确定被概括的完整对象，干扰项只取一例或扩张范围。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "metaphor-meaning",
+    "name": "比喻映射含义",
+    "ask": "被问句含比喻或形象说法，先还原本体与关系，再选语境中的实际含义，干扰项仅重复喻体字面。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@poetry-view-match": {
+  "title": "诗句古语与观点匹配",
+  "variants": [
+   {
+    "id": "same-core-view",
+    "name": "古语同义观点",
+    "ask": "题干给古语与明确观点，选项均为诗句或古语，选择观点关系最接近者，避免只因同题材匹配。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "contrast-attitude",
+    "name": "近题材异态度",
+    "ask": "给含评价或行动态度的诗句，选项同话题但态度与逻辑有差异，按完整语义对应排除词面重合。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "mapping-application",
+    "name": "诗意对应论断",
+    "ask": "给现代观点或应用情境，选择体现同一核心关系的诗句，必须解释诗句和情境双方的语义映射。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@poetry-scene-match": {
+  "title": "诗句与场景情绪匹配",
+  "variants": [
+   {
+    "id": "emotion-occasion",
+    "name": "情绪场合对应",
+    "ask": "给送别、思乡、庆贺等明确场景，诗句选项按情绪、对象、时令核对，选择整体贴切者。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "image-season",
+    "name": "意象时令辨别",
+    "ask": "给特定景象或季节，依据诗句关键意象与明确情感选择最吻合者，干扰项设置季节或对象不合。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "social-relationship",
+    "name": "人物关系合宜",
+    "ask": "题干限定人物关系与表达目的，选择符合说话人身份、受话者及情感分寸的诗句，排除辞意好却不合场景。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@quoted-argument-intent": {
+  "title": "引用举例的论证意图",
+  "variants": [
+   {
+    "id": "quotation-purpose",
+    "name": "引语服务观点",
+    "ask": "问作者引用某句话意在说明什么，答案指向上下文的论证目标，干扰项只解释引语字面。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "example-function",
+    "name": "举例论证落点",
+    "ask": "文段给例子或类比并问这样写意在强调什么，根据例子与前后观点的联系作答，不能只概括例子。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "concession-contrast",
+    "name": "让步转折意图",
+    "ask": "引语或例子前后有让步、转折，选作者真正强调的一侧；干扰项把让步内容当论证中心。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@evidence-thesis-match": {
+  "title": "文段可支持的观点",
+  "variants": [
+   {
+    "id": "paragraph-as-evidence",
+    "name": "论据匹配主张",
+    "ask": "问该段文字可以用来支持哪个观点，将文段当论据，核对选项主体、范围和强度，选择足以被支持者。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "limited-support",
+    "name": "边界强度控制",
+    "ask": "给个别事实或有限比较，选项从有限结论到绝对结论，选择证据能够支持且不扩大范围的一项。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "causal-evidence-gap",
+    "name": "因果支持核查",
+    "ask": "给研究或案例作论据，观点选项在相关、因果、机制、措施之间变化，按实际证据支持力度作答。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-片段阅读-词句理解题-@local-subject-summary": {
+  "title": "限定主体与局部概括",
+  "variants": [
+   {
+    "id": "specified-subject",
+    "name": "限定对象概括",
+    "ask": "一段有多个主体，题目只问指定主体的特点或作用；仅抽取该主体信息，排除全段主旨。",
+    "example": "",
+    "weight": 3,
+    "typical": true,
+    "level": 1
+   },
+   {
+    "id": "specified-sentence-range",
+    "name": "限定段落层次",
+    "ask": "明确只概括文段某一部分的意图或作用，在指定范围内归纳，不能借其他层次的观点替换。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "subject-relation",
+    "name": "主体关系摘要",
+    "ask": "题目限定两类主体的关系，按原文关系作局部概括，选项在单方特点、整体主旨和两者联系之间区分。",
+    "example": "",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   }
+  ]
+ },
+ "言语理解与表达-语句表达-语句填空题-@yy-yu-ju-tian-ru": {
+  "title": "语句表达 · 语句填入题",
+  "variants": [
+   {
+    "id": "opening-general-sentence",
+    "name": "首句总领后文",
+    "ask": "横线位于段首，后文为解释、举例或分述；所填句须概括全部后文的共同主体与观点，不能只罩住一例。",
+    "example": "粤2026：在中华文明滋养的神州大地上，____",
+    "weight": 5,
+    "typical": false,
+    "level": 1
+   },
+   {
+    "id": "middle-transition",
+    "name": "中间承上启下",
+    "ask": "横线位于中部，上文提出背景或问题，下文展开分类、办法或例证；答案须既承接上文又引出下文。",
+    "example": "国2026副省：行政决策要遵循科学、民主和依法的原则，但____",
+    "weight": 5,
+    "typical": true,
+    "level": 2
+   },
+   {
+    "id": "ending-summary-conclusion",
+    "name": "尾句总结结论",
+    "ask": "横线位于段尾，前文已完整说明原理、事实或问题；填入能归纳全段、推出结论或对策的句子。",
+    "example": "粤2026：____，服务群众才会更加精准、更有实效",
+    "weight": 4,
+    "typical": false,
+    "level": 1
+   },
+   {
+    "id": "quote-principle-insertion",
+    "name": "名言引语呼应",
+    "ask": "横线要求填名言、诗句或领导论述；先概括上下文主题与逻辑，再选语义精准对应而非仅同话题的引语。",
+    "example": "粤2021县：知屋漏者在宇下，知政失者在草野",
+    "weight": 4,
+    "typical": false,
+    "level": 3
+   },
+   {
+    "id": "sentence-pattern-cohesion",
+    "name": "关联句式衔接",
+    "ask": "横线邻近“不仅、但、因此、只有”等关联词或排比句，除语义外还须补全搭配、主语和句式对称。",
+    "example": "国2026地市：不仅____，还能让这些功能像积木一样精准搭配",
+    "weight": 3,
+    "typical": false,
+    "level": 2
+   },
+   {
+    "id": "article-position-insertion",
+    "name": "整句定位插入",
+    "ask": "给出完整句子并问最适合放在文章①②③④何处；依据指代、话题推进与前后句衔接确定位置。",
+    "example": "国2024副省：下面这段文字最适合填入文中哪个位置",
+    "weight": 2,
+    "typical": false,
+    "level": 3
    }
   ]
  }

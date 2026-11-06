@@ -104,6 +104,19 @@ LEVEL_POOLS = {"easy": {1}, "mid": {1, 2}, "hard": {2, 3}}
 TOP_LEVEL_BONUS = 2      # hard 档里层级 3 的变式权重倍数
 
 
+PREFERRED_VARIANT_BONUS = 3
+
+
+def referenced_variant_ids() -> set[str]:
+    """有基础/常规中等真题参照的变式 id（目前只有数量关系登记了参照表）。"""
+    try:
+        from quantity_exam import REFERENCE
+    except Exception:
+        return set()
+    return {str(r["tag"]).split("-@")[-1] for r in REFERENCE["references"]
+            if r.get("difficulty") in {"easy", "mid"} and "-@" in str(r.get("tag") or "")}
+
+
 def level_pool(variants: list[dict], tier: str | None) -> list[dict]:
     """easy/mid/hard 按变式层级筛选；未标层级的变式各档都可用，筛空则退回全部。"""
     allowed = LEVEL_POOLS.get(str(tier or ""))
@@ -113,9 +126,14 @@ def level_pool(variants: list[dict], tier: str | None) -> list[dict]:
 
 
 def pick(tag: str, variants: list[dict], used: Counter, taken: Counter, rng: random.Random,
-         boost: dict | None = None, tier: str | None = None) -> dict:
-    """同批先铺开不重复；错得多的变式（boost 高）权重放大、同批可占两份；近期练得多的降权。"""
+         boost: dict | None = None, tier: str | None = None, prefer: set[str] | None = None) -> dict:
+    """同批先铺开不重复；错得多的变式（boost 高）权重放大、同批可占两份；近期练得多的降权。
+
+    prefer 是有同考点真题参照的变式 id 集合（数量关系用）：命中则加权，避免抽到只能靠同考点
+    其他变式做参照、变式级校准偏松的那一批。
+    """
     boost = boost or {}
+    prefer = prefer or set()
 
     def score(v):
         w = max(1, int(v.get("weight") or 1))
@@ -124,6 +142,8 @@ def pick(tag: str, variants: list[dict], used: Counter, taken: Counter, rng: ran
             w = max(1, int(round(w * TYPICAL_DISCOUNT)))
         if tier == "hard" and v.get("level") == 3:
             w *= TOP_LEVEL_BONUS
+        if prefer and v["id"] in prefer:
+            w *= PREFERRED_VARIANT_BONUS
         b = boost.get((tag, v["id"]), 1.0)
         share = 2 if b >= WEAK_EXTRA_SHARE else 1
         load = used[(tag, v["id"])]
@@ -175,6 +195,7 @@ def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: 
     if boost is None:
         boost = variant_boosts(variant_performance(ledger=ledger, today=today))
     rng = random.Random(seed or None)
+    prefer = referenced_variant_ids() if module == "数量关系" else set()
     taken_by_tag: dict[str, Counter] = {}
     result = []
     for slot in slots:
@@ -194,10 +215,16 @@ def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: 
                 weak = [v for v in variants if boost.get((tag, v["id"]), 1.0) >= WEAK_FOCUS]
                 pool = weak or variants
             pool = level_pool(pool, tier)
+        if prefer and not wanted:
+            # 数量：优先只在“有同考点中等真题参照”的变式里轮转，变式级校准才立得住；
+            # 该考点一个都没有时保留全部变式，退回同考点参照。
+            calibrated = [v for v in pool if v["id"] in prefer]
+            if calibrated:
+                pool = calibrated
         taken = taken_by_tag.setdefault(tag, Counter())
         base = {k: v for k, v in slot.items() if k not in ("kaofa_variant", "kaofa_focus")}
         for _ in range(int(slot["count"])):
-            variant = pick(tag, pool, used, taken, rng, boost, tier)
+            variant = pick(tag, pool, used, taken, rng, boost, tier, prefer)
             taken[variant["id"]] += 1
             brief = variant_brief(variant) + (f"另需满足用户要求：{user_brief}" if user_brief else "")
             result.append({**base, "count": 1, "kaofa_variant": variant["id"],
