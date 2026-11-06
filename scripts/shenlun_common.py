@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import re
 import sqlite3
 import time
@@ -111,6 +112,7 @@ CREATE TABLE IF NOT EXISTS shenlun_submissions (
 """
 STYLE_GUIDE = ROOT / "hermes-skills" / "quiz-pipeline" / "references" / "shenlun-style.md"
 STANDARD = ROOT / "hermes-skills" / "gd-gongkao-coach" / "references" / "shenlun-review-standard.md"
+METHODOLOGY = ROOT / "hermes-skills" / "gd-gongkao-coach" / "references" / "shenlun-methodology.md"
 REVIEW_DIR = ROOT / "data" / "practice-reviews" / "shenlun"
 DEFAULT_PARAMS = {
     "partial_ratio": 0.5,
@@ -156,6 +158,33 @@ def standard_for(qtype: str) -> str:
     parts = [f"【通用】\n{sections['通用']}" if sections.get("通用") else "",
              f"【{qtype}】\n{sections[qtype]}" if sections.get(qtype) else ""]
     return "\n\n".join(p for p in parts if p)
+
+
+def methodology_for(qtype: str) -> str:
+    """作答、阅卷共读教研原文，只带通用步骤和本题型章节。"""
+    sections = {}
+    for chunk in re.split(r"(?m)^## ", METHODOLOGY.read_text(encoding="utf-8"))[1:]:
+        title, _, body = chunk.partition("\n")
+        sections[title.strip()] = body.strip()
+    specific = {"归纳概括": "第一题：归纳概括", "提出对策": "第二题：梳理问题并提出对策",
+                "文章写作": "第三题：议论文"}.get(qtype)
+    titles = ["先记住这一条主线", *([specific] if specific else []), "三类题共用的压缩顺序"]
+    if any(not sections.get(title) for title in titles):
+        raise ValueError("申论方法论文档缺少通用或题型章节，未继续调用模型")
+    return ("以下方法用于执行和诊断；历史示例只解释转换动作，不得当作本题材料事实，小题不得越出指定材料。\n"
+            "作文题面允许联系实际时可用可靠外部例证，须区分来源，不能因其未在材料中出现就直接判错。\n"
+            "不把固定条数、总括词、每条效果或分论点数量作为额外扣分要求，不从整卷高分推断单句得分。\n\n"
+            + "\n\n".join(f"【{title}】\n{sections[title]}" for title in titles))
+
+
+def question_material_ids(question: dict, materials: list[dict]) -> list[str]:
+    available = [m["id"] for m in materials]
+    if question["qtype"] == "文章写作":
+        return available
+    ids = question["requirements"].get("material_ids") or available
+    if not isinstance(ids, list) or any(mid not in available for mid in ids):
+        raise ValueError(f"第{question['no']}题指定了不存在的材料")
+    return list(dict.fromkeys(ids))
 
 
 # ---------------------------------------------------------------- 文本
@@ -340,12 +369,12 @@ def check_rubric(question: dict, materials: list[dict]) -> list[str]:
     if abs(total - score) > 0.01:
         issues.append(f"第{qno}题：要点分 + 格式分 + 表述分 = {total:g}，不等于满分 {score:g}")
     for point in points:
-        # 30 分及以上的题（对策题）一条对策可值 3 分，其余题一个意思 1–2 分
-        allowed = (1.0, 2.0, 3.0) if score >= 30 else (1.0, 2.0)
-        if float(point.get("score") or 0) not in allowed:
-            issues.append(f"第{qno}题 {point.get('id')}：要点分值须为 {'、'.join(f'{a:g}' for a in allowed)} 分，现为 {point.get('score')}")
+        # 同类信息可以归组计分，不能因一个组超过两分而强拆成零碎关键词。
+        value = float(point.get("score") or 0)
+        if not math.isfinite(value) or not 0 < value <= score or value * 2 != round(value * 2):
+            issues.append(f"第{qno}题 {point.get('id')}：要点分值须为正数、以 0.5 分为步长且不超过满分，现为 {point.get('score')}")
         if len(str(point.get("text") or "")) > 40:
-            issues.append(f"第{qno}题 {point.get('id')}：要点太长（{len(str(point.get('text')))} 字），一个要点只写一个意思")
+            issues.append(f"第{qno}题 {point.get('id')}：要点太长（{len(str(point.get('text')))} 字，限 40 字），请压缩归组表述")
         evidence = point.get("evidence") or []
         if not evidence:
             issues.append(f"第{qno}题 {point.get('id')}：要点没有材料依据")

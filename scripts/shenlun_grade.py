@@ -19,12 +19,14 @@ import argparse
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from shenlun_common import (ESSAY_DIMENSIONS, REVIEW_DIR, ROOT, UPLOAD_DIR, call, connect, contains,  # noqa: E402
-                            image_part, load_paper, load_standard, materials_text, standard_for, word_count)
+                            image_part, load_paper, load_standard, materials_text, paragraph_index, standard_for, word_count,
+                            methodology_for, question_material_ids, METHODOLOGY)
 
 READ_RULES = """考生答案在照片里（按顺序拍的答题卡）。先在 transcript 里逐字转写答案：保留错别字和病句，不纠正、不润色、不补写；
 看不清的字写 □；划掉的字、题号、格子线、答题卡印刷文字不转写。之后的判定只依据你转写出来的内容。"""
@@ -33,6 +35,10 @@ POINT_SYSTEM = """你是广东省考申论阅卷人，严格按要点表采点�
 {read}
 评判标准（用户维护，必须遵守）：
 {standard}
+作答与复盘共用方法（帮助核对和诊断，不新增计分项目）：
+{methodology}
+reason 说明答案与材料意思如何对应；未命中或部分命中时，指出可观察的缺失及一个修正动作，
+可从审题、找点、归类、压缩、对策形成中定位，不臆测考生实际思维过程，不按参考答案措辞或固定格式扣分。
 对每个要点判定 verdict：hit（答出了这个意思）/ partial（只答到一部分或表述含糊）/ miss（没答到或只有空话套话）。
 answer_quote：命中或部分命中时，逐字摘录考生答案里对应的那句（8 到 60 字，一字不改）；miss 写空字符串。
 expression：条理与语言，level 取 A / B / C。
@@ -44,6 +50,10 @@ ESSAY_SYSTEM = """你是广东省考申论大作文阅卷人。
 {read}
 评判标准（用户维护，必须遵守）：
 {standard}
+作答与复盘共用方法（帮助核对和诊断，不新增计分项目）：
+{methodology}
+reason 结合原句解释立意、分论点关系、事实与观点之间的因果解释或语言压缩哪里需要改进，给出具体修正方向。
+分论点数量、每段是否有人名数字、是否套固定句式均不作为额外扣分条件，不臆测考生实际思维过程。
 按四个维度分别评档：立意、结构、论证、语言，每个维度给 一类 / 二类 / 三类 / 四类 之一，
 reason 写依据，quote 逐字摘录作文里最能说明问题的一句（8 到 60 字）。
 must_cover_hit：列出作文实际论述到的论证方向编号。off_topic：是否偏题。
@@ -54,6 +64,46 @@ TYPED = "考生答案是直接输入的文字，transcript 原样抄写下面「
 LEVEL_NAMES = ("一类", "二类", "三类", "四类")
 VERDICT_TEXT = {"hit": "命中", "partial": "部分命中", "miss": "未命中"}
 WORKERS = 2
+
+# 没有预建要点表的题（AI 新题、临时真题）：评卷前现场从材料抽点，再用同一套口径判分。
+DERIVE_SYSTEM = "你是广东省考申论命题人。只输出 JSON，不解释。"
+
+POINT_DERIVE = """设问：{prompt}
+要求：{requirements}
+题目分值：{score} 分（表述分 {expression} 分，采分点合计 {content} 分）
+
+评判标准（用户维护，抽点与批改共用）：
+{standard}
+
+材料：
+{materials}
+
+请以命题人身份，列出这道题答案应当覆盖的采分点，只输出 JSON：
+{{"points":[{{"id":"P1","text":"这一条要写什么","score":3,"evidence":[{{"para":"M1-1","quote":"材料里的依据原句"}}]}}]}}
+规则：
+1. 按设问和材料归类，覆盖完整、互不重复，不按固定条数凑点；问题与对策分两侧列点。
+2. 同一做法、方面的相关细节可以归入一条，不把同一事项机械拆成多个必答点。
+3. 每条必须引用指定材料的段落编号和依据原句；由问题反推的对策引用对应问题的原句，不能伪造材料已有该措施。
+4. 只抽设问要求的那一面：问做法就不要抽意义，问问题就不要抽对策；对象与设问一致。
+5. 分值先按重要性随便填，程序会按题目总分归一化。
+"""
+
+ESSAY_DERIVE = """设问：{prompt}
+要求：{requirements}
+题目分值：{score} 分
+
+评判标准（用户维护，抽点与批改共用）：
+{standard}
+
+材料：
+{materials}
+
+请以命题人身份，给出这道大作文的立意要求与可选择的论证方向，只输出 JSON：
+{{"theme":"总论点应当扣住什么（一句话）",
+"must_cover":[{{"id":"T1","text":"一个可选论证方向"}}],
+"off_topic":"什么情况算偏题"}}
+规则：论证方向必须来自题干和材料，每个方向写成可判断的一句话；方向供选择和组织论证，不要求全部覆盖，不硬定分论点数量。分值、篇幅按本题要求，不套其他卷种。
+"""
 
 
 def _set(conn, table: str, row_id: int, **fields) -> None:
@@ -104,15 +154,112 @@ def _verify(verdict: str, quote: str, transcript: str) -> tuple[str, str]:
     return verdict, ""
 
 
+def _fit_scores(points: list[dict], content: float) -> list[dict]:
+    """把模型给的要点分值归一化到采分点总分，按 0.5 取整，差额补在第一条。"""
+    points = [p for p in points if isinstance(p, dict) and p.get("text")]
+    if not points:
+        raise ValueError("抽点为空")
+    raw = sum(max(0.0, float(p.get("score") or 0)) for p in points)
+    if raw <= 0:
+        raw = float(len(points))
+        for p in points:
+            p["score"] = 1.0
+    for p in points:
+        p["score"] = max(0.5, round(float(p.get("score") or 0) / raw * content * 2) / 2)
+    diff = round(content - sum(p["score"] for p in points), 1)
+    points[0]["score"] = round(points[0]["score"] + diff, 1)
+    if points[0]["score"] <= 0:
+        raise ValueError("采分点分值为零")
+    for index, p in enumerate(points, start=1):
+        p["id"] = p.get("id") or f"P{index}"
+    return points
+
+
+def _normalize_evidence(points: list[dict], materials: list[dict], material_ids: list[str] | None) -> list[dict]:
+    """旧版纯文字引文补上段号；所有引文须在本题指定材料中核实。"""
+    scope = set(material_ids or [m["id"] for m in materials])
+    index = {key: para for key, para in paragraph_index(materials).items() if para["material"] in scope}
+    out = []
+    for point in points:
+        evidence = point.get("evidence")
+        legacy = isinstance(evidence, str)
+        if legacy:
+            evidence = [{"quote": evidence}]
+        if not isinstance(evidence, list) or not evidence:
+            raise ValueError(f"要点 {point.get('id')} 缺少有效材料依据")
+        verified = []
+        for ev in evidence:
+            if not isinstance(ev, dict) or not isinstance(ev.get("quote"), str):
+                raise ValueError(f"要点 {point.get('id')} 材料依据格式错误")
+            quote = ev["quote"]
+            para_id = ev.get("para")
+            if legacy:
+                para_id = next((key for key, para in index.items() if contains(para["text"], quote)), None)
+            para = index.get(para_id) if isinstance(para_id, str) else None
+            if para is None or not contains(para["text"], quote):
+                raise ValueError(f"要点 {point.get('id')} 材料依据不在本题指定段落中：{para_id}")
+            verified.append({"para": para_id, "quote": quote})
+        out.append({**point, "evidence": verified})
+    return out
+
+
+def derive_rubric(conn, paper: dict, question: dict, audit: Path) -> dict:
+    """没有预建要点表时，现场从材料抽点，写回题库后按常规流程判分。
+
+    按现行评判标准抽取带材料依据的采分点，或作文立意要求与论证方向。
+    结果写进 shenlun_questions.rubric 并标 source=generic，下次评同一题直接复用，保证同题同尺。
+    """
+    rubric = question.get("rubric") or {}
+    essay = question["qtype"] == "文章写作"
+    if essay and rubric.get("theme") and rubric.get("must_cover"):
+        return rubric
+    if not essay and rubric.get("points"):
+        question["rubric"] = {**rubric, "points": _normalize_evidence(
+            rubric["points"], paper["materials"], question["requirements"].get("material_ids"))}
+        return question["rubric"]
+
+    score = float(question["requirements"]["score"])
+    expression = float(rubric.get("expression_score") or 2) if not essay else 0.0
+    content = score - expression
+    materials = materials_text(paper["materials"], question_material_ids(question, paper["materials"]))
+    standard = standard_for(question["qtype"])
+    standard += "\n\n作答共用方法（不新增格式及计分要求）：\n" + methodology_for(question["qtype"])
+    if essay:
+        prompt = ESSAY_DERIVE.format(prompt=question["prompt"], requirements=question["requirements"],
+                                     score=score, materials=materials, standard=standard)
+    else:
+        prompt = POINT_DERIVE.format(prompt=question["prompt"], requirements=question["requirements"],
+                                     score=score, expression=expression, content=content, materials=materials, standard=standard)
+    data = call(DERIVE_SYSTEM, prompt, temperature=0.0, audit=audit)
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if essay:
+        must = [m for m in data.get("must_cover") or [] if m.get("text")]
+        if not data.get("theme") or not must:
+            raise ValueError("大作文立意抽取失败")
+        new = {"kind": "essay", "theme": data["theme"], "must_cover": must,
+               "off_topic": data.get("off_topic") or "", "source": "generic", "generated_at": stamp}
+    else:
+        points = _fit_scores(list(data.get("points") or []), content)
+        points = _normalize_evidence(points, paper["materials"], question["requirements"].get("material_ids"))
+        new = {"kind": "points", "points": points, "expression_score": expression,
+               "format_points": [], "source": "generic", "generated_at": stamp}
+    with conn:
+        conn.execute("UPDATE shenlun_questions SET rubric=? WHERE id=?",
+                     (json.dumps(new, ensure_ascii=False), question["id"]))
+    question["rubric"] = new
+    return new
+
+
 def grade_points(question: dict, paper: dict, answer: Answer, audit: Path, params: dict) -> dict:
     rubric = question["rubric"]
     points = rubric["points"]
-    system = POINT_SYSTEM.format(read=answer.read_rules, standard=standard_for(question["qtype"]))
+    system = POINT_SYSTEM.format(read=answer.read_rules, standard=standard_for(question["qtype"]),
+                                 methodology=methodology_for(question["qtype"]))
 
     def one_pass(order: list[dict], temperature: float) -> dict:
-        prefix = (materials_text(paper["materials"], question["requirements"].get("material_ids"))
-                  + f"\n\n设问：{question['prompt']}\n\n要点表：\n"
-                  + json.dumps([{k: p[k] for k in ("id", "text", "score")} for p in order], ensure_ascii=False)
+        prefix = (materials_text(paper["materials"], question_material_ids(question, paper["materials"]))
+                  + f"\n\n设问：{question['prompt']}\n作答要求：{question['requirements']}\n\n要点表：\n"
+                  + json.dumps([{k: p[k] for k in ("id", "text", "score", "evidence")} for p in order], ensure_ascii=False)
                   + ("\n\n格式要点：\n" + json.dumps(rubric.get("format_points"), ensure_ascii=False)
                      if rubric.get("format_points") else ""))
         return call(system, answer.parts(prefix), temperature=temperature, audit=audit)
@@ -168,10 +315,11 @@ def grade_points(question: dict, paper: dict, answer: Answer, audit: Path, param
 # ---------------------------------------------------------------- 大作文
 def grade_essay(question: dict, paper: dict, answer: Answer, audit: Path, params: dict) -> dict:
     rubric = question["rubric"]
-    prefix = (materials_text(paper["materials"], with_ids=False) + f"\n\n题目：{question['prompt']}\n\n命题立意："
+    prefix = (materials_text(paper["materials"]) + f"\n\n题目：{question['prompt']}\n作答要求：{question['requirements']}\n\n命题立意："
               + str(rubric.get("theme")) + "\n论证方向：" + json.dumps(rubric.get("must_cover") or [], ensure_ascii=False)
               + "\n偏题标准：" + str(rubric.get("off_topic") or ""))
-    system = ESSAY_SYSTEM.format(read=answer.read_rules, standard=standard_for(question["qtype"]))
+    system = ESSAY_SYSTEM.format(read=answer.read_rules, standard=standard_for(question["qtype"]),
+                                 methodology=methodology_for(question["qtype"]))
     passes = [call(system, answer.parts(prefix), temperature=0.0, audit=audit),
               call(system, answer.parts(prefix), temperature=0.3, audit=audit)]
     texts = [answer.transcript(res) for res in passes]
@@ -222,6 +370,8 @@ def grade_attempt(conn, attempt_id: int, params: dict) -> dict:
     question = next(x for x in paper["questions"] if x["id"] == row["question_id"])
     answer = Answer(json.loads(row["images"] or "[]"), row["answer_text"] or "")
     audit = UPLOAD_DIR / str(attempt_id) / "audit"
+    # 没有预建要点表的题（AI 新题、临时真题）先现场抽点；已有表直接复用。
+    derive_rubric(conn, paper, question, audit)
     grader = grade_essay if question["rubric"].get("kind") == "essay" else grade_points
     result = grader(question, paper, answer, audit, params)
     words = word_count(result["transcript"])
@@ -250,16 +400,27 @@ def _report(paper: dict, submission: dict, graded: list[dict], failed: list[tupl
                      f"{f'（上限 {limit}）' if limit else ''} |")
     for q, err in failed:
         lines.append(f"| 第{q['no']}题 | {q['qtype']} | 评分失败：{err[:60]} | — |")
+    scope = {mid for g in graded for mid in question_material_ids(g["question"], paper["materials"])}
+    lines += ["", "## 给定材料", "", materials_text(paper["materials"], sorted(scope)), "",
+              f"复盘按[三题方法论]({METHODOLOGY})解释与改进。"
+              "以下分数按本题要点表和现行评分参数计算；方法用于解释与改进，不新增格式扣分项。", "",
+              "## 各题评分", ""]
     for g in graded:
         q, r = g["question"], g["grading"]
+        req = q["requirements"]
+        lower, upper = req.get("words_min"), req.get("words_max")
+        length = (f"{lower}—{upper}字" if lower and upper else f"不超过{upper}字" if upper else
+                  f"不少于{lower}字" if lower else "按题面要求")
         lines += ["", f"## 第{q['no']}题 · {q['qtype']}（{g['score']:g}/{g['max_score']:g}）", "", f"**设问**：{q['prompt']}", "",
-                  "**考生答案（阅卷人从照片转写）**：", "", g["transcript"], ""]
+                  f"**作答要求**：满分{float(req['score']):g}分；材料范围：{'、'.join(question_material_ids(q, paper['materials']))}；{length}。", "",
+                  "**考生答案（本次评分所依据的原文）**：", "", g["transcript"], ""]
         if r["kind"] == "points":
-            lines += ["| 要点 | 分值 | 得分 | 判定 | 考生原句 | 材料依据 |", "|---|---|---|---|---|---|"]
+            lines += ["| 要点 | 分值 | 得分 | 判定 | 考生原句 | 材料依据 | 判定与改进依据 |", "|---|---|---|---|---|---|---|"]
             for p in r["points"]:
                 ev = "；".join(f"{e['para']}「{e['quote']}」" for e in p.get("evidence") or [])
                 lines.append(f"| {p['id']} {p['text']} | {p['score']:g} | {p['earned']:g} | {p['verdict_text']}"
-                             f"{'（两遍有分歧）' if p['disputed'] else ''} | {p.get('answer_quote') or '—'} | {ev} |")
+                             f"{'（两遍有分歧）' if p['disputed'] else ''} | {p.get('answer_quote') or '—'} | {ev} | "
+                             + "；".join(str(s) for s in (p.get("reason"), p.get("note")) if s).replace("|", "\\|").replace("\n", " ") + " |")
             for key in ("format", "expression"):
                 if r.get(key):
                     lines.append(f"\n{r[key]['label']}：{r[key]['earned']:g}/{r[key]['score']:g}——{r[key].get('reason', '')}")
