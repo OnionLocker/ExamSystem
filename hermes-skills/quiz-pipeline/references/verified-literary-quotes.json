@@ -1,0 +1,870 @@
+{
+  "version": 1,
+  "note": "只收已核验原句，释义用于命题边界，不代表可无条件套用到任意语境；新增引文须先核实原文。",
+  "quotes": [
+    {
+      "id": "Q001",
+      "text": "他山之石，可以攻玉。",
+      "work": "《诗经·小雅·鹤鸣》",
+      "meaning": "借鉴外部经验",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q002",
+      "text": "满招损，谦受益。",
+      "work": "《尚书·大禹谟》",
+      "meaning": "戒骄与谦虚",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q003",
+      "text": "居安思危，思则有备，有备无患。",
+      "work": "《左传》",
+      "meaning": "居安思危与事先防备",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q004",
+      "text": "知人者智，自知者明。",
+      "work": "《老子》",
+      "meaning": "认识他人与认识自己",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q005",
+      "text": "合抱之木，生于毫末；九层之台，起于累土；千里之行，始于足下。",
+      "work": "《老子》",
+      "meaning": "从细小基础积累",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q006",
+      "text": "敏而好学，不耻下问。",
+      "work": "《论语·公冶长》",
+      "meaning": "勤学与虚心求教",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q007",
+      "text": "己所不欲，勿施于人。",
+      "work": "《论语·颜渊》",
+      "meaning": "推己及人",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q008",
+      "text": "工欲善其事，必先利其器。",
+      "work": "《论语·卫灵公》",
+      "meaning": "先准备条件和工具",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q009",
+      "text": "学而不思则罔，思而不学则殆。",
+      "work": "《论语·为政》",
+      "meaning": "学习和思考结合",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q010",
+      "text": "其身正，不令而行；其身不正，虽令不从。",
+      "work": "《论语·子路》",
+      "meaning": "以身作则",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q011",
+      "text": "凡事预则立，不预则废。",
+      "work": "《礼记·中庸》",
+      "meaning": "事先谋划准备",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q012",
+      "text": "学然后知不足，教然后知困。",
+      "work": "《礼记·学记》",
+      "meaning": "教学相长与发现不足",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q013",
+      "text": "尺有所短，寸有所长。",
+      "work": "《楚辞·卜居》",
+      "meaning": "不同对象各有长短",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q014",
+      "text": "得道多助，失道寡助。",
+      "work": "《孟子·公孙丑》",
+      "meaning": "合乎道义才获支持",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q015",
+      "text": "民为贵，社稷次之，君为轻。",
+      "work": "《孟子·尽心下》",
+      "meaning": "重视民众",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q016",
+      "text": "天时不如地利，地利不如人和。",
+      "work": "《孟子·公孙丑》",
+      "meaning": "人的团结协作",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q017",
+      "text": "锲而不舍，金石可镂。",
+      "work": "《荀子·劝学》",
+      "meaning": "坚持不懈",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q018",
+      "text": "临渊羡鱼，不如退而结网。",
+      "work": "《淮南子·说林训》",
+      "meaning": "付诸行动而非空想",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q019",
+      "text": "少壮不努力，老大徒伤悲。",
+      "work": "汉乐府《长歌行》",
+      "meaning": "珍惜时间及时努力",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q020",
+      "text": "海内存知己，天涯若比邻。",
+      "work": "王勃《送杜少府之任蜀州》",
+      "meaning": "友情超越距离的豁达送别",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q021",
+      "text": "欲穷千里目，更上一层楼。",
+      "work": "王之涣《登鹳雀楼》",
+      "meaning": "站得更高看得更远",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q022",
+      "text": "天生我材必有用，千金散尽还复来。",
+      "work": "李白《将进酒》",
+      "meaning": "自信与旷达",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q023",
+      "text": "长风破浪会有时，直挂云帆济沧海。",
+      "work": "李白《行路难》",
+      "meaning": "面对困难仍坚信理想可实现",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q024",
+      "text": "会当凌绝顶，一览众山小。",
+      "work": "杜甫《望岳》",
+      "meaning": "积极进取的雄心",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q025",
+      "text": "今夜月明人尽望，不知秋思落谁家。",
+      "work": "王建《十五夜望月》",
+      "meaning": "秋夜望月思亲",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q026",
+      "text": "谁言寸草心，报得三春晖。",
+      "work": "孟郊《游子吟》",
+      "meaning": "感念母爱",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q027",
+      "text": "晴空一鹤排云上，便引诗情到碧霄。",
+      "work": "刘禹锡《秋词》",
+      "meaning": "秋景中的昂扬开阔",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q028",
+      "text": "同是天涯沦落人，相逢何必曾相识。",
+      "work": "白居易《琵琶行》",
+      "meaning": "相似境遇引起共鸣",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q029",
+      "text": "在天愿作比翼鸟，在地愿为连理枝。",
+      "work": "白居易《长恨歌》",
+      "meaning": "爱情中的相伴相守",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q030",
+      "text": "为之于未有，治之于未乱。",
+      "work": "《老子》",
+      "meaning": "防患于未然",
+      "source_url": "https://www.hnxydj.gov.cn/zuzhigongzuo/2014-07-25/522.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q031",
+      "text": "天下难事，必作于易；天下大事，必作于细。",
+      "work": "《老子》",
+      "meaning": "大事难事从小处着手",
+      "source_url": "https://www.hnxydj.gov.cn/zuzhigongzuo/2014-07-25/522.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q032",
+      "text": "大鹏之动，非一羽之轻也；骐骥之速，非一足之力也。",
+      "work": "王符《潜夫论·释难》",
+      "meaning": "众力协作",
+      "source_url": "https://www.hnxydj.gov.cn/zuzhigongzuo/2014-07-25/522.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q033",
+      "text": "理国要道，在于公平正直。",
+      "work": "吴兢《贞观政要》",
+      "meaning": "公平正直",
+      "source_url": "https://www.hnxydj.gov.cn/zuzhigongzuo/2014-07-25/522.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q034",
+      "text": "骏马能历险，犁田不如牛。坚车能载重，渡河不如舟。",
+      "work": "顾嗣协《杂诗》",
+      "meaning": "用人所长与适才适用",
+      "source_url": "https://www.hnxydj.gov.cn/zuzhigongzuo/2014-07-25/522.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q035",
+      "text": "莫愁前路无知己，天下谁人不识君。",
+      "work": "高适《别董大》",
+      "meaning": "送别中的劝慰与勉励",
+      "source_url": "https://www.pdsjjw.gov.cn/sitesources/xclz/page_pc/jysj/w/jwjd/article51a95ccb6961496c849fdf621a80b262.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q036",
+      "text": "足蒸暑土气，背灼炎天光。",
+      "work": "白居易《观刈麦》",
+      "meaning": "夏日烈日下劳作的辛苦",
+      "source_url": "https://xcb.ankang.gov.cn/Content-2921982.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q037",
+      "text": "天寒色青苍，北风叫枯桑。",
+      "work": "孟郊《苦寒吟》",
+      "meaning": "寒冬中的凛冽萧索",
+      "source_url": "https://www.nudt.edu.cn/xmtpbl/kdwxgzh/510317213b544830aabd0e0408aebb57.htm",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q038",
+      "text": "绿遍山原白满川，子规声里雨如烟。",
+      "work": "翁卷《乡村四月》",
+      "meaning": "春末初夏江南乡村烟雨与生机",
+      "source_url": "https://scjg.hebei.gov.cn/info/44318",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q039",
+      "text": "利民之事，丝发必兴；厉民之事，毫末必去。",
+      "work": "万斯大《周官辨非·天官》",
+      "meaning": "民众利益为施政取舍依据",
+      "source_url": "https://www.smxlz.gov.cn/sitesources/xclz/page_pc/jysj/w/jwjd/article6e5ab8f93ded4c9f8b67f33103ff27fd.html",
+      "verified_at": "2026-11-02"
+    },
+    {
+      "id": "Q040",
+      "text": "不谋万世者，不足谋一时；不谋全局者，不足谋一域。",
+      "work": "（清）陈澹然《寤言二·迁都建藩议》",
+      "meaning": "立足长远统筹全局",
+      "source_url": "http://www.hebcdi.gov.cn/2025-08/08/content_9377356.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q041",
+      "text": "纸上得来终觉浅，绝知此事要躬行。",
+      "work": "（宋）陆游《冬夜读书示子聿》",
+      "meaning": "实践出真知",
+      "source_url": "https://www.cqjb.gov.cn/jz/gjtjdbsc_71947/zwxx_73811/dt_73812/202304/t20230425_11912970.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q042",
+      "text": "胜人者有力，自胜者强。",
+      "work": "《老子·第三十三章》",
+      "meaning": "战胜自我方为强者",
+      "source_url": "https://www.zhoukou.gov.cn/page_pc/zjzk/zkyx/zkwh/article5a3eee0f27da44fc9e036ce8ed843208.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q043",
+      "text": "当官避事平生耻，视死如归社稷心。",
+      "work": "（金）元好问《四哀诗·李钦叔》",
+      "meaning": "为官应勇于担当",
+      "source_url": "http://dangjian.people.com.cn/n1/2021/0222/c117092-32033735.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q044",
+      "text": "良药苦口利于病，忠言逆耳利于行。",
+      "work": "《增广贤文》",
+      "meaning": "虚心接受批评",
+      "source_url": "https://www.jjfyw.gov.cn/InfoPub/ArticleView.aspx?ID=3776",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q045",
+      "text": "才者，德之资也；德者，才之帅也。",
+      "work": "（宋）司马光《资治通鉴·周纪一》",
+      "meaning": "德才兼备以德为先",
+      "source_url": "https://cpc.people.com.cn/n1/2019/1226/c164113-31523353-5.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q046",
+      "text": "蠹众而木折，隙大而墙坏。",
+      "work": "《商君书·修权》",
+      "meaning": "防微杜渐消除隐患",
+      "source_url": "https://www.jssjw.gov.cn/art/2015/6/12/art_8_34767.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q047",
+      "text": "问渠那得清如许？为有源头活水来。",
+      "work": "（宋）朱熹《观书有感二首·其一》",
+      "meaning": "不断学习保持活力",
+      "source_url": "https://m.ccdi.gov.cn/content/cc/4a/23149.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q048",
+      "text": "民之所好好之，民之所恶恶之。",
+      "work": "《礼记·大学》",
+      "meaning": "以百姓好恶为准",
+      "source_url": "http://www.hebcdi.gov.cn/2026-04/10/content_9499021.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q049",
+      "text": "蓬生麻中，不扶而直。",
+      "work": "《荀子·劝学》",
+      "meaning": "良好环境塑造人",
+      "source_url": "https://xian.qinfeng.gov.cn/info/1048/40269.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q050",
+      "text": "上下同欲者胜。",
+      "work": "《孙子兵法·谋攻》",
+      "meaning": "上下同心方能取胜",
+      "source_url": "http://www.jsycjw.gov.cn/a/fLUjWio3CM",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q051",
+      "text": "苟利国家生死以，岂因祸福避趋之。",
+      "work": "（清）林则徐《赴戍登程口占示家人二首·其二》",
+      "meaning": "报国不计个人祸福",
+      "source_url": "http://www.jsycjw.gov.cn/a/1zAqYDBPob",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q052",
+      "text": "历览前贤国与家，成由勤俭破由奢。",
+      "work": "（唐）李商隐《咏史》",
+      "meaning": "勤俭兴业奢侈败亡",
+      "source_url": "http://www.jsycjw.gov.cn/a/1zAqYDBPob",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q053",
+      "text": "法立，有犯而必施；令出，唯行而不返。",
+      "work": "（唐）王勃《上刘右相书》",
+      "meaning": "严格执行法令",
+      "source_url": "https://m.ccdi.gov.cn/content/bc/db/7004.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q054",
+      "text": "试玉要烧三日满，辨材须待七年期。",
+      "work": "（唐）白居易《放言五首·其三》",
+      "meaning": "识人辨才须经考验",
+      "source_url": "http://military.people.com.cn/n/2015/0409/c172467-26816893.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q055",
+      "text": "积善之家，必有余庆。",
+      "work": "《周易·坤》",
+      "meaning": "积善带来长久福泽",
+      "source_url": "http://www.jhjw.gov.cn/art/2021/6/8/art_1229416332_9753.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q056",
+      "text": "君子慎其独也。",
+      "work": "《礼记·中庸》",
+      "meaning": "独处仍谨慎自律",
+      "source_url": "http://www.ahjjjc.gov.cn/p/134648.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q057",
+      "text": "民惟邦本，本固邦宁。",
+      "work": "《尚书·五子之歌》",
+      "meaning": "人民是国家根本",
+      "source_url": "https://www.gzjjjc.gov.cn/ljgzw/ljjy/lswh/content/post_236622.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q058",
+      "text": "徒善不足以为政，徒法不能以自行。",
+      "work": "《孟子·离娄上》",
+      "meaning": "德治法治相互结合",
+      "source_url": "https://www.spp.gov.cn/spp/llyj/202408/t20240806_662519.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q059",
+      "text": "人而无信，不知其可也。",
+      "work": "《论语·为政》",
+      "meaning": "诚信是立身之本",
+      "source_url": "https://www.gzjjjc.gov.cn/ljgzw/ljjy/lswh/content/post_236610.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q060",
+      "text": "穷则变，变则通，通则久。",
+      "work": "《周易·系辞下》",
+      "meaning": "顺势变革方能长久",
+      "source_url": "https://www.gzjjjc.gov.cn/ljgzw/ljjy/lswh/content/post_236610.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q061",
+      "text": "周虽旧邦，其命维新。",
+      "work": "《诗经·大雅·文王》",
+      "meaning": "古老邦国不断革新",
+      "source_url": "http://www.nopss.gov.cn/n1/2019/0924/c219470-31369293.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q062",
+      "text": "行百里者半于九十。",
+      "work": "《战国策·秦策五》",
+      "meaning": "越近成功越须坚持",
+      "source_url": "https://www.shaodong.gov.cn/shaodong/xyfc/201711/9847e79f461a4a95937f7f5d83436476.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q063",
+      "text": "君子务本，本立而道生。",
+      "work": "《论语·学而》",
+      "meaning": "抓住根本方能成事",
+      "source_url": "http://www.lzxq.gov.cn/system/2023/06/25/030801539.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q064",
+      "text": "农不出则乏其食，工不出则乏其事。",
+      "work": "《墨子·非乐上》",
+      "meaning": "各尽其业保障民生",
+      "source_url": "https://ctext.org/mozi/condemnation-of-music-i/zh",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q065",
+      "text": "欲速则不达。",
+      "work": "《论语·子路》",
+      "meaning": "遵循规律不可求快",
+      "source_url": "https://www.moj.gov.cn/pub/sfbgw/jgsz/gjjwzsfbjjz/zyzsfbjjzsj/202112/t20211229_445397.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q066",
+      "text": "泰山不让土壤，故能成其大。",
+      "work": "（秦）李斯《谏逐客书》",
+      "meaning": "包容积累成就宏大",
+      "source_url": "http://www.mva.gov.cn/sy/zt/zt1/xxgcddsjdjs/qwjd/202308/t20230825_87282.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q067",
+      "text": "苟日新，日日新，又日新。",
+      "work": "《礼记·大学》",
+      "meaning": "持续革新与时俱进",
+      "source_url": "http://www.mva.gov.cn/sy/zt/zt1/xxgcddsjdjs/qwjd/202308/t20230825_87282.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q068",
+      "text": "桐花万里丹山路，雏凤清于老凤声。",
+      "work": "（唐）李商隐《韩冬郎即席为诗相送一座尽惊他日余方追吟连宵侍坐裴回久之句有老成之风因成二绝寄酬兼呈畏之员外》",
+      "meaning": "后辈胜过前辈",
+      "source_url": "https://www.hnzx.gov.cn/2025/06-25/4353526.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q069",
+      "text": "不积跬步，无以至千里。",
+      "work": "《荀子·劝学》",
+      "meaning": "重视点滴积累",
+      "source_url": "http://www.tianmen.gov.cn/zwgk/bmhxzxxgkml/bm/stjj/zfxxgk/fdzdgknr/gzdt/202111/t20211118_3868663.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q070",
+      "text": "如切如磋，如琢如磨。",
+      "work": "《诗经·卫风·淇奥》",
+      "meaning": "切磋钻研精益求精",
+      "source_url": "http://www.sjj.linzhi.gov.cn/sjj/c103012/202208/fe604c23b318416587708bed9d13c3d7.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q071",
+      "text": "不拘一格降人才。",
+      "work": "（清）龚自珍《己亥杂诗·其一百二十五》",
+      "meaning": "打破常规选拔人才",
+      "source_url": "https://www.shenqiu.gov.cn/newslast_7403.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q072",
+      "text": "路漫漫其修远兮，吾将上下而求索。",
+      "work": "（战国）屈原《离骚》",
+      "meaning": "不懈探索追求理想",
+      "source_url": "https://jw.beijing.gov.cn/language/ywsh/201612/t20161219_1056612.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q073",
+      "text": "流水不腐，户枢不蠹。",
+      "work": "《吕氏春秋·尽数》",
+      "meaning": "常动常新保持活力",
+      "source_url": "https://www.shaodong.gov.cn/shaodong/xyfc/201711/9847e79f461a4a95937f7f5d83436476.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q074",
+      "text": "羁鸟恋旧林，池鱼思故渊。",
+      "work": "（东晋）陶渊明《归园田居·其一》",
+      "meaning": "眷恋故土向往自由",
+      "source_url": "https://www.tsinghua.edu.cn/info/1662/92878.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q075",
+      "text": "致天下之治者在人才。",
+      "work": "（宋）胡瑗《松滋县学记》",
+      "meaning": "治国关键在人才",
+      "source_url": "http://www.moe.gov.cn/jyb_xwfb/moe_2082/zl_2017n/2017_zl27/201705/t20170510_304220.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q076",
+      "text": "青山一道同云雨，明月何曾是两乡。",
+      "work": "（唐）王昌龄《送柴侍御》",
+      "meaning": "情谊不受距离阻隔",
+      "source_url": "https://www.wugang.gov.cn/wugang/nswdt/202002/267c3e03116f432cac0be5e596ddb309.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q077",
+      "text": "仓廪实而知礼节，衣食足而知荣辱。",
+      "work": "《史记·管晏列传》",
+      "meaning": "物质富足促进教化",
+      "source_url": "http://jdjc.mof.gov.cn/djgz/202212/t20221209_3856823.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q078",
+      "text": "川渊深而鱼鳖归之，山林茂而禽兽归之。",
+      "work": "《荀子·致士》",
+      "meaning": "良好环境汇聚人才",
+      "source_url": "https://www5.zzu.edu.cn/arts/info/1059/2616.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q079",
+      "text": "不违农时，谷不可胜食也。",
+      "work": "《孟子·梁惠王上》",
+      "meaning": "顺应规律保障民生",
+      "source_url": "https://w.mencius.gov.cn/index.php/cms/item-view-id-7527.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q080",
+      "text": "谨庠序之教，申之以孝悌之义。",
+      "work": "《孟子·梁惠王上》",
+      "meaning": "重视教育涵养伦理",
+      "source_url": "https://www.mencius.gov.cn/index.php/cms/item-view-id-7536.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q081",
+      "text": "化民成俗，其必由学。",
+      "work": "《礼记·学记》",
+      "meaning": "教育促进移风易俗",
+      "source_url": "http://www.zjjlz.gov.cn/content/2016/03/03/6434194.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q082",
+      "text": "不患寡而患不均，不患贫而患不安。",
+      "work": "《论语·季氏》",
+      "meaning": "重视公平维护安定",
+      "source_url": "https://www.nopss.gov.cn/n1/2022/1128/c219544-32575794.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q083",
+      "text": "老吾老以及人之老，幼吾幼以及人之幼。",
+      "work": "《孟子·梁惠王上》",
+      "meaning": "推己及人敬老爱幼",
+      "source_url": "https://w.mencius.gov.cn/index.php/cms/item-view-id-7527.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q084",
+      "text": "安得广厦千万间，大庇天下寒士俱欢颜！",
+      "work": "（唐）杜甫《茅屋为秋风所破歌》",
+      "meaning": "心忧苍生改善民生",
+      "source_url": "https://ha.jsjc.gov.cn/tslm/wenhua/201903/t20190313_760503.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q085",
+      "text": "凡治国之道，必先富民。",
+      "work": "《管子·治国》",
+      "meaning": "治国首先富裕百姓",
+      "source_url": "https://ha.jsjc.gov.cn/tslm/wenhua/201903/t20190313_760503.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q086",
+      "text": "治国有常，而利民为本。",
+      "work": "《淮南子·汜论训》",
+      "meaning": "治国根本在于利民",
+      "source_url": "https://ha.jsjc.gov.cn/tslm/wenhua/201903/t20190313_760503.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q087",
+      "text": "些小吾曹州县吏，一枝一叶总关情。",
+      "work": "（清）郑燮《潍县署中画竹呈年伯包大中丞括》",
+      "meaning": "体察百姓民生疾苦",
+      "source_url": "https://ha.jsjc.gov.cn/tslm/wenhua/201903/t20190313_760503.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q088",
+      "text": "大道之行也，天下为公。",
+      "work": "《礼记·礼运》",
+      "meaning": "追求天下大同",
+      "source_url": "https://mo.ocmfa.gov.cn/ggwj/202211/t20221108_10802442.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q089",
+      "text": "君子和而不同。",
+      "work": "《论语·子路》",
+      "meaning": "包容差异坚守原则",
+      "source_url": "https://sdsk.sdxc.gov.cn/show/1000.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q090",
+      "text": "求木之长者，必固其根本。",
+      "work": "（唐）魏征《谏太宗十思疏》",
+      "meaning": "夯实根基方能长远",
+      "source_url": "http://www.gcdr.gov.cn/content.html?id=40882",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q091",
+      "text": "胡马依北风，越鸟巢南枝。",
+      "work": "《古诗十九首·行行重行行》",
+      "meaning": "眷恋故土思念家乡",
+      "source_url": "https://lib.njpji.edu.cn/xinsheng_xq_1/416.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q092",
+      "text": "随风潜入夜，润物细无声。",
+      "work": "（唐）杜甫《春夜喜雨》",
+      "meaning": "潜移默化滋养万物",
+      "source_url": "http://scdfz.sc.gov.cn/whzh/slzc1/content_125482",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q093",
+      "text": "爆竹声中一岁除，春风送暖入屠苏。",
+      "work": "（宋）王安石《元日》",
+      "meaning": "辞旧迎新万象更新",
+      "source_url": "https://www.gov.cn/ztzl/2013cj/content_2321940.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q094",
+      "text": "少小离家老大回，乡音无改鬓毛衰。",
+      "work": "（唐）贺知章《回乡偶书二首·其一》",
+      "meaning": "久别归乡乡情不改",
+      "source_url": "https://caam.caa.edu.cn/info/1044/1898.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q095",
+      "text": "旧书不厌百回读，熟读精思子自知。",
+      "work": "（宋）苏轼《送安惇秀才失解西归》",
+      "meaning": "熟读深思理解经典",
+      "source_url": "http://scdfz.sc.gov.cn/whzh/slzc1/content_160310",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q096",
+      "text": "文变染乎世情，兴废系乎时序。",
+      "work": "（南朝梁）刘勰《文心雕龙·时序》",
+      "meaning": "文艺随时代而变化",
+      "source_url": "https://m.ccdi.gov.cn/content/61/20/5880.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q097",
+      "text": "入芝兰之室，久而不闻其香。",
+      "work": "《孔子家语·六本》",
+      "meaning": "环境潜移默化影响人",
+      "source_url": "https://www.moj.gov.cn/pub/sfbgw/jgsz/gjjwzsfbjjz/zyzsfbjjzsj/201903/t20190326_184591.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q098",
+      "text": "落其实者思其树，饮其流者怀其源。",
+      "work": "（北周）庾信《郊庙歌辞·徵调曲六》",
+      "meaning": "饮水思源不忘根本",
+      "source_url": "https://www.shjjjc.gov.cn/2015jjw/n2230/n2236/u1ai84955.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q099",
+      "text": "礼失而求诸野。",
+      "work": "《汉书·艺文志》",
+      "meaning": "从民间寻访传统",
+      "source_url": "https://www.spp.gov.cn/llyj/201707/t20170718_195917.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q100",
+      "text": "竭泽而渔，岂不获得？而明年无鱼。",
+      "work": "《吕氏春秋·义赏》",
+      "meaning": "反对透支长远利益",
+      "source_url": "https://www.gov.cn/xinwen/2021-06/03/content_5615092.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q101",
+      "text": "万物各得其和以生，各得其养以成。",
+      "work": "《荀子·天论》",
+      "meaning": "尊重自然和谐共生",
+      "source_url": "https://www.chinagscourt.gov.cn/Show/99445",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q102",
+      "text": "安而不忘危，存而不忘亡，治而不忘乱。",
+      "work": "《周易·系辞下》",
+      "meaning": "居安思危防患未然",
+      "source_url": "https://m.ccdi.gov.cn/content/93/ed/3532.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q103",
+      "text": "君子喻于义，小人喻于利。",
+      "work": "《论语·里仁》",
+      "meaning": "重义守原则轻私利",
+      "source_url": "http://www.counsellor.gov.cn/2021-10/22/c_1211418940.htm",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q104",
+      "text": "履不必同，期于适足；治不必同，期于利民。",
+      "work": "（清）魏源《默觚·治篇》",
+      "meaning": "立足实际利民为本",
+      "source_url": "https://swt.xizang.gov.cn/xwzx/tttj/202105/t20210512_202091.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q105",
+      "text": "万物并育而不相害，道并行而不相悖。",
+      "work": "《礼记·中庸》",
+      "meaning": "多元并存和谐共生",
+      "source_url": "http://www.nopss.gov.cn/n1/2023/0914/c219544-40077591.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q106",
+      "text": "举一纲而万目张。",
+      "work": "（汉）郑玄《诗谱序》",
+      "meaning": "抓住关键带动全局",
+      "source_url": "https://www.scjc.gov.cn/scjc/rdzx/2024/6/5/b887369681584846861a5741fb6d45c4.shtml",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q107",
+      "text": "前事不忘，后事之师。",
+      "work": "《战国策·赵策一》",
+      "meaning": "汲取历史经验教训",
+      "source_url": "https://hudong.moe.gov.cn/jyb_xwfb/moe_2082/2025/2025_zl02/202509/t20250904_1411752.html",
+      "verified_at": "2026-11-05"
+    },
+    {
+      "id": "Q108",
+      "text": "物有本末，事有终始。",
+      "work": "《礼记·大学》",
+      "meaning": "分清本末把握次序",
+      "source_url": "http://www.xxjjjcw.gov.cn/sitesources/xxjjjcw/page_pc/ctwh/sswjjd/articleed726319beba433aaafc2ebedae8e368.html",
+      "verified_at": "2026-11-05"
+    }
+  ]
+}

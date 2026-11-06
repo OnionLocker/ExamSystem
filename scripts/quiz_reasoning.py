@@ -5,124 +5,69 @@
 """
 import json
 import re
-from datetime import date
 from pathlib import Path
 
 from logic_model import ASKS, family_of
+import theme_diversity as themes
 
 
-CORPUS_PER_GROUP = 2
+LOGIC_CONTEXTS = Path(__file__).resolve().parents[1] / 'hermes-skills/quiz-pipeline/references/logic-research.json'
 
 
-_THEME_PICKS: list[str] = []
+def load_logic_contexts() -> list[dict]:
+    """训练情境是命题入口；论文摘要只作可选背景，不作为真实性审核门槛。"""
+    data = json.loads(LOGIC_CONTEXTS.read_text(encoding='utf-8'))
+    rows = data.get('themes')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('逻辑训练情境库为空')
+    ids = set()
+    for row in rows:
+        if not isinstance(row, dict) or any(not row.get(key) for key in ('id', 'domain', 'scene', 'actors', 'core_issue')):
+            raise ValueError('逻辑训练情境缺少必要字段')
+        if row['id'] in ids:
+            raise ValueError('逻辑训练情境编号重复')
+        ids.add(row['id'])
+    return rows
 
 
-def commit_theme_picks() -> None:
-    """把本轮 writer_prompt 选中并实际出题使用的题材登记为今天已用。
-
-    只读性的 logic_corpus_refs 不会写文件；只有真实出题入库流程（quiz_lite 主流程）
-    在生成成功后才调用本函数落盘，避免测试或其他预览路径污染生产题材登记表。
-    """
-    global _THEME_PICKS
-    if not _THEME_PICKS:
-        return
-    registry_path = Path(__file__).resolve().parents[1] / 'data' / 'manual-logic-theme-registry.json'
-    try:
-        if registry_path.is_file():
-            reg = json.loads(registry_path.read_text(encoding='utf-8'))
-            today = date.today().strftime('%Y-%m-%d')
-            titles = set(_THEME_PICKS)
-            changed = False
-            for t in reg.get('themes') or []:
-                if (t.get('title') or '').strip() in titles and t.get('last_used_at') != today:
-                    t['last_used_at'] = today
-                    changed = True
-            if changed:
-                reg['updated_at'] = today
-                registry_path.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding='utf-8')
-    except Exception:
-        pass
-    finally:
-        _THEME_PICKS = []
+def logic_context_seeds() -> dict:
+    """科研训练情境 + 通用社会生活场景；两者比例由 theme-rules.json 的 logic_mix 按题型分配。"""
+    import theme_diversity as themes
+    rows = []
+    for row in load_logic_contexts():
+        # 原始 scene/core_issue 含英文论文标题与摘要，模型会照抄进 theme_meta 被语义审核退回。
+        topic = str(row['scene']).split('：')[0].strip() or str(row['discipline'])
+        rows.append({**{key: row[key] for key in ('id', 'domain', 'actors', 'structures')},
+                     'scene': f'{topic}相关研究', 'core_issue': topic})
+    general = [{key: row[key] for key in ('id', 'domain', 'scene', 'actors', 'core_issue', 'structures') if key in row}
+               for row in themes.module_scenes(themes.load_seeds(), '判断推理')]
+    scenes = rows + general
+    return {'policy': 'open', 'domains': sorted({row['domain'] for row in scenes}), 'scenes': scenes}
 
 
-def logic_corpus_refs(offset: int = 0) -> str:
-    """从 data/manual-logic-theme-registry.json 按轮换取 2 条题材参考，返回可注入段落。
-
-    优先读题材登记表：按 last_used_at（null 最优先）+ 学科均衡选 2 条，只读不落盘，
-    选中的题材记录到 _THEME_PICKS，由 quiz_lite 真实出题成功后调用 commit_theme_picks 登记。
-    保证逻辑判断全模块共用一份题材池、不短期重复；多学科均衡轮换。
-    登记表不可用或题材不足时，回退到旧逻辑：从 data/manual-logic-corpus/ 最新 corpus.json
-    按 offset 轮换取 2 条。无素材或读取失败时返回空字符串（调用方静默跳过）。
-    """
-    registry_path = Path(__file__).resolve().parents[1] / 'data' / 'manual-logic-theme-registry.json'
-    try:
-        if registry_path.is_file():
-            reg = json.loads(registry_path.read_text(encoding='utf-8'))
-            themes = [t for t in (reg.get('themes') or []) if (t.get('title') or '').strip()]
-            if len(themes) >= 2:
-                # 未用过的（null）最优先；再按学科尽量分散
-                def sort_key(t):
-                    used = t.get('last_used_at') or ''
-                    return (0 if not used else 1, used)
-                themes.sort(key=sort_key)
-                picked, used_disc = [], set()
-                # 优先不同学科各取一条
-                for t in themes:
-                    if len(picked) >= 2:
-                        break
-                    disc = t.get('discipline') or ''
-                    if disc and disc in used_disc:
-                        continue
-                    picked.append(t)
-                    if disc:
-                        used_disc.add(disc)
-                # 不同学科不足 2 条时，再补同学科
-                if len(picked) < 2:
-                    for t in themes:
-                        if len(picked) >= 2:
-                            break
-                        if t not in picked:
-                            picked.append(t)
-                if len(picked) >= 2:
-                    global _THEME_PICKS
-                    _THEME_PICKS = [t['title'].strip() for t in picked]
-                    lines = [f"- [{t.get('discipline') or ''}] {t['title'].strip()}：{(t.get('summary') or '').strip()[:200]}" for t in picked]
-                    return ('真实科研/调查语料题材参考（仅作情境与题材来源，可基于其场景构造题干，不得照抄原文或编造具体数据结论；'
-                            '本组每题题材互不相同，也不要与 already_kept 同题材）：\n' + '\n'.join(lines))
-    except Exception:
-        pass
-    # 回退：旧 offset 轮换
-    try:
-        base = Path(__file__).resolve().parents[1] / 'data' / 'manual-logic-corpus'
-        days = sorted(base.iterdir(), reverse=True) if base.is_dir() else []
-        for day in days:
-            corpus = day / 'corpus.json'
-            if not corpus.is_file():
-                continue
-            data = json.loads(corpus.read_text(encoding='utf-8'))
-            refs, titles = [], []
-            for cat, items in (data.get('results') or {}).items():
-                for item in items:
-                    if int(item.get('authority') or 0) < 3:
-                        continue
-                    summary = str(item.get('summary') or '')
-                    title = str(item.get('title') or '')
-                    if not title or len(summary) < 20:
-                        continue
-                    grams = {title[i:i + 2] for i in range(len(title) - 1)}
-                    if any(len(grams & seen) / max(1, len(grams | seen)) >= 0.4 for seen in titles):
-                        continue  # 多家网站转载同一报道，只留一条
-                    titles.append(grams)
-                    refs.append(f"- [{item.get('site')}] {title}：{summary[:300]}")
-            if refs:
-                start = offset * CORPUS_PER_GROUP % len(refs)
-                picked = (refs[start:] + refs[:start])[:CORPUS_PER_GROUP]
-                return ('真实科研/调查语料参考（仅作情境与题材来源，可基于其场景构造论证题干，不得照抄原文或编造具体数据结论；'
-                        '本组每题题材互不相同，也不要与 already_kept 同题材）：\n' + '\n'.join(picked))
-    except Exception:
+def logic_corpus_refs(entries=()) -> str:
+    """只带本组已分配情境的背景，取消另抽两条参考及延后登记造成的重复。"""
+    if not entries:
         return ''
-    return ''
+    lookup = {row['id']: row for row in load_logic_contexts()}
+    chosen = []
+    for entry in entries:
+        sid = entry.get('seed_id')
+        row = lookup.get(sid)
+        if row is None:
+            if str(sid).startswith('research-pmid-'):
+                raise ValueError(f'逻辑训练情境不存在：{sid}')
+            continue
+        chosen.append({'index': entry['index'], 'scene': row['scene'],
+                       'training_note': row['summary']})
+    if not chosen:
+        return ''
+    return ('本组已选训练情境及可选背景（不是另选题材）：\n' + json.dumps(chosen, ensure_ascii=False)
+            + '\n以考点和逻辑训练为先。可以自拟实验、调查、机制、条件和数据，但所有推理前提须在题内明确。'
+            '不要求复现论文，不把自拟结果冒充真实研究；只取与本题推理有关的事件关系，'
+            '可将研究主题写成普通人可理解的生活或生产情境，不强制附实验流程、样本数和机制背景。'
+            '保留分配的场景身份，不另换题材规避重复检查。')
+
 
 WRITER_SCHEMA = {
     'type': 'object', 'required': ['questions'], 'additionalProperties': False,
@@ -146,6 +91,8 @@ WRITER_SCHEMA = {
                             'properties': {k: {'type': 'string'} for k in 'ABCD'}},
                 'ask': {'type': 'string', 'enum': list(ASKS)},
                 'conclusion': {'type': 'string'},
+                'option_conclusions': {'type': 'object', 'required': list('ABCD'),
+                                       'properties': {k: {'type': 'string'} for k in 'ABCD'}},
                 'target': {'type': 'string'},
             }},
             'formal_skip': {'type': 'string'},
@@ -153,13 +100,13 @@ WRITER_SCHEMA = {
     }}},
 }
 
-DIFFICULTY = """以练到指定知识点为主。auto自由安排；easy/mid/hard仅为意图，不是退题门槛。
+DIFFICULTY = """默认按广东省考常规中档mid命题，需要必要的逻辑转换或近似干扰辨析；不出缺口原样给出的入门直辨题，不刻意堆叠条件拔高。
 actual_difficulty按解题必需的思考动作逐条对照，取所需最高一档：
 easy：一步可得，矛盾、标志词或论证缺口原样给出，直接辨析；
 mid：需一次额外动作，如一次等价转换（只有…才、除非…否则等改写）、反对关系、一次假设代入，或排除一个与正确项接近的干扰；
-hard：需两个及以上相互依赖的动作，如多步转换、圈外复合命题判假后取反、假言连锁、分情况讨论，或至少两个干扰项须比较力度才能排除。
+hard：常规模型外需多层隐含转换、较多分支试排或复杂交叉约束，明显超过普通逆否、短链、一次假设或一次缺口比较。不能仅因两个推理步骤、短假言链或核对两个错项就定hard。
 不强求边界、条件数或竞争错项数。
-difficulty_reason说明实际思考动作，有效评档后difficulty_ok=true。简单但正确的题可通过，不虚标难度。
+difficulty_reason说明实际思考动作。考官按declared_difficulty核对，目标mid时实际easy或hard须REJECT；盲解独立评级，不迎合目标，不虚标难度。
 """
 
 COMMON_RULES = """只考当前目录中的文字逻辑判断；不出图形、空间、科学推理、定义判断或类比推理。
@@ -199,6 +146,18 @@ STRUCTURE_RULES = """论证结构比较推理关系、方向和量词，不靠�
 载体与情景自由多样（日常生活、商业运营、社会新闻、职场协作、健康运动等均可，不一律“某单位/某部门+管理制度”套话），结构比较只重推理关系与方向，载体和主题词不影响判定，答案唯一性由逐项审核兜底。
 """
 
+STRUCTURE_WRITER = """论证结构题必须附formal，ask写same_structure，不用must_true代替结构比较。
+vars声明1–6个命题或类别符号，一律写成{"name":"P","values":["bool"]}；每个选项内独立解释这些符号，命名不能改变结构。
+constraints逐条写题干前提，conclusion写题干结论，background不填；options的A–D各写该项全部前提（用and连接），
+option_conclusions的A–D各写该项结论，不能把结论混入前提。
+表达式只用变量、中缀的and/or/not（写P and Q、P or Q、not P，不写or(P,Q)）、implies(P,Q)、iff(P,Q)、all(P,Q)、some(P,Q)。
+三段论示例：题干“所有A是B，所有B是C，所以所有A是C”写vars=[{"name":"A","values":["bool"]},{"name":"B","values":["bool"]},{"name":"C","values":["bool"]}]，
+constraints=["all(A, B)","all(B, C)"]，conclusion="all(A, C)"；某项“有的A是B，所有B是C，所以有的A是C”写options="some(A, B) and all(B, C)"，option_conclusions="some(A, C)"。
+“只有P才Q”译为implies(Q,P)；“所有P都是Q”用all(P,Q)，“有的P是Q”用some(P,Q)，否定保留not。
+程序归一连接词、前提顺序及变量重命名后须恰好一项同构；不同连接词不是排除同构项的依据。
+例如题干implies(P,Q),Q，所以P；A项相同；C项implies(Q,P),P，所以Q，两项都是肯定后件，必须重写其中一项。
+不支持的结构须返回unsuitable:true，不得省略formal或虚构成支持的结构。"""
+
 FAMILY_RULES = {'deduction': DEDUCTION_RULES, 'daily': DAILY_RULES, 'argument': ARGUMENT_RULES, 'structure': STRUCTURE_RULES}
 FAMILY_ORDER = ('deduction', 'daily', 'argument', 'structure')
 
@@ -217,40 +176,54 @@ FORMAL_WRITER = f"""演绎题（翻译推理、真假推理、组合排列）每
 - 真假推理：每人一句话设一个布尔量（如 甲真），用 iff(甲真, 该句完整内容) 绑定，再写真话人数，如 exactly(1, 甲真, 乙真, 丙真)。
 - 全称句（所有、凡是、每个）须对每个对象分别建模，不能只写其中一人；“或”按相容写 or，题面明确二选一才写 !=。
 - options：A–D 各一条表达式，意思与选项文字逐一对应，不得改写成更容易判定的说法。
-- ask：{'；'.join(f'{name}={label}' for name, label in ASKS.items())}。sufficient_premise 另写 conclusion；max/min 另写 target，选项写整数。
+- ask：{'；'.join(f'{name}={label}' for name, label in ASKS.items() if name != 'same_structure')}。sufficient_premise 另写 conclusion；max/min 另写 target，选项写整数。
 - background：题目结构设定（每人负责一个、只选派一人、名次无并列等）单独放这里，不写进 constraints。
-- 程序判定须恰好一个选项满足设问且等于 answer；还会逐条删去 constraints 重判，去掉后答案仍唯一的凑数条件超过 1 条、或真正用到的条件少于 2 条，整题退回。
+- 程序判定须恰好一个选项满足设问且等于 answer；逐条删条件只给诊断，不据此推断解题步数或强制每条都参与。按最短充分解法审核实际难度。
 - 确实无法有限穷举的题（如跨对象的直言三段论）不写 formal，改写 formal_skip 说明原因，改由逐句审核。
 """
 
-REAL_LEVEL = """默认按广东省考真题水平命题（auto 同样适用）：不出一眼看穿、一步可得的题；四个选项都紧扣题干，至少两个干扰项需要辨析才能排除，明显无关的凑数项最多一个。
+REAL_LEVEL = """默认按广东省考常规中档命题（auto 同样适用）：用一个常见模型和一次关键转换或缺口比较形成辨析，不强制两个高相似干扰项。
+四项围绕题干的关系设置常见误推，允许有易排项；不把题干长、术语多、条件多当成难度。
 """
 
 DEDUCTION_DEPTH = """演绎题参照广东真题的推理量：
-- 翻译推理：题干给 3–4 条相互关联的条件，混用“如果…那么”“只有…才”“除非…否则”“只要…就”“至少…之一/至少两个”“不能都”中至少两种句式；或给两条可串联的假言，让选项考连锁、逆否与肯后、否前陷阱。不出“一条规则加一个事实、一步推出”的题。载体与情景自由多样（日常生活、商业、科研、社会管理等均可，不一律“某单位/某部门+规章制度”套话），句式多样性须保留，答案唯一性由判题器兜底。
+- 翻译推理：围绕必要充分、逆否、短链或补充前提安排自然条件，不强制3–4条条件或混用两类句式。条件以有用为主，但允许至多一条背景或冗余条件（真题常交代情境）；只有两条以上条件可删且答案不变，才算凑数。一次关键等价转换加核对即可作为常规中档，直接抄原句不算辨析。
 - 题干不得替考生翻译或解释逻辑关系：禁止“即……”“也就是说”“换言之”“等价于”及括号注释式改写。
-- 分析推理（组合排列）：3–5 条条件且每条都参与推理，多用相邻/隔一个/左右、高低比较、条件句、名额限制；设问优先用“如果……则必然正确的是”“补充哪项可以确定……”“以下判断错误/不可能的是”“可能为真”。不要四个选项都给完整对应、逐条扫一遍就排除完；排除法变式也要每个条件至少排除一项，且需组合两个条件才能锁定答案。载体与情景自由多样（社区、竞赛、科研、日常生活均可，不一律“某单位/某县+甲乙丙丁+干部专家”套话），答案唯一性由判题器兜底。
+- 分析推理（组合排列）：优先相邻、不能同组、高低位、对应等固定模型，必要时换场景或加长任务描述，不另造复杂规则。保留所有有效约束；不硬凑条件条数或要求每条各排一项，允许借助排除法整合条件。
 - 真假推理：至少 3 人表态且含复合命题（且/或/如果），需借助矛盾、反对关系或假设代入；不能有人直接说出答案。载体与情景自由多样（日常口角、会议讨论、员工值班、庭审辩论等均可，不一律“甲乙丙丁+三真两假”干瘪套话），设问与角色用贴近生活的真实情境展开，答案唯一性由判题器兜底。
 """
 
-ARGUMENT_DEPTH = """论证题参照广东真题：题干是有具体机制或数据的科研、调查、政策论证，论据与结论之间有可识别但不直白的缺口（概念偷换、样本外推、指标替代、措施与目的错位、类比不当等）。正确项精准对准缺口；至少一个干扰项与正确项同话题、只在方向、对象或力度上差一点（半对项）。设问在“最能支持/削弱”之外，也要用“需要补充的前提”“暗含前提”“最不能支持”“最能反驳”。结构相似题四个选项结构各异，至少一项只差量词或推理方向。
-载体与情景自由多样（社区调研、商业运营、体育运动、社会新闻、职场协作等均可，不一律“某单位/某政策+宏观报告”套话），机制与数据真实性须保留，但情境、主体与干预措辞可贴合日常生活和可感场景，让题目少一点公文腔、多一点真实感。
+ARGUMENT_DEPTH = """论证题参照广东真题：简洁交代论据与结论，围绕搭桥、必要前提、强化论点、反例、另因或解释冲突等固定结构变形；缺口可清晰，不强行藏入多层机制。
+必要前提问法必须是论证不可缺少的条件，整体否定该选项检验；一般支持只要求提高可信度，不能混用两种标准。设问按分配考法选择，不为丰富问法擅自改任务。
+必要前提优先做概念、范围、手段与目标之间的搭桥；实验场景也可用，但不能把“无选择偏差、无明显副作用”等普通加强条件直接当成必要前提。否定选项后仍可能支持方案或存在其他路径时，应重新设计缺口，不能在解析里补硬标准。
+结构相似题用短自然命题，保留前提、结论与量词否定，不把简单推式包装成科研报告。
+载体与情景自由多样（社区调研、商业运营、体育运动、社会新闻、职场协作等均可，不一律“某单位/某政策+宏观报告”套话）。允许自拟实验和调查，机制与数据须符合题内明确设定，不要求真实论文出处；普通人能读懂背景，关键训练落在论证关系。
 解析描述加强/削弱力度时禁用“切断因果/证明/保证/必然/彻底/根本”等绝对断言，改说“有力削弱/强化了归因概率/使推论更可信”等留有余地的表述；解析不得把“有助于削弱”夸大成“彻底否定”，也不得把“多数有效”夸大成“唯一机制”。
 """
 
-DAILY_DEPTH = """日常结论题参照广东真题：题干是带背景与机制的科研、调查或随访陈述（随访年限、样本构成、检出率差异、机制检测等），通过长句和术语制造真实阅读负荷，但不考专业背景，只考“能推出/不能推出”。
-载体与情景自由多样（生活习惯与健康、消费与商品、育儿教育、运动康复、职场行为等均可，不一律“某课题组+随访报告”套话），背景与机制的真实阅读负荷须保留，但情境与主体可落在普通人可感的生活场景上，让推论判断贴近真实文本。
+DAILY_DEPTH = """日常结论题以生活、生产或调查事实为载体，只保留推理需要的信息，不强制研究机制、随访或样本数字；不考专业背景，只考“能推出/不能推出”。
 设问按考法变式：正向归纳（@daily-infer）用“由此可以推出的是”，选非找茬（@daily-flaw）用“由此不能推出的是”，不得混用。
 正向归纳时，正确项用“可能/部分/一定程度上/往往”等从弱词收拢机制，干扰项设“绝对化因果断言、无端比较、调查主体跨界、把伴随当因果”等坑；
 选非找茬时，干扰项（即正解）设“强加因果、局部偷换整体、属性概念偷换、可能偷换必然、无依据添加比较”中的一种，其余三项须为可推出的从弱事实。
 """
 
-HIDE_TRAPS = """正确项禁止照抄题干原句，须同义转述、逆向概括或机制收拢；极端绝对化词（必然/唯一/所有/绝对/决定了等）干扰项每道最多 1 个，其余干扰项须做成“看似符合生活常识、实则因果跃迁、主体偷换、范围跨界或概念偷换”的隐蔽坑，禁止靠绝对词一眼暴露。
+GD_STYLE = """篇幅与情境参照广东2024—2026真题：加强、削弱、原因解释、论证缺陷题干（含设问）约100—150字，翻译推理与论证结构相似约60—110字，组合排列写清条件即可。
+程序按字数硬性退题：加强超165字，削弱、论证缺陷超160字，原因解释超180字，翻译推理超120字，论证结构相似超100字，组合排列超170字；
+选项平均字数上限：加强28、削弱33、原因解释30、翻译推理40、论证结构相似68、组合排列20。提交前自己数字数；修改时删铺垫，不删推理条件。
+未分配科研训练情境的题不得写成“研究团队/研究人员/研究者发现”“实验表明”等科研叙事，用政府、企业、社区、学校、家庭或个人的日常事实表述。
+只写推理必需的信息，不铺陈研究流程、样本量、仪器参数或机制细节；情境以日常生活、社会管理、消费经营、公共服务等一般人熟悉的场景为主，分到科研训练情境时写成通俗的研究发现。
+论证结构相似的题干与四项多用日常对象或简单类属关系（如“水火是无情的”“建设生态公园可以保护生态环境”），不必每项都写成专业领域长句。
+四个选项长度相近，正确项不明显长于其他选项；正确项需要限定词时，错项也写到相近篇幅。
+"""
+
+HIDE_TRAPS = """正确项可以沿用必要的原文概念，避免仅靠复述原句就锁定答案；常见干扰可落在方向、范围、主体或力度。不强制改写成隐晦措辞，不按绝对词数量判好坏；全称或必然命题可能就是正确项。
 """
 
 FORMAL_EXAMINER = """item 带 formal 时，程序已按 formal 穷举判定（formal_result）。你只需核对 formal 是否忠实于题面：
 每个题干条件都有对应约束、没有题干之外的额外条件、选项表达式与选项文字意思一致（全称/特称、或的相容、端点、主体不偷换）、ask 与设问一致。
 返回 formal_ok（true/false）与 formal_reason（逐条对照的依据，或指出哪条约束/选项译错）；formal 不忠实则 verdict=REJECT。没有 formal 的题给 formal_ok=true、formal_reason="无形式化"。
+ask=same_structure时程序比较的是推理结构：须逐项核对前提、结论、量词、否定和连接词方向；options只含前提，option_conclusions才是结论。
+不能因“如果”和“只有”措辞不同判不同构；必须先统一翻译后比较。程序结果不保证翻译正确，译漏量词、颠倒方向或把结论塞进前提均须REJECT。
 """
 
 BLIND_HEAD = "你是文字判断独立作答者，看不到标答、解析和请求难度。\n"
@@ -261,7 +234,8 @@ also_valid列除answer外同样或更符合设问的选项；矛盾、条件不�
 """
 
 EXAMINER_HEAD = "你是文字判断审核者。独立核对题干与所有选项，然后核对解析；不能用标答作为正确证据。\n"
-EXAMINER_CORE = """kaodian_ok检查当前定义与实际考查动作，不因解法不同判错；style_ok只看清楚自然、信息完整，不强求真题篇幅与复杂干扰。
+EXAMINER_CORE = """kaodian_ok检查当前定义与实际考查动作，analysis_check先摘录实际设问并说明任务。必要前提不得用普通加强项冒充；原因解释、选非、结构比较不能漂移，不因另一种正确解法判错。
+style_ok检查表达清楚、条件完整、没有明显无关或重复的信息；结合gd_reference核对模型和实际解题负担。科研流程、数字、专业术语及技术主题都可以使用，不能仅因不像原卷语体而拒绝；篇幅上限由程序按字数校验，审核不另行退题。答案须由题内信息和逻辑关系确定，不依赖题外专业知识。
 analysis_ok逐句核对原解析的推理方向、隐含前提、完整条件及逐项排除依据；analysis_check写出原句核查，不能只重做一遍题替代检查原文。
 特别检查同一假设下的真假、数值与角色是否前后冲突。即使后文自行改正、最终答案正确，前文残留错误也须analysis_ok=false，要求删去错误草稿后重审；不能替作者自动更正后判PASS。
 necessity_claims在本模块列出解析全部原句；每个claim_index返回necessity_checks的valid/reason。逐句判断该句在本设问下是否有依据，不是要求所有支持/削弱关系都为必然蕴含。对必然性或唯一性断言先尝试反例。
@@ -269,7 +243,7 @@ necessity_claims在本模块列出解析全部原句；每个claim_index返回ne
 EXAMINER_ARGUMENT = """论证题的“支持/削弱”不等于必然蕴含。解析若夸成“证明/保证/必然”，须验证这个更强结论，不能默默改读为“有帮助”。
 “彻底颠覆、切断因果、表明主要由另一原因所致”同样是强断言。另因或倒因通常只削弱，不能据此断言原因完全无效；“有的群体较小”须有题干依据，不能靠想象。
 """
-EXAMINER_TAIL = """brief_ok核对用户要求，跨题要求按batch_slots和batch_questions检查。任一实质问题REJECT；难度偏差或简洁讲解不是实质问题。
+EXAMINER_TAIL = """brief_ok核对用户要求，跨题要求按batch_slots和batch_questions检查。答案、题型、冗余题面或声明档位不符等实质问题须REJECT；简洁且充分的讲解可以通过。
 items只是本轮待审子集，分组审核或补题时少于整批是正常的，绝不能据items数量判缺题。总题量、标签与配额由程序校验；跨题语义要求只看batch_questions。只为items中的题返回记录，不因其他待补题牵连本题。
 variant_match：declared_brief注明“本题考法变式：xxx”时，核对本题实际设问结构与解题动作是否属于该变式，返回{"ok":true,"reason":"依据"}；
 退回该考点最常见默认考法、或只换场景不换解题动作则ok=false并写明差在哪。没有注明考法变式就给{"ok":true,"reason":"无细分考法"}。
@@ -283,11 +257,75 @@ variant_match：declared_brief注明“本题考法变式：xxx”时，核对�
 SPOON_FED = re.compile(r"[（(]\s*即|即并非|也就是说|换言之|换句话说|等价于")
 
 
-def stem_issues(question: dict) -> list[str]:
-    """不花模型调用的题面检查：演绎题不得替考生翻译逻辑关系。"""
-    if family_of((question.get('tags') or [''])[0]) != 'deduction':
+def option_length_issues(question: dict) -> list[str]:
+    """广东真题正确项明显最长的约4%；正确项比次长项长四成且多出8字以上，考生可凭长度猜答案。"""
+    lengths = {str(o.get('key')): len(re.sub(r'\s', '', str(o.get('text') or ''))) for o in question.get('options') or []}
+    answer = str(question.get('answer') or '')
+    others = [value for key, value in lengths.items() if key != answer]
+    if answer not in lengths or not others:
         return []
-    hit = SPOON_FED.search(str(question.get('stem') or ''))
+    longest = max(others)
+    if lengths[answer] >= 1.4 * longest and lengths[answer] - longest >= 8:
+        return [f'正确项（{lengths[answer]}字）明显长于其他选项（最长{longest}字），可凭长度猜答案；压缩正确项或补足错项限定，使四项长度相近']
+    return []
+
+
+# 广东2024—2026真题题干（含设问）p75/最长：加强151/162、削弱145、原因解释137/176、翻译110、结构85/94、分析推理165。
+# 上限取真题最长值附近（粤2026第60题162字、第53题176字不得被拦）；目标取p75。选项平均字数上限约为真题中位的1.3倍（加强21、削弱25、原因23、翻译30、结构48、分析11）。
+STEM_LIMITS = (('加强题型', 165, 150), ('削弱题型', 160, 145), ('原因解释', 180, 140), ('论证缺陷', 160, 145),
+               ('翻译推理', 120, 100), ('论证结构', 100, 85), ('组合排列', 170, 150))
+OPTION_MEAN_LIMITS = (('加强题型', 28), ('削弱题型', 33), ('原因解释', 30), ('论证缺陷', 30),
+                      ('翻译推理', 40), ('论证结构', 68), ('组合排列', 20))
+
+
+def stem_length_issues(question: dict) -> list[str]:
+    tag = (question.get('tags') or [''])[0]
+    size = len(re.sub(r'\s', '', str(question.get('stem') or '')))
+    issues = []
+    for key, limit, target in STEM_LIMITS:
+        if key in tag and size > limit:
+            issues.append(f'题干（含设问）{size}字，超过广东真题常见篇幅上限{limit}字；删去铺垫与非推理必需信息，'
+                          f'压到{target}字左右，不得删减推理条件')
+            break
+    options = [len(re.sub(r'\s', '', str(o.get('text') or ''))) for o in question.get('options') or []]
+    for key, limit in OPTION_MEAN_LIMITS:
+        if key in tag and options and sum(options) / len(options) > limit:
+            issues.append(f'选项平均{sum(options) / len(options):.0f}字，超过广东真题常见上限{limit}字；'
+                          '四项同步精简限定语，保持长度相近')
+            break
+    return issues
+
+
+RESEARCH_VOICE = re.compile(r'研究团队|研究人员|研究者|研究小组|课题组|科研|实验(?:表明|发现|显示|组|结果|中|室)|受试')
+
+
+def research_voice_issues(question: dict, plan_entry: dict | None) -> list[str]:
+    """粤真题科研实验类约13%；未分到科研情境、也不是实验设计考法的题，不得写成科研叙事。"""
+    tag = (question.get('tags') or [''])[0]
+    if not plan_entry or str(plan_entry.get('seed_id') or '').startswith('research-') or 'experiment' in tag:
+        return []
+    if re.search(r'研究|科研|实验|学术|试验', ''.join(str(plan_entry.get(k) or '') for k in ('domain', 'scene', 'core_issue'))):
+        return []
+    hit = RESEARCH_VOICE.search(str(question.get('stem') or ''))
+    if not hit:
+        return []
+    return [f'本题分配的是一般社会场景（{plan_entry.get("domain")}），题干却写成科研叙事（“{hit.group()}”）；'
+            '改用政府、企业、社区、学校、家庭或个人的日常事实，推理结构与答案不变']
+
+
+def stem_issues(question: dict) -> list[str]:
+    """不花模型调用的题面检查：演绎题不得替考生翻译逻辑关系，正确项不能凭长度猜出，题干不超真题篇幅。"""
+    tag = (question.get('tags') or [''])[0]
+    stem = str(question.get('stem') or '')
+    ask = re.split(r'[。\n]', stem.rstrip('。\n'))[-1]
+    length = option_length_issues(question) + stem_length_issues(question)
+    if length:
+        return length
+    if '@strengthen-premise' in tag and re.search(r'最(?:能|有力).*(?:支持|加强)', ask) and not re.search(r'前提|假设|必要条件', ask):
+        return ['必要前提题实际变成普通加强，须恢复不可缺少条件的设问与否定检验']
+    if family_of(tag) != 'deduction':
+        return []
+    hit = SPOON_FED.search(stem)
     return [f'题干替考生翻译了逻辑关系（“{hit.group()}…”），删去解释性改写，让考生自己翻译'] if hit else []
 
 
@@ -298,7 +336,7 @@ def blind_system(families=None) -> str:
 def examiner_system(families=None) -> str:
     families = set(families or FAMILY_ORDER)
     argument = families & {'argument', 'daily', 'structure'}
-    formal = 'deduction' in families
+    formal = bool(families & {'deduction', 'structure'})
     return (EXAMINER_HEAD + DIFFICULTY + rules_for(families) + EXAMINER_CORE
             + (EXAMINER_ARGUMENT if argument else '') + (FORMAL_EXAMINER if formal else '') + EXAMINER_TAIL)
 
@@ -330,6 +368,7 @@ CLAIMS = """你只检查逻辑教学断言是否有依据，不做选择题，�
 遇到“必要前提、不可或缺、反面代入”，reason必须逐字对照options中被讨论选项的完整内容，写出包含限定词的准确否定与反例。禁止将选项简化后再否定。
 例如结论“运动通过提高X来降低疾病Y”，选项“X通过减轻组织M炎症降低Y”：所需的是X有保护作用，不一定通过M。原句把该选项否定成“X对Y毫无作用”就是偷换，必须REJECT；不能用模型记忆的医学机理补齐题干。
 5. 同一假设下先写某人说假话、后又说真话，即使最终改对仍有错误草稿，须REJECT并修正。
+6. “联合后不会显著增强毒性”的否定只是毒性增强，不等于“任何剂量都不安全、无法继续开发”；题干未给安全门槛时，不能凭常识补成药物开发的必需条件。“不存在选择偏差”的否定也不等于干预完全无效，不能把排除一种混杂误当必需条件。针对选项完整否定核对论证关系，必要前提和一般支持分开。
 所有编号都必须返回。仅调用一次submit_review，各c编号对应同名输入，值以PASS或REJECT开头，后接具体依据或反例。
 """
 
@@ -338,6 +377,7 @@ def writer_prompt(run, asks, kept, cards):
     diffs = {str(a.get('difficulty') or 'auto') for a in asks}
     families = {family_of(a.get('tag')) for a in asks}
     extra = []
+    extra.append(GD_STYLE)
     if diffs - {'easy'}:
         extra.append(REAL_LEVEL)
         extra.append(HIDE_TRAPS)
@@ -347,24 +387,22 @@ def writer_prompt(run, asks, kept, cards):
             extra.append(ARGUMENT_DEPTH)
         if 'daily' in families:
             extra.append(DAILY_DEPTH)
-    if diffs & {'auto', 'mid', 'hard'}:
-        extra.append(
-            '要求接近省考真题火候：论证结构更隐蔽，不能靠标志词直接秒杀；'
-            '干扰项做成语义纠缠型（半对半错、程度偏差、偷换主体、以偏概全），禁止一眼跑偏；'
-            '情境优先采用科研实验、调查研究、机制分析等真实可感场景，避免空泛政策腔。'
-        )
     if 'hard' in diffs:
         extra.append(
             'hard档进一步要求：至少两个干扰项与正确项高度相似，需仔细权衡论证力度或逻辑方向才能排除；'
             '结论与论据之间的缺口更隐蔽，必要前提或削弱点不直接显式给出。'
         )
+    from quiz_verbal import gd_reference
     return '\n'.join([
         '你负责广东省考文字判断专项。items每项一道，保留全局index。',
         json.dumps({'items': asks, 'topic_definitions': cards, 'already_kept': kept}, ensure_ascii=False),
         DIFFICULTY, rules_for(families),
+        gd_reference(asks),
         *([FORMAL_WRITER] if 'deduction' in families else []),
+        *([STRUCTURE_WRITER] if 'structure' in families else []),
         *extra,
-        *([corpus] if (corpus := logic_corpus_refs(min(int(a.get('index') or 0) for a in asks) // 3)) else []),
+        *([corpus] if (corpus := logic_corpus_refs([a['theme_plan'] for a in asks if a.get('theme_plan')])) else []),
+        *([themes.theme_prompt_block(run, [a['index'] for a in asks])] if run.get("theme_plan") else []),
         '在考点内自由设计情境、设问和解法，四项A/B/C/D有唯一正确或唯一最佳项。不要写教材术语选择题代替实际推理。',
         '干扰项对应真实常见误推；同批变化论证关系或约束结构，不能只换人名、数字或行业。',
         'analysis直接给学生关键推理与其他选项的主要差异，简洁但充分；不要求固定标题、算式或穷尽所有解法。通常用100至200字说明关键依据即可（不是硬限），删除多余的强断言，不因选择题有最佳答案就宣称已证明因果。',

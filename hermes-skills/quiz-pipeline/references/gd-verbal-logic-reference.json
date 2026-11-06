@@ -1,0 +1,1213 @@
+{
+  "id": "gd-verbal-logic-2024-2026-v1",
+  "sources": [
+    {
+      "year": 2024,
+      "path": "data/zhenti/2024年广东省公务员录用考试《行测》题（网友回忆版）.json",
+      "sha256": "162046e03a0f851e0f08cab2069f9b8cfcffc5c83378db64d40a0c44ab7fb382",
+      "pdf": "data/uploads/真题/省考/2024年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "kind": "考生回忆版，非官方逐题难度数据"
+    },
+    {
+      "year": 2025,
+      "path": "data/zhenti/2025年广东省公务员录用考试《行测》题（网友回忆版）.json",
+      "sha256": "dab9dcc59f50e9e9537541c7d21740008a278684a844144222062f912e31e6e0",
+      "pdf": "data/uploads/真题/省考/2025年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "kind": "考生回忆版，非官方逐题难度数据"
+    },
+    {
+      "year": 2026,
+      "path": "data/zhenti/2026年广东省公务员录用考试《行测》题（网友回忆版）.json",
+      "sha256": "a625980fb47e386c007410b1b46db2140b8d4e5991727f909c15bddfd15f6c38",
+      "pdf": "data/uploads/真题/省考/2026年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "kind": "考生回忆版，非官方逐题难度数据"
+    }
+  ],
+  "measurement": "题干含设问、删除空白，选项为四项总字数；分位数仅作写作参照，不作字数硬闸门。",
+  "limits": "每年各模块15题，样本小；不把题量频率当下年固定配额，不从篇幅推断难度。",
+  "profiles": {
+    "言语理解与表达-逻辑填空": {
+      "n": 15,
+      "stem_chars": {
+        "median": 113,
+        "p25": 100.0,
+        "p75": 123.0,
+        "min": 75,
+        "max": 142
+      },
+      "option_chars": {
+        "median": 24,
+        "p25": 16.0,
+        "p75": 32.0,
+        "min": 8,
+        "max": 36
+      },
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。"
+    },
+    "言语理解与表达-中心理解题": {
+      "n": 12,
+      "stem_chars": {
+        "median": 190.0,
+        "p25": 154.5,
+        "p75": 205.25,
+        "min": 141,
+        "max": 250
+      },
+      "option_chars": {
+        "median": 63.0,
+        "p25": 50.5,
+        "p75": 68.0,
+        "min": 16,
+        "max": 80
+      },
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    "言语理解与表达-语句填空": {
+      "n": 5,
+      "stem_chars": {
+        "median": 172,
+        "p25": 172.0,
+        "p75": 192.0,
+        "min": 154,
+        "max": 261
+      },
+      "option_chars": {
+        "median": 42,
+        "p25": 39.0,
+        "p75": 50.0,
+        "min": 32,
+        "max": 75
+      },
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    "言语理解与表达-语句排序": {
+      "n": 5,
+      "stem_chars": {
+        "median": 265,
+        "p25": 199.0,
+        "p75": 297.0,
+        "min": 179,
+        "max": 335
+      },
+      "option_chars": {
+        "median": 24,
+        "p25": 16.0,
+        "p75": 24.0,
+        "min": 16,
+        "max": 24
+      },
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    "言语理解与表达-标题填入题": {
+      "n": 2,
+      "stem_chars": {
+        "median": 217.5,
+        "p25": 213.25,
+        "p75": 221.75,
+        "min": 209,
+        "max": 226
+      },
+      "option_chars": {
+        "median": 58.0,
+        "p25": 55.0,
+        "p75": 61.0,
+        "min": 52,
+        "max": 64
+      },
+      "necessary_action": "提取核心对象与论述重点，比较完整性及标题概括。"
+    },
+    "言语理解与表达-细节判断题": {
+      "n": 5,
+      "stem_chars": {
+        "median": 182,
+        "p25": 164.0,
+        "p75": 198.0,
+        "min": 117,
+        "max": 244
+      },
+      "option_chars": {
+        "median": 78,
+        "p25": 77.0,
+        "p75": 88.0,
+        "min": 72,
+        "max": 88
+      },
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    "判断推理-翻译推理": {
+      "n": 4,
+      "stem_chars": {
+        "median": 97.5,
+        "p25": 81.0,
+        "p75": 123.75,
+        "min": 69,
+        "max": 165
+      },
+      "option_chars": {
+        "median": 86.5,
+        "p25": 50.75,
+        "p75": 121.5,
+        "min": 44,
+        "max": 126
+      },
+      "necessary_action": "统一条件方向，作逆否、短链或补充前提判断；不按条件条数定难度。"
+    },
+    "判断推理-原因解释": {
+      "n": 8,
+      "stem_chars": {
+        "median": 116.5,
+        "p25": 103.25,
+        "p75": 129.5,
+        "min": 81,
+        "max": 176
+      },
+      "option_chars": {
+        "median": 92.5,
+        "p25": 83.25,
+        "p75": 105.25,
+        "min": 70,
+        "max": 112
+      },
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    "判断推理-加强题型": {
+      "n": 12,
+      "stem_chars": {
+        "median": 130.0,
+        "p25": 113.25,
+        "p75": 147.25,
+        "min": 69,
+        "max": 162
+      },
+      "option_chars": {
+        "median": 83.0,
+        "p25": 71.75,
+        "p75": 93.25,
+        "min": 54,
+        "max": 99
+      },
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。"
+    },
+    "判断推理-组合排列": {
+      "n": 6,
+      "stem_chars": {
+        "median": 113.0,
+        "p25": 102.25,
+        "p75": 129.0,
+        "min": 89,
+        "max": 165
+      },
+      "option_chars": {
+        "median": 38.5,
+        "p25": 33.0,
+        "p75": 47.0,
+        "min": 8,
+        "max": 50
+      },
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    "判断推理-论证结构": {
+      "n": 9,
+      "stem_chars": {
+        "median": 77,
+        "p25": 74.0,
+        "p75": 85.0,
+        "min": 44,
+        "max": 94
+      },
+      "option_chars": {
+        "median": 191,
+        "p25": 144.0,
+        "p75": 215.0,
+        "min": 112,
+        "max": 257
+      },
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    "判断推理-削弱题型": {
+      "n": 5,
+      "stem_chars": {
+        "median": 137,
+        "p25": 133.0,
+        "p75": 145.0,
+        "min": 126,
+        "max": 152
+      },
+      "option_chars": {
+        "median": 100,
+        "p25": 99.0,
+        "p75": 104.0,
+        "min": 86,
+        "max": 117
+      },
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    "判断推理-论证缺陷": {
+      "n": 1,
+      "stem_chars": {
+        "median": 148,
+        "p25": 148,
+        "p75": 148,
+        "min": 148,
+        "max": 148
+      },
+      "option_chars": {
+        "median": 79,
+        "p25": 79,
+        "p75": 79,
+        "min": 79,
+        "max": 79
+      },
+      "necessary_action": "抽取前提与结论，定位充分必要、范围或因果误推，选择对应缺陷。"
+    },
+    "言语理解与表达-词句理解题": {
+      "n": 1,
+      "stem_chars": {
+        "median": 194,
+        "p25": 194,
+        "p75": 194,
+        "min": 194,
+        "max": 194
+      },
+      "option_chars": {
+        "median": 46,
+        "p25": 46,
+        "p75": 46,
+        "min": 46,
+        "max": 46
+      },
+      "necessary_action": "依据原语境理解观点，或把观点映射到精神、古语等表达；不是普通主旨题换标签。"
+    }
+  },
+  "questions": [
+    {
+      "year": 2024,
+      "number": 16,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 75,
+      "option_chars": 8,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2024,
+      "number": 17,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 99,
+      "option_chars": 16,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2024,
+      "number": 18,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 101,
+      "option_chars": 16,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2024,
+      "number": 19,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 142,
+      "option_chars": 16,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2024,
+      "number": 20,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 97,
+      "option_chars": 24,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2024,
+      "number": 21,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-意图判断",
+      "family": "中心理解题",
+      "stem_chars": 148,
+      "option_chars": 62,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2024,
+      "number": 22,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 156,
+      "option_chars": 46,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2024,
+      "number": 23,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-意图判断",
+      "family": "中心理解题",
+      "stem_chars": 141,
+      "option_chars": 68,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2024,
+      "number": 24,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句填空",
+      "family": "语句填空",
+      "stem_chars": 154,
+      "option_chars": 42,
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    {
+      "year": 2024,
+      "number": 25,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句排序",
+      "family": "语句排序",
+      "stem_chars": 179,
+      "option_chars": 16,
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    {
+      "year": 2024,
+      "number": 26,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-标题选择",
+      "family": "标题填入题",
+      "stem_chars": 209,
+      "option_chars": 64,
+      "necessary_action": "提取核心对象与论述重点，比较完整性及标题概括。"
+    },
+    {
+      "year": 2024,
+      "number": 27,
+      "module": "言语理解与表达",
+      "raw_subtype": "细节判断",
+      "family": "细节判断题",
+      "stem_chars": 117,
+      "option_chars": 78,
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    {
+      "year": 2024,
+      "number": 28,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句填空",
+      "family": "语句填空",
+      "stem_chars": 172,
+      "option_chars": 32,
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    {
+      "year": 2024,
+      "number": 29,
+      "module": "言语理解与表达",
+      "raw_subtype": "细节判断",
+      "family": "细节判断题",
+      "stem_chars": 164,
+      "option_chars": 88,
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    {
+      "year": 2024,
+      "number": 30,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句排序",
+      "family": "语句排序",
+      "stem_chars": 297,
+      "option_chars": 24,
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    {
+      "year": 2024,
+      "number": 51,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-翻译推理",
+      "family": "翻译推理",
+      "stem_chars": 85,
+      "option_chars": 126,
+      "necessary_action": "统一条件方向，作逆否、短链或补充前提判断；不按条件条数定难度。"
+    },
+    {
+      "year": 2024,
+      "number": 52,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 109,
+      "option_chars": 70,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2024,
+      "number": 53,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 99,
+      "option_chars": 82,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2024,
+      "number": 54,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 86,
+      "option_chars": 75,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2024,
+      "number": 55,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 114,
+      "option_chars": 8,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2024,
+      "number": 56,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 69,
+      "option_chars": 55,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2024,
+      "number": 57,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 44,
+      "option_chars": 112,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2024,
+      "number": 58,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 112,
+      "option_chars": 33,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2024,
+      "number": 59,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-削弱",
+      "family": "削弱题型",
+      "stem_chars": 145,
+      "option_chars": 117,
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    {
+      "year": 2024,
+      "number": 60,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 76,
+      "option_chars": 141,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2024,
+      "number": 61,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-削弱",
+      "family": "削弱题型",
+      "stem_chars": 126,
+      "option_chars": 86,
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    {
+      "year": 2024,
+      "number": 62,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 118,
+      "option_chars": 54,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2024,
+      "number": 63,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 94,
+      "option_chars": 257,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2024,
+      "number": 64,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 151,
+      "option_chars": 84,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "except_support"
+    },
+    {
+      "year": 2024,
+      "number": 65,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 122,
+      "option_chars": 104,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2025,
+      "number": 16,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 136,
+      "option_chars": 36,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 3
+    },
+    {
+      "year": 2025,
+      "number": 17,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 87,
+      "option_chars": 16,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2025,
+      "number": 18,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 102,
+      "option_chars": 32,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2025,
+      "number": 19,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 123,
+      "option_chars": 36,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2025,
+      "number": 20,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 125,
+      "option_chars": 24,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2025,
+      "number": 21,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 250,
+      "option_chars": 16,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2025,
+      "number": 22,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 207,
+      "option_chars": 56,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2025,
+      "number": 23,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句填空",
+      "family": "语句填空",
+      "stem_chars": 192,
+      "option_chars": 50,
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    {
+      "year": 2025,
+      "number": 24,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句排序",
+      "family": "语句排序",
+      "stem_chars": 199,
+      "option_chars": 16,
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    {
+      "year": 2025,
+      "number": 25,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 150,
+      "option_chars": 64,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2025,
+      "number": 26,
+      "module": "言语理解与表达",
+      "raw_subtype": "细节判断",
+      "family": "细节判断题",
+      "stem_chars": 198,
+      "option_chars": 72,
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    {
+      "year": 2025,
+      "number": 27,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 192,
+      "option_chars": 64,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2025,
+      "number": 28,
+      "module": "言语理解与表达",
+      "raw_subtype": "细节判断",
+      "family": "细节判断题",
+      "stem_chars": 182,
+      "option_chars": 77,
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    {
+      "year": 2025,
+      "number": 29,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句排序",
+      "family": "语句排序",
+      "stem_chars": 265,
+      "option_chars": 24,
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    {
+      "year": 2025,
+      "number": 30,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 188,
+      "option_chars": 80,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2025,
+      "number": 51,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 133,
+      "option_chars": 96,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2025,
+      "number": 52,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 127,
+      "option_chars": 86,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2025,
+      "number": 53,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 99,
+      "option_chars": 48,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2025,
+      "number": 54,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 119,
+      "option_chars": 81,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2025,
+      "number": 55,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 86,
+      "option_chars": 59,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2025,
+      "number": 56,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 85,
+      "option_chars": 191,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2025,
+      "number": 57,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 111,
+      "option_chars": 96,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2025,
+      "number": 58,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 80,
+      "option_chars": 183,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2025,
+      "number": 59,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 89,
+      "option_chars": 33,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2025,
+      "number": 60,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 145,
+      "option_chars": 76,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "support"
+    },
+    {
+      "year": 2025,
+      "number": 61,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证缺陷",
+      "family": "论证缺陷",
+      "stem_chars": 148,
+      "option_chars": 79,
+      "necessary_action": "抽取前提与结论，定位充分必要、范围或因果误推，选择对应缺陷。"
+    },
+    {
+      "year": 2025,
+      "number": 62,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 66,
+      "option_chars": 144,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2025,
+      "number": 63,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-削弱",
+      "family": "削弱题型",
+      "stem_chars": 137,
+      "option_chars": 99,
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    {
+      "year": 2025,
+      "number": 64,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-翻译推理",
+      "family": "翻译推理",
+      "stem_chars": 110,
+      "option_chars": 44,
+      "necessary_action": "统一条件方向，作逆否、短链或补充前提判断；不按条件条数定难度。"
+    },
+    {
+      "year": 2025,
+      "number": 65,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-削弱",
+      "family": "削弱题型",
+      "stem_chars": 152,
+      "option_chars": 100,
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    {
+      "year": 2026,
+      "number": 16,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 119,
+      "option_chars": 16,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 1
+    },
+    {
+      "year": 2026,
+      "number": 17,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 123,
+      "option_chars": 24,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2026,
+      "number": 18,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 104,
+      "option_chars": 32,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2026,
+      "number": 19,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 116,
+      "option_chars": 32,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 2
+    },
+    {
+      "year": 2026,
+      "number": 20,
+      "module": "言语理解与表达",
+      "raw_subtype": "逻辑填空",
+      "family": "逻辑填空",
+      "stem_chars": 113,
+      "option_chars": 24,
+      "necessary_action": "先由明确语境或搭配定位一空，再核对整项；多空不等于必须逐空独立深辨。",
+      "blanks": 3
+    },
+    {
+      "year": 2026,
+      "number": 21,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 200,
+      "option_chars": 70,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2026,
+      "number": 22,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句填空",
+      "family": "语句填空",
+      "stem_chars": 172,
+      "option_chars": 39,
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    {
+      "year": 2026,
+      "number": 23,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-意图判断",
+      "family": "词句理解题",
+      "stem_chars": 194,
+      "option_chars": 46,
+      "necessary_action": "依据原语境理解观点，或把观点映射到精神、古语等表达；不是普通主旨题换标签。",
+      "classification_correction": "设问匹配干事创业精神，非普通意图概括。"
+    },
+    {
+      "year": 2026,
+      "number": 24,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-意图判断",
+      "family": "中心理解题",
+      "stem_chars": 205,
+      "option_chars": 45,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2026,
+      "number": 25,
+      "module": "言语理解与表达",
+      "raw_subtype": "细节判断",
+      "family": "细节判断题",
+      "stem_chars": 244,
+      "option_chars": 88,
+      "necessary_action": "逐项定位原文，核对主体、范围及选正选非，区分未提及与否定。"
+    },
+    {
+      "year": 2026,
+      "number": 26,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-标题添加",
+      "family": "标题填入题",
+      "stem_chars": 226,
+      "option_chars": 52,
+      "necessary_action": "提取核心对象与论述重点，比较完整性及标题概括。"
+    },
+    {
+      "year": 2026,
+      "number": 27,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-意图判断",
+      "family": "中心理解题",
+      "stem_chars": 206,
+      "option_chars": 52,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2026,
+      "number": 28,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句填空",
+      "family": "语句填空",
+      "stem_chars": 261,
+      "option_chars": 75,
+      "necessary_action": "定位横线承接、总结或引出作用，核对前后语义；引用句也按论述关系选。"
+    },
+    {
+      "year": 2026,
+      "number": 29,
+      "module": "言语理解与表达",
+      "raw_subtype": "片段阅读-主旨概括",
+      "family": "中心理解题",
+      "stem_chars": 180,
+      "option_chars": 68,
+      "necessary_action": "识别文段重点及论述对象，比较范围或侧重；允许转折后、结尾直接出现主旨句。"
+    },
+    {
+      "year": 2026,
+      "number": 30,
+      "module": "言语理解与表达",
+      "raw_subtype": "语句排序",
+      "family": "语句排序",
+      "stem_chars": 335,
+      "option_chars": 24,
+      "necessary_action": "依据指代、时序或话题衔接锁定组合，再检验备选次序。"
+    },
+    {
+      "year": 2026,
+      "number": 51,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-翻译推理",
+      "family": "翻译推理",
+      "stem_chars": 69,
+      "option_chars": 120,
+      "necessary_action": "统一条件方向，作逆否、短链或补充前提判断；不按条件条数定难度。"
+    },
+    {
+      "year": 2026,
+      "number": 52,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 127,
+      "option_chars": 99,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2026,
+      "number": 53,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 176,
+      "option_chars": 112,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2026,
+      "number": 54,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "翻译推理",
+      "stem_chars": 165,
+      "option_chars": 53,
+      "necessary_action": "统一条件方向，作逆否、短链或补充前提判断；不按条件条数定难度。",
+      "classification_correction": "给定命题条件补充前提，无对象排列或匹配。"
+    },
+    {
+      "year": 2026,
+      "number": 55,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 146,
+      "option_chars": 94,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "necessary_premise"
+    },
+    {
+      "year": 2026,
+      "number": 56,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 81,
+      "option_chars": 89,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2026,
+      "number": 57,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 88,
+      "option_chars": 215,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2026,
+      "number": 58,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-原因解释",
+      "family": "原因解释",
+      "stem_chars": 137,
+      "option_chars": 109,
+      "necessary_action": "定位表面冲突双方，补充同时容纳双方的原因；注意最不能解释。"
+    },
+    {
+      "year": 2026,
+      "number": 59,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-削弱",
+      "family": "削弱题型",
+      "stem_chars": 133,
+      "option_chars": 104,
+      "necessary_action": "识别推论、指标或措施漏洞，比较选项对该结论的影响。"
+    },
+    {
+      "year": 2026,
+      "number": 60,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 162,
+      "option_chars": 93,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "except_support"
+    },
+    {
+      "year": 2026,
+      "number": 61,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 74,
+      "option_chars": 214,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    },
+    {
+      "year": 2026,
+      "number": 62,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 134,
+      "option_chars": 44,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2026,
+      "number": 63,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-分析推理",
+      "family": "组合排列",
+      "stem_chars": 165,
+      "option_chars": 50,
+      "necessary_action": "整合相邻、排名、对应或条件限制，排除反例；题干长短不等于模型新旧。"
+    },
+    {
+      "year": 2026,
+      "number": 64,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-加强",
+      "family": "加强题型",
+      "stem_chars": 153,
+      "option_chars": 92,
+      "necessary_action": "优先识别论据到结论的缺口；必要前提用否定检验，一般支持比较作用，二者不混淆。",
+      "ask_kind": "support"
+    },
+    {
+      "year": 2026,
+      "number": 65,
+      "module": "判断推理",
+      "raw_subtype": "逻辑判断-论证结构相似",
+      "family": "论证结构",
+      "stem_chars": 77,
+      "option_chars": 237,
+      "necessary_action": "分别抽取前提与结论，统一连接词、量词和否定后比较结构，保留有效与无效推式。"
+    }
+  ]
+}
