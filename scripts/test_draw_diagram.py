@@ -110,4 +110,135 @@ clock = {"template": "circle", "title": "10点区间两针真实的两次直角"
                   {"from": 0, "to": 229, "label": "追210°", "role": "key", "ring": 2}]}
 assert not dd.layout_problems(dd.render(clock))
 
+# 11. pie 饼图：占比自动算、合计验算、verify 逃生口
+pie = {"template": "pie", "title": "占比演示", "center": "共100",
+       "segments": [{"label": "甲", "value": 40, "role": "given"}, {"label": "乙", "value": 30},
+                    {"label": "丙", "value": 30, "role": "answer"}]}
+svg = dd.render(pie)
+assert "40%" in svg and "30%" in svg and not dd.layout_problems(svg)
+fails({"template": "pie", "segments": [{"label": "甲", "value": 40}, {"label": "乙", "value": 50}], "total": 100}, "≠ 总量")
+assert not dd.layout_problems(dd.render({"template": "pie", "verify": False,
+                                         "segments": [{"label": "甲", "value": 40}, {"label": "乙", "value": 50}],
+                                         "total": 100})), "verify:false 放行合计不符"
+fails({"template": "pie", "segments": [{"label": "甲", "value": -1}]}, "非负")
+full = dd.render({"template": "pie", "segments": [{"label": "全部", "value": 60}]})
+assert not dd.layout_problems(full), "单块 100% 也要能画"
+
+# 12. canvas 自由画布：所有元素都能画、文字重叠仍被拦
+canvas = {"template": "canvas", "title": "自由画布各元素",
+          "elements": [
+              {"kind": "box", "x": 0, "y": 0, "w": 100, "h": 50, "text": "框A", "role": "key"},
+              {"kind": "ellipse", "cx": 180, "cy": 25, "rx": 40, "ry": 25, "text": "椭圆", "role": "given"},
+              {"kind": "line", "from": [100, 25], "to": [140, 25], "arrow": True, "label": "指向"},
+              {"kind": "text", "at": [0, 90], "text": "自由标注", "size": 16, "weight": 700},
+              {"kind": "polygon", "points": [[200, 80], [300, 80], [250, 130]], "label": "三角", "role": "answer"},
+              {"kind": "arc", "cx": 350, "cy": 80, "r": 40, "start": 0, "end": 270, "label": "弧", "arrow": True},
+          ]}
+svg = dd.render(canvas)
+assert not dd.layout_problems(svg)
+fails({"template": "canvas", "elements": []}, "需要 elements")
+fails({"template": "canvas", "elements": [{"kind": "box", "x": 0, "y": 0, "w": -5, "h": 10}]}, "正数 x/y/w/h")
+fails({"template": "canvas", "elements": [{"kind": "line", "from": [0, 0]}]}, "from/to")
+fails({"template": "canvas", "elements": [{"kind": "text", "at": [0, 0], "text": "甲乙丙丁戊己庚辛壬癸"},
+                                           {"kind": "text", "at": [3, 0], "text": "癸壬辛庚己戊丁丙乙甲"}]}, "叠在一起")
+
+# 13. 放宽后的上限：能自动压缩就画，不再一上来就拒绝
+big_grid = {"template": "grid", "rows": list(range(1, 19)), "cols": list(range(1, 19)),
+            "cells": [["✓" if i == j else "" for j in range(18)] for i in range(18)]}
+assert not dd.layout_problems(dd.render(big_grid)), "grid 18×18 自动缩格"
+assert not dd.layout_problems(dd.render({"template": "slots", "items": [f"第{i}格" for i in range(1, 21)]})), "slots 20 格"
+many = {"template": "tree", "root": {"label": "根", "children": [
+    {"label": f"支{k}", "children": [{"label": f"叶{k}-{j}"} for j in range(3)]} for k in range(8)]}}
+assert not dd.layout_problems(dd.render(many)), "tree 24 叶"
+chain8 = {"template": "chain", "rows": [{"nodes": ["A", "B", "C", "D", "E", "F", "G", "H"]} for _ in range(8)]}
+assert not dd.layout_problems(dd.render(chain8)), "chain 8 行 × 8 节点"
+gantt12 = {"template": "gantt", "length": 12, "rows": [{"label": f"工序{i}", "segments": [{"from": i, "to": i + 1}]}
+                                                       for i in range(12)]}
+assert not dd.layout_problems(dd.render(gantt12)), "gantt 12 行"
+five_notes = {"template": "venn2", "regions": {"a": 1, "b": 1, "ab": 1, "none": 1}, "sets": {"A": 2, "B": 2},
+              "total": 4, "notes": ["一", "二", "三", "四", "五"]}
+assert not dd.layout_problems(dd.render(five_notes)), "notes 5 行"
+long_title = {"template": "venn2", "title": "一个非常非常长的标题用来测试自动折行的效果到底好不好用",
+              "subtitle": "副标题也很长，测试能不能折成两行显示",
+              "regions": {"a": 5, "b": 5, "ab": 2, "none": 1}, "sets": {"A": 7, "B": 7}, "total": 13}
+assert not dd.layout_problems(dd.render(long_title)), "长标题自动折行"
+
+# 14. verify:false 逃生口：画“假设/对照”场景不被数字验算拦住；默认仍然拦
+fails({"template": "cross", "a": {"label": "甲", "value": 20}, "b": {"label": "乙", "value": 50},
+       "mix": {"label": "假设", "value": 60}}, "介于")
+assert not dd.layout_problems(dd.render({"template": "cross", "verify": False,
+                                         "a": {"label": "甲", "value": 20}, "b": {"label": "乙", "value": 50},
+                                         "mix": {"label": "假设", "value": 60}}))
+assert not dd.layout_problems(dd.render({"template": "venn2", "verify": False,
+                                         "regions": {"a": -3, "b": 5, "ab": 2, "none": 1},
+                                         "sets": {"A": -1, "B": 7}, "total": 5}))
+
+# 15. 通用图元：rows 声明式排布自动算坐标
+rows = {"template": "canvas", "title": "排布图元",
+        "elements": [{"kind": "rows", "x": 0, "y": 0, "rows": [
+            {"cell_w": 30, "cell_h": 45, "gap": 5, "cells": [{"text": "竖", "role": "key"}] * 7},
+            {"cell_w": 45, "cell_h": 30, "gap": 5, "gap_v": 5, "cells": [{"text": "横", "role": "given"}] * 5}]}]}
+svg = dd.render(rows)
+assert svg.count("<rect") >= 12, "7+5 格都要画出来"
+assert ">竖<" in svg and ">横<" in svg
+assert not dd.layout_problems(svg)
+# 不同行不同尺寸：第1行 7 块间距 35(30+5)，第2行 5 块间距 50(45+5)
+v = [float(m.group(1)) for m in re.finditer(r'<rect x="([\d.]+)" y="[0-9.]+" width="30\.0" height="45\.0"', svg)]
+h = [float(m.group(1)) for m in re.finditer(r'<rect x="([\d.]+)" y="[0-9.]+" width="45\.0" height="30\.0"', svg)]
+assert len(v) == 7 and len(h) == 5, (len(v), len(h))
+assert all(abs(v[i + 1] - v[i] - 35) < 0.01 for i in range(6)), v
+assert all(abs(h[i + 1] - h[i] - 50) < 0.01 for i in range(4)), hfails({"template": "canvas", "elements": [{"kind": "rows", "x": 0, "y": 0, "rows": []}]}, "1~20 行")
+fails({"template": "canvas", "elements": [{"kind": "rows", "x": 0, "y": 0,
+                                            "rows": [{"cell_w": -5, "cell_h": 10, "cells": ["甲"]}]}]}, "正数")
+fails({"template": "canvas", "elements": [{"kind": "rows", "x": 0, "y": 0,
+                                            "rows": [{"cell_w": 10, "cell_h": 10, "cells": []}]}]}, "1~60")
+
+# 16. 通用图元：dim 尺寸标注线（水平/垂直/带单位）
+dim = {"template": "canvas", "elements": [
+    {"kind": "dim", "from": [0, 0], "to": [250, 0], "label": "250", "unit": "cm"},
+    {"kind": "dim", "from": [0, 0], "to": [0, 160], "label": "160"}]}
+svg = dd.render(dim)
+assert "250 cm" in svg and ">160<" in svg
+assert not dd.layout_problems(svg)
+fails({"template": "canvas", "elements": [{"kind": "dim", "from": [0, 0], "to": [0, 0], "label": "x"}]}, "不能相同")
+fails({"template": "canvas", "elements": [{"kind": "dim", "from": [0, 0], "label": "x"}]}, "from/to")
+
+# 17. 通用图元：hatch 三种纹理（斜线/点阵/波浪）都画得出来
+hatch = {"template": "canvas", "elements": [
+    {"kind": "hatch", "rect": [0, 0, 100, 40], "style": "lines"},
+    {"kind": "hatch", "rect": [110, 0, 60, 40], "style": "dots"},
+    {"kind": "hatch", "rect": [180, 0, 90, 40], "style": "waves"}]}
+svg = dd.render(hatch)
+assert svg.count("<clipPath") == 3 and svg.count("<circle") >= 3 and svg.count("q") >= 3
+assert not dd.layout_problems(svg)
+fails({"template": "canvas", "elements": [{"kind": "hatch", "rect": [0, 0, 10]}]}, "rect")
+fails({"template": "canvas", "elements": [{"kind": "hatch", "rect": [0, 0, 10, 10], "style": "zigzag"}]}, "style")
+
+# 18. 通用图元：symbol 车/人/旗/波浪
+sym = {"template": "canvas", "elements": [
+    {"kind": "symbol", "at": [0, 0], "type": "car"},
+    {"kind": "symbol", "at": [50, 0], "type": "person"},
+    {"kind": "symbol", "at": [100, 0], "type": "flag"},
+    {"kind": "symbol", "at": [150, 0], "type": "wave"}]}
+svg = dd.render(sym)
+assert svg.count("<circle") >= 3 and svg.count("<path") >= 3
+assert not dd.layout_problems(svg)
+fails({"template": "canvas", "elements": [{"kind": "symbol", "at": [0, 0], "type": "boat"}]}, "type")
+
+# 19. 通用图元组合验收：钢板下料（要素齐全，无钢板专用逻辑）
+steel = {"template": "canvas", "title": "22块小钢片排布", "width": 980, "elements": [
+    {"kind": "box", "x": 0, "y": 0, "w": 250, "h": 160, "text": "", "rx": 2},
+    {"kind": "rows", "x": 0, "y": 0, "rows": [
+        {"cell_w": 30, "cell_h": 45, "gap": 5, "gap_v": 5, "cells": [""] * 7},
+        {"cell_w": 45, "cell_h": 30, "gap": 5, "gap_v": 5, "cells": [""] * 5},
+        {"cell_w": 45, "cell_h": 30, "gap": 5, "gap_v": 5, "cells": [""] * 5},
+        {"cell_w": 45, "cell_h": 30, "gap": 5, "cells": [""] * 5}]},
+    {"kind": "dim", "from": [0, 0], "to": [250, 0], "label": "250", "unit": "cm"},
+    {"kind": "dim", "from": [0, 0], "to": [0, 160], "label": "160"},
+    {"kind": "hatch", "rect": [0, 150, 250, 10], "style": "dots"}]}
+svg = dd.render(steel)
+n = len(re.findall(r'<rect x="[0-9.]+" y="[0-9.]+" width="(?:30|45)\.0" height="(?:30|45)\.0"', svg))
+assert n == 22, f"应画出 22 块小钢片，实际 {n}"
+assert not dd.layout_problems(svg)
+
 print("draw diagram ok")

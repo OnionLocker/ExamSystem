@@ -36,6 +36,7 @@ ALLOWED_SUBS = {
     ),
     "\u79d1\u5b66\u63a8\u7406": ("\u79d1\u5b66\u63a8\u7406",),
 }
+GD_2026_LAYOUTS = json.loads((Path(__file__).resolve().parents[1] / 'src/aiPractice/gd2026PaperLayout.json').read_text(encoding='utf-8'))
 
 _MENTION = re.compile(
     r"(?P<list_pre>排除|选择|应选|故选)(?P<letters>[ABCD](?:\s*[、，,和及与]\s*[ABCD])+)(?![A-Za-z])"
@@ -85,20 +86,49 @@ def paper_rank(question: dict) -> tuple:
     return (0, "")
 
 
+def paper_family(question: dict) -> str:
+    parts = str((question.get('tags') or [''])[0]).split('-')
+    if question.get('category') == '政治理论':
+        return question.get('question_type') or 'single'
+    if question.get('category') == '常识判断':
+        return parts[1] if len(parts) > 1 else ''
+    if question.get('category') == CAT_YANYU and len(parts) > 1 and parts[1] == '逻辑填空':
+        return '逻辑填空'
+    return parts[2] if len(parts) > 2 else ''
+
+
+def order_like_gd2026(questions: list[dict]) -> list[dict]:
+    if len(questions) != 15:
+        return questions
+    categories = {q.get('category') for q in questions}
+    key = next(iter(categories)) if len(categories) == 1 else (
+        '政治理论与常识' if categories <= {'政治理论', '常识判断'} else ''
+    )
+    pattern = GD_2026_LAYOUTS.get(key)
+    if not pattern or Counter(map(paper_family, questions)) != Counter(pattern):
+        return questions
+    buckets = {}
+    for q in questions:
+        buckets.setdefault(paper_family(q), []).append(q)
+    return [buckets[family].pop(0) for family in pattern]
+
+
 def sort_daily_questions(questions: list[dict]) -> list[dict]:
-    return [
+    return order_like_gd2026([
         question
         for _, question in sorted(
             enumerate(questions),
             key=lambda item: (*paper_rank(item[1]), item[0]),
         )
-    ]
+    ])
 
 
 def validate_daily_paper_order(batch_id: str, questions: list[dict]) -> None:
     if not is_daily_batch(batch_id):
         return
     generated = generated_questions(questions)
+    if generated != order_like_gd2026(generated):
+        raise ValueError('每日真题样式卷细分题序不符合2026广东回忆卷')
     if len(generated) == 15 and all(str(item.get("category") or "") == CAT_SHULIANG for item in generated):
         if any("\u6570\u5b57\u63a8\u7406" not in _paper_blob(item) for item in generated[:5]):
             raise ValueError("\u5e7f\u4e1c\u7701\u8003\u6570\u91cf\u5173\u7cfb\u5957\u9898\u524d 5 \u9898\u5fc5\u987b\u662f\u6570\u5b57\u63a8\u7406")
@@ -269,35 +299,22 @@ def answer_counts(questions: list[dict]) -> dict[str, int]:
     return counts
 
 
+# 答案字母均衡口径（2026-11-06 用户定）：四字母出现次数「最多 − 最少」小于 5 即算均衡，
+# 例如 A4 B6 C5 D5 相差 2，通过；不再按「单字母不得超过 n/4」硬卡。
+# 「4 篇恰好 3 篇 ABCD 各一 + 1 篇打散」只在蓝图规划时维持题感（planned_ziliao_groups），
+# 不再作为整卷闸门：实际产出偶尔偏离一两个字母时，不因此把 20 道已过审的题整卷作废。
+ANSWER_SPREAD_LIMIT = 5
+
+
 def answer_distribution_ok(manifest: dict, questions: list[dict]) -> bool:
-    generated = generated_questions(questions)
+    questions = list(questions)
     constraints = (manifest.get("generation") or {}).get("batch_constraints") or {}
-    defaults = default_answer_constraints(len(generated))
-    max_per = int(constraints.get("answer_max_per_letter") or defaults["answer_max_per_letter"])
-    min_letters = int(constraints.get("answer_min_letters") or 1)
+    defaults = default_answer_constraints(len(generated_questions(questions)))
+    min_letters = int(constraints.get("answer_min_letters") or defaults["answer_min_letters"] or 1)
     counts = answer_counts(questions)
     if not counts:
         return True
-    if max(counts.values()) > max_per or len(counts) < min_letters:
-        return False
-    try:
-        _assert_ziliao_layout(questions)
-    except ValueError:
-        return False
-    return True
-
-
-def _assert_ziliao_layout(questions: list[dict]) -> None:
-    groups: dict[str, list[str]] = {}
-    for question in generated_questions(questions):
-        if str(question.get("category") or "") != CAT_ZILIAO:
-            continue
-        material_id = str(question.get("material_id") or "")
-        if not material_id:
-            continue
-        groups.setdefault(material_id, []).append(current_answer(question))
-    if len(groups) == 4 and all(len(keys) == 5 for keys in groups.values()):
-        validate_ziliao_paper_answers(list(groups.values()))
+    return max(counts.values()) - min(counts.values()) < ANSWER_SPREAD_LIMIT and len(counts) >= min_letters
 
 
 # 出题模型凑不出好看的选项时，会中途改数据，却只改解析不改题干，

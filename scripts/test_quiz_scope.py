@@ -21,6 +21,20 @@ EXTREME = "数量关系-数学运算-最值问题"
 
 
 class QuizScopeIntegrationTest(unittest.TestCase):
+    def test_archived_structure_role_is_not_allocated(self):
+        tag = '判断推理-逻辑判断-论证结构'
+        nodes = {
+            tag: {'tag': tag, 'title': '论证结构', 'parentTag': '判断推理-逻辑判断'},
+            tag + '-@structure-role': {'tag': tag + '-@structure-role', 'title': '论述成分与角色分析',
+                                      'parentTag': tag, 'order': 1, 'archived': True},
+            tag + '-@structure-parallel': {'tag': tag + '-@structure-parallel', 'title': '平行结构与推理形式相似',
+                                          'parentTag': tag, 'order': 2},
+        }
+        slots = scope_slots(tag, 3, '判断推理', nodes=nodes)
+        self.assertEqual([(s['tag'], s['count']) for s in slots], [(tag + '-@structure-parallel', 3)])
+        with self.assertRaisesRegex(ValueError, '停用'):
+            scope_slots(tag + '-@structure-role', 1, '判断推理', nodes=nodes)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

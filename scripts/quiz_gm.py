@@ -92,6 +92,7 @@ def main() -> int:
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--import", dest="import_batch", action="store_true")
     parser.add_argument("--difficulty", default="")
+    parser.add_argument("--theme", default="", help="用户明确点名的主题专项（数量/言语/文字逻辑），如 医疗")
     parser.add_argument("--format", default="", help="仅资料：text/table/chart/饼图等")
     parser.add_argument("--focus", choices=("weak",))
     parser.add_argument("--batch-id", default="")
@@ -141,6 +142,8 @@ def main() -> int:
         cmd += ["--focus", args.focus]
     if args.difficulty:
         cmd += ["--difficulty", args.difficulty]
+    if args.theme:
+        cmd += ["--theme", args.theme]
     if plan_only:
         cmd.append("--plan-only")
     elif not args.import_batch:

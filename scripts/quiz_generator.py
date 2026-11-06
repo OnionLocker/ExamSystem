@@ -335,6 +335,9 @@ def yanyu_contract_issues(question: dict, tag: str | None = None) -> list[str]:
     # Semantic subtype matching belongs to the language reviewers, not an ask-word whitelist.
     if "语句填空" in tag and "语句排序" not in tag and not re.search(r"[_＿]{2,}|…{2,}|横线|填入|空缺|空白", stem):
         issues.append("指定语句填空但题干没有衔接空位")
+    from quiz_verbal import literary_option_issues, task_contract_issues
+    issues.extend(literary_option_issues(question, tag))
+    issues.extend(task_contract_issues(question, tag))
     return issues
 
 
@@ -939,12 +942,13 @@ def resolve_slots(args: argparse.Namespace) -> tuple[str, list[dict]]:
                 current_nodes = catalog()
                 from kaofa_variants import leaf_usage
                 leaf_counts = leaf_usage(getattr(args, "db", None) or DB)
-            expanded = scope_slots(tag_in, count, args.module, nodes=current_nodes, usage=leaf_counts)
+            expanded = scope_slots(tag_in, count, args.module, nodes=current_nodes, usage=leaf_counts,
+                                   db=getattr(args, 'db', None) or DB)
             scope_tag = expanded[0]["scope_tag"]
             offset = allocated.get(scope_tag, 0)
             if offset:
                 expanded = scope_slots(tag_in, count, args.module, nodes=current_nodes, allocation_offset=offset,
-                                       usage=leaf_counts)
+                                       usage=leaf_counts, db=getattr(args, 'db', None) or DB)
             allocated[scope_tag] = offset + count
             tag = expanded[0]["tag"]
         head = tag.split("-", 1)[0]

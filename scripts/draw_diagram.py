@@ -125,11 +125,15 @@ def region(spec_regions, key):
 def header(spec, width):
     parts, y = [], 0
     if spec.get("title"):
-        y += 34
-        parts.append(svg_text(width / 2, y - 6, spec["title"], 20, 700, INK))
+        tlines = wrap_lines(spec["title"], 20, width - 48)
+        y += 34 + 30 * (len(tlines) - 1)
+        for i, line in enumerate(tlines):
+            parts.append(svg_text(width / 2, y - 6 - 30 * (len(tlines) - 1 - i), line, 20, 700, INK))
     if spec.get("subtitle"):
-        y += 24
-        parts.append(svg_text(width / 2, y - 6, spec["subtitle"], 14, 400, INK_SOFT))
+        slines = wrap_lines(spec["subtitle"], 14, width - 48)
+        y += 24 + 22 * (len(slines) - 1)
+        for i, line in enumerate(slines):
+            parts.append(svg_text(width / 2, y - 6 - 22 * (len(slines) - 1 - i), line, 14, 400, INK_SOFT))
     return "".join(parts), (y + 14 if y else 16)
 
 
@@ -145,15 +149,40 @@ def fold(line, size, limit):
     return out + ([cur] if cur else [])
 
 
+def hard_wrap(line, size, limit):
+    """按字符宽度硬折行：标题这类没有标点/空格的文字也折得开。"""
+    out, cur = [], ""
+    for ch in str(line):
+        if cur and text_width(cur + ch, size) > limit:
+            out.append(cur)
+            cur = ch
+        else:
+            cur += ch
+    if cur:
+        out.append(cur)
+    return out or [""]
+
+
+def wrap_lines(line, size, limit):
+    """fold 折不开的段再用 hard_wrap 兜底，保证每段都不超过 limit 宽。"""
+    out = []
+    for piece in fold(line, size, limit):
+        if text_width(piece, size) <= limit:
+            out.append(piece)
+        else:
+            out.extend(hard_wrap(piece, size, limit))
+    return out or [""]
+
+
 def footer(spec, width, y):
     notes = spec.get("notes") or []
     if isinstance(notes, str):
         notes = [notes]
-    if len(notes) > 3:
-        raise SpecError("notes 最多 3 行，讲解放到正文里")
+    if len(notes) > 5:
+        raise SpecError("notes 最多 5 行，讲解放到正文里")
     parts, row = [], 0
     for i, line in enumerate(notes):
-        for piece in fold(line, 15, width - 48):
+        for piece in wrap_lines(line, 15, width - 48):
             parts.append(svg_text(width / 2, y + 14 + row * 24, piece, 15, 700 if i == 0 else 400,
                                   INK if i == 0 else INK_SOFT))
             row += 1
@@ -243,25 +272,26 @@ def check_sets(spec, keys, letters):
     regions = spec.get("regions") or {}
     vals = {k: region(regions, k)[0] for k in keys}
     errors = []
+    verify = spec.get("verify", True)
     sets = spec.get("sets") or {}
     for s, expect in sets.items():
         if s not in letters:
             errors.append(f"sets 里只能写 {letters}，收到 {s}")
             continue
         parts = [vals[k] for k, inside in keys.items() if s in inside]
-        if num(expect) is not None and all(p is not None for p in parts):
+        if verify and num(expect) is not None and all(p is not None for p in parts):
             got = sum(parts)
             if not math.isclose(got, expect):
                 detail = " + ".join(f"{k}={fmt(vals[k])}" for k, inside in keys.items() if s in inside)
                 errors.append(f"集合 {s}：{detail} = {fmt(got)}，但题目给的是 {fmt(expect)}")
     total = spec.get("total")
     v_none = region(regions, "none")[0]
-    if num(total) is not None and all(v is not None for v in vals.values()) and v_none is not None:
+    if verify and num(total) is not None and all(v is not None for v in vals.values()) and v_none is not None:
         got = sum(vals.values()) + v_none
         if not math.isclose(got, total):
             errors.append(f"七/四块区域加都不 = {fmt(got)}，但全集是 {fmt(total)}")
     for k, v in vals.items():
-        if v is not None and v < 0:
+        if verify and v is not None and v < 0:
             errors.append(f"区域 {k} = {fmt(v)} 是负数")
     return errors
 
@@ -309,8 +339,11 @@ def draw_bar(spec):
     used = sum(vals)
     if total is None:
         total = used
+    verify = spec.get("verify", True)
     if used > total + 1e-9:
-        raise SpecError(f"各段合计 {fmt(used)} 超过总量 {fmt(total)}")
+        if verify:
+            raise SpecError(f"各段合计 {fmt(used)} 超过总量 {fmt(total)}")
+        total = used
     rest = spec.get("rest")
     if rest and total - used > 1e-9:
         segs = segs + [{"label": rest.get("label", "剩余"), "value": total - used, "role": rest.get("role", "answer")}]
@@ -433,7 +466,7 @@ def draw_line(spec):
         f, t = at_of(a.get("from"), f"箭头 {name} 的 from"), at_of(a.get("to"), f"箭头 {name} 的 to")
         if f == t:
             raise SpecError(f"箭头 {name} 的 from 和 to 相同")
-        if num(a.get("check")) is not None and not math.isclose(abs(t - f), num(a["check"]), abs_tol=1e-9):
+        if spec.get("verify", True) and num(a.get("check")) is not None and not math.isclose(abs(t - f), num(a["check"]), abs_tol=1e-9):
             raise SpecError(f"箭头 {name}：{fmt(f)} → {fmt(t)} 长 {fmt(abs(t - f))}，但 check 写的是 {fmt(a['check'])}")
         role = a.get("role", "base")
         if role not in ROLE:
@@ -607,8 +640,8 @@ def to_fraction(v):
 def draw_slots(spec):
     items = spec.get("items") or []
     n = len(items)
-    if not 1 <= n <= 14:
-        raise SpecError("slots 的 items 需要 1~14 个")
+    if not 1 <= n <= 20:
+        raise SpecError("slots 的 items 需要 1~20 个，超过 20 个就拆成两张图")
     gaps = spec.get("gaps") or []
     if gaps == "all":
         gaps = list(range(n + 1))
@@ -625,8 +658,11 @@ def draw_slots(spec):
         raise SpecError("links（配对弧）和 bundles（捆绑框）不要画在同一张图里，一张图只讲一种结构")
     width = 760
     head, top = header(spec, width)
-    gap_w = 30 if gaps else 10
+    # 格子多了自动收窄间隙和格宽，保证放得下
+    gap_w = min(30 if gaps else 10, max(4, (width - 80) / (n * 3)))
     size = min(72, (width - 80 - gap_w * (n + 1)) / n)
+    if size < 20:
+        raise SpecError("slots 的 items 太多，格子放不下：拆成两张图")
     total_w = n * size + (n + 1) * gap_w
     x0 = (width - total_w) / 2
     xs = [x0 + gap_w + i * (size + gap_w) for i in range(n)]
@@ -684,7 +720,7 @@ def draw_slots(spec):
         text, role = item(raw, f"items[{i}]")
         roles.add(role)
         parts.append(box(xs[i], y_box, size, size, role))
-        parts.append(svg_text(xs[i] + size / 2, y_box + size / 2, text, 15 if size >= 48 else 13,
+        parts.append(svg_text(xs[i] + size / 2, y_box + size / 2, text, 15 if size >= 48 else 13 if size >= 30 else 11,
                               700 if role != "base" else 500, ROLE[role][1]))
     for g in gaps:
         gx = x0 + g * (size + gap_w) + gap_w / 2
@@ -722,7 +758,7 @@ def draw_tree(spec):
         kids = node.get("children") or []
         if d > 4:
             raise SpecError("tree 最多 4 层")
-        if spec.get("check") and kids:
+        if spec.get("verify", True) and spec.get("check") and kids:
             fr = [to_fraction(k.get("edge")) for k in kids]
             if all(f is not None for f in fr) and sum(fr) != 1:
                 errors.append(f"“{path or node.get('label', '根')}”下各分支概率之和 = {sum(fr)}，不等于 1")
@@ -734,8 +770,8 @@ def draw_tree(spec):
     walk(root, 0, "")
     if errors:
         raise SpecError("；".join(errors))
-    if len(leaves) > 16:
-        raise SpecError("tree 叶子最多 16 个，分支太多就只画一支代表、其余写在正文")
+    if len(leaves) > 24:
+        raise SpecError("tree 叶子最多 24 个，分支太多就只画一支代表、其余写在正文")
     node_w = lambda n: max(text_width(str(n.get("label", "")), 14) + 22, 36)
     depth_w = [0.0] * (depth[0] + 1)
     gap_w = [56.0] * (depth[0] + 1)
@@ -761,7 +797,8 @@ def draw_tree(spec):
     shift = (width - content_w) / 2
     col_x = [x + shift for x in col_x]
     head, top = header(spec, width)
-    row_h = 46
+    # 叶子多了自动压紧行距
+    row_h = 46 if len(leaves) <= 16 else 38
     pos, parts, roles = {}, [head], set()
     levels = spec.get("levels") or []
     if levels:
@@ -820,8 +857,8 @@ def draw_tree(spec):
 # ---------------- chain 推理链（翻译推理、逆否） ----------------
 def draw_chain(spec):
     rows = spec.get("rows") or []
-    if not 1 <= len(rows) <= 5:
-        raise SpecError("chain 的 rows 需要 1~5 行：[{label, nodes:[...], edges:[...]}]")
+    if not 1 <= len(rows) <= 8:
+        raise SpecError("chain 的 rows 需要 1~8 行：[{label, nodes:[...], edges:[...]}]")
     width = 760
     head, top = header(spec, width)
     parts, roles = [head, ARROW_DEF], set()
@@ -830,31 +867,38 @@ def draw_chain(spec):
     y = top + 10
     for ri, r in enumerate(rows):
         nodes = r.get("nodes") or []
-        if not 1 <= len(nodes) <= 6:
-            raise SpecError(f"第 {ri + 1} 行 nodes 需要 1~6 个")
+        if not 1 <= len(nodes) <= 8:
+            raise SpecError(f"第 {ri + 1} 行 nodes 需要 1~8 个")
         texts = [item(nd, f"rows[{ri}].nodes") for nd in nodes]
         edges = r.get("edges") or [""] * (len(nodes) - 1)
         if len(edges) != len(nodes) - 1:
             raise SpecError(f"第 {ri + 1} 行 edges 个数应为 nodes 个数 − 1")
-        ws = [max(text_width(t, 14) + 24, 48) for t, _ in texts]
-        gaps = [max(text_width(e, 12) + 24, 56) for e in edges]
-        total = sum(ws) + sum(gaps)
         avail = width - 60 - label_w
-        if total > avail:
-            raise SpecError(f"第 {ri + 1} 行太长，拆成两行或缩短文字")
+        # 一行放不下就自动缩字号、收窄节点和间隙；还不行才报错
+        fit = None
+        for fs, pad_n, pad_e in ((14, 24, 56), (12, 18, 46), (10, 14, 38)):
+            ws = [max(text_width(t, fs) + pad_n, 48) for t, _ in texts]
+            gaps = [max(text_width(e, fs - 2) + pad_e, 56 if e else 30) for e in edges]
+            if sum(ws) + sum(gaps) <= avail:
+                fit = (fs, ws, gaps)
+                break
+        if fit is None:
+            raise SpecError(f"第 {ri + 1} 行太长：拆成两行、缩短文字，或换 canvas 自由画布")
+        fs, ws, gaps = fit
+        total = sum(ws) + sum(gaps)
         x = 30 + label_w + (avail - total) / 2
         if r.get("label"):
             parts.append(svg_text(30, y + 20, r["label"], 13, 700, INK_SOFT, "start"))
         for i, (t, role) in enumerate(texts):
             roles.add(role)
             parts.append(box(x, y, ws[i], 40, role, rx=10))
-            parts.append(svg_text(x + ws[i] / 2, y + 20, t, 14, 700 if role != "base" else 500, ROLE[role][1]))
+            parts.append(svg_text(x + ws[i] / 2, y + 20, t, fs, 700 if role != "base" else 500, ROLE[role][1]))
             x += ws[i]
             if i < len(edges):
                 parts.append(f'<line x1="{x + 4:.1f}" y1="{y + 20}" x2="{x + gaps[i] - 6:.1f}" y2="{y + 20}" '
                              f'stroke="{INK_SOFT}" stroke-width="1.6" marker-end="url(#ah)"/>')
                 if edges[i]:
-                    parts.append(svg_text(x + gaps[i] / 2, y + 6, edges[i], 12, 500, INK_SOFT))
+                    parts.append(svg_text(x + gaps[i] / 2, y + 6, edges[i], fs - 2, 500, INK_SOFT))
                 x += gaps[i]
         y += 62
     return finish(spec, parts, roles, width, y)
@@ -992,7 +1036,7 @@ def draw_cross(spec):
         last = spec.get("ratio_label") or f"{na} : {nb} = |{sm} − {sb}| : |{sm} − {sa}|"
     else:
         va, vb, vm = vals
-        if not min(va, vb) < vm < max(va, vb):
+        if spec.get("verify", True) and not min(va, vb) < vm < max(va, vb):
             raise SpecError(f"混合值 {fmt(float(vm))} 必须严格介于 {fmt(float(va))} 和 {fmt(float(vb))} 之间")
         da, db = abs(vb - vm), abs(vm - va)
         ratio = da / db
@@ -1023,8 +1067,8 @@ def draw_cross(spec):
 def draw_grid(spec):
     rows, cols = spec.get("rows") or [], spec.get("cols") or []
     cells = spec.get("cells") or []
-    if not (1 <= len(rows) <= 12 and 1 <= len(cols) <= 12):
-        raise SpecError("grid 的 rows / cols 各需 1~12 个表头")
+    if not (1 <= len(rows) <= 20 and 1 <= len(cols) <= 20):
+        raise SpecError("grid 的 rows / cols 各需 1~20 个表头，超过就拆成两张图")
     if len(cells) != len(rows) or any(len(r) != len(cols) for r in cells):
         raise SpecError(f"cells 必须是 {len(rows)} 行 × {len(cols)} 列的二维数组（空格写 \"\"）")
     width = 760
@@ -1051,7 +1095,7 @@ def draw_grid(spec):
             parts.append(f'<rect x="{gx + hw + j * cw:.1f}" y="{yy:.1f}" width="{cw:.1f}" height="{ch:.1f}" '
                          f'fill="{ROLE[role][0] if role != "base" else FRAME}" stroke="{LINE}" stroke-width="1"/>')
             if text:
-                parts.append(svg_text(gx + hw + j * cw + cw / 2, yy + ch / 2, text, 13 if cw >= 40 else 11,
+                parts.append(svg_text(gx + hw + j * cw + cw / 2, yy + ch / 2, text, 13 if cw >= 40 else 11 if cw >= 30 else 10,
                                       700 if role != "base" else 400, ROLE[role][1]))
     y = y0 + ch * (len(rows) + 1)
     parts.append(f'<rect x="{gx + hw:.1f}" y="{y0 + ch:.1f}" width="{cw * len(cols):.1f}" '
@@ -1069,14 +1113,14 @@ def draw_grid(spec):
 def draw_gantt(spec):
     length = num(spec.get("length"))
     rows = spec.get("rows") or []
-    if not length or length <= 0 or not 1 <= len(rows) <= 8:
-        raise SpecError("gantt 需要正数 length（总时长）和 1~8 行 rows：[{label, segments:[{from,to,label,role}]}]")
+    if not length or length <= 0 or not 1 <= len(rows) <= 12:
+        raise SpecError("gantt 需要正数 length（总时长）和 1~12 行 rows：[{label, segments:[{from,to,label,role}]}]")
     width, unit = 760, spec.get("unit", "")
     head, top = header(spec, width)
     lw = max(text_width(r.get("label", ""), 13) for r in rows) + 20
     x0, track = 30 + lw, width - 60 - lw
     sx = lambda v: x0 + v / length * track
-    row_h = 44
+    row_h = 44 if len(rows) <= 8 else 36
     marks = spec.get("marks") or []
     mark_spots, lanes = [], []
     for m in marks:
@@ -1175,22 +1219,23 @@ def draw_geometry(spec):
 
     errors = []
     close = lambda got, want, rel: abs(got - want) <= max(rel * abs(want), 1e-6)
-    for s in spec.get("segments") or []:
-        if num(s.get("check")) is not None:
-            got = dist(need(s["from"]), need(s["to"]))
-            if not close(got, s["check"], 0.01):
-                errors.append(f"线段 {s['from']}{s['to']} 按坐标长 {got:.3g}，但应为 {fmt(s['check'])}")
-    for g in spec.get("polygons") or []:
-        if num(g.get("check_area")) is not None:
-            got = area(g["points"])
-            if not close(got, g["check_area"], 0.01):
-                errors.append(f"图形 {''.join(g['points'])} 按坐标面积 {got:.4g}，但应为 {fmt(g['check_area'])}")
-    for a in spec.get("angles") or []:
-        want = 90 if a.get("right") else num(a.get("check"))
-        if want is not None:
-            got = angle(a["at"], a["from"], a["to"])
-            if abs(got - want) > 1:
-                errors.append(f"角 {a['from']}{a['at']}{a['to']} 按坐标是 {got:.1f}°，但应为 {fmt(want)}°")
+    if spec.get("verify", True):
+        for s in spec.get("segments") or []:
+            if num(s.get("check")) is not None:
+                got = dist(need(s["from"]), need(s["to"]))
+                if not close(got, s["check"], 0.01):
+                    errors.append(f"线段 {s['from']}{s['to']} 按坐标长 {got:.3g}，但应为 {fmt(s['check'])}")
+        for g in spec.get("polygons") or []:
+            if num(g.get("check_area")) is not None:
+                got = area(g["points"])
+                if not close(got, g["check_area"], 0.01):
+                    errors.append(f"图形 {''.join(g['points'])} 按坐标面积 {got:.4g}，但应为 {fmt(g['check_area'])}")
+        for a in spec.get("angles") or []:
+            want = 90 if a.get("right") else num(a.get("check"))
+            if want is not None:
+                got = angle(a["at"], a["from"], a["to"])
+                if abs(got - want) > 1:
+                    errors.append(f"角 {a['from']}{a['at']}{a['to']} 按坐标是 {got:.1f}°，但应为 {fmt(want)}°")
     if errors:
         raise SpecError("；".join(errors))
 
@@ -1364,9 +1409,471 @@ def draw_geometry(spec):
     return finish(spec, parts, roles, width, oy - min(ys) * sc + 46)
 
 
+# ---------------- pie 饼图（占比、比例构成） ----------------
+PIE_COLORS = ["#c9794a", "#dfb86a", "#9a7346", "#8aa36f", "#6f8aa3", "#a36f8a", "#7a9a5c", "#b0894f",
+              "#5c7a9a", "#a37f4f"]
+
+
+def draw_pie(spec):
+    segs = spec.get("segments") or []
+    if not segs:
+        raise SpecError("pie 需要 segments：[{label, value, role}]")
+    vals = []
+    for i, s in enumerate(segs):
+        v = num(s.get("value"))
+        if v is None or v < 0:
+            raise SpecError(f"segments[{i}] 的 value 必须是非负数字")
+        role = s.get("role", "base")
+        if role not in ROLE:
+            raise SpecError(f"segments[{i}] 的 role 只能是 {sorted(ROLE)}，收到 {role!r}")
+        vals.append((str(s.get("label", f"第{i+1}项")), v, role))
+    total = num(spec.get("total"))
+    if total is None:
+        total = sum(v for _, v, _ in vals)
+    if total <= 0:
+        raise SpecError("pie 的总量必须 > 0")
+    if spec.get("verify", True) and not math.isclose(sum(v for _, v, _ in vals), total, abs_tol=1e-6):
+        raise SpecError(f"各段合计 {fmt(sum(v for _, v, _ in vals))} ≠ 总量 {fmt(total)}")
+    width = 760
+    head, top = header(spec, width)
+    cx, cy, r = width / 2, top + 150, 128
+    parts, roles = [head], set()
+    show_pct = spec.get("show_pct", True)
+    show_value = spec.get("show_value", False)
+    start = -90.0
+    for i, (label, v, role) in enumerate(vals):
+        frac = v / total
+        a0, a1 = start, start + frac * 360
+        if role != "base":
+            roles.add(role)
+            fill, tcol = ROLE[role]
+        else:
+            fill, tcol = PIE_COLORS[i % len(PIE_COLORS)], INK
+        if frac > 0.999:
+            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{fill}" '
+                         f'fill-opacity="0.9" stroke="{INK}" stroke-width="1.2"/>')
+        else:
+            large = 1 if (a1 - a0) > 180 else 0
+            rad0, rad1 = math.radians(a0), math.radians(a1)
+            x0, y0 = cx + r * math.cos(rad0), cy + r * math.sin(rad0)
+            x1, y1 = cx + r * math.cos(rad1), cy + r * math.sin(rad1)
+            parts.append(f'<path d="M{cx:.1f} {cy:.1f} L{x0:.1f} {y0:.1f} A{r:.1f} {r:.1f} 0 {large} 1 '
+                         f'{x1:.1f} {y1:.1f} Z" fill="{fill}" fill-opacity="0.9" stroke="{INK}" '
+                         f'stroke-width="1.2"/>')
+        mid = math.radians((a0 + a1) / 2)
+        mx, my = cx + r * 0.62 * math.cos(mid), cy + r * 0.62 * math.sin(mid)
+        txt = label
+        if show_pct:
+            pct = frac * 100
+            txt += f" {pct:.0f}%" if pct >= 0.1 else f" {pct:.1f}%"
+        if show_value:
+            txt += f" ({fmt(v)})"
+        if frac >= 0.07:
+            parts.append(svg_text(mx, my, txt, 13, 700, tcol))
+        else:
+            lx, ly = cx + (r + 22) * math.cos(mid), cy + (r + 22) * math.sin(mid)
+            parts.append(f'<line x1="{mx:.1f}" y1="{my:.1f}" x2="{lx:.1f}" y2="{ly:.1f}" '
+                         f'stroke="{LINE}" stroke-width="1"/>')
+            anchor = "middle" if abs(math.cos(mid)) < 0.3 else ("start" if math.cos(mid) > 0 else "end")
+            parts.append(svg_text(lx, ly, txt, 12, 500, INK, anchor))
+        start = a1
+    if spec.get("center"):
+        parts.append(svg_text(cx, cy, spec["center"], 15, 700, INK_SOFT))
+    y = cy + r + 24
+    leg, y = legend(roles if spec.get("legend", True) else set(), width, y)
+    foot, y = footer(spec, width, y)
+    return wrap(width, y + 6, "".join(parts) + leg + foot)
+
+
+# ---------------- canvas 自由画布（任意结构，严师随手画） ----------------
+CANVAS_KINDS = {"box", "text", "line", "ellipse", "polygon", "arc", "rows", "dim", "hatch", "symbol"}
+
+
+def canvas_bbox(e):
+    """画布元素的包围盒（虚拟坐标）。"""
+    if e["kind"] == "box":
+        return (e["x"], e["y"], e["x"] + e["w"], e["y"] + e["h"])
+    if e["kind"] == "text":
+        return text_box(e["at"][0], e["at"][1], e["text"], e["size"], e["anchor"])
+    if e["kind"] == "line":
+        f, t = e["from"], e["to"]
+        b = (min(f[0], t[0]), min(f[1], t[1]), max(f[0], t[0]), max(f[1], t[1]))
+        if e["label"]:
+            lb = text_box((f[0] + t[0]) / 2, (f[1] + t[1]) / 2 - 10, e["label"], 12)
+            b = (min(b[0], lb[0]), min(b[1], lb[1]), max(b[2], lb[2]), max(b[3], lb[3]))
+        return b
+    if e["kind"] == "ellipse":
+        return (e["cx"] - e["rx"], e["cy"] - e["ry"], e["cx"] + e["rx"], e["cy"] + e["ry"])
+    if e["kind"] == "polygon":
+        xs = [p[0] for p in e["points"]]
+        ys = [p[1] for p in e["points"]]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if e["kind"] == "arc":
+        pts = canvas_arc_pts(e)
+        xs = [e["cx"]] + [p[0] for p in pts]
+        ys = [e["cy"]] + [p[1] for p in pts]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if e["kind"] == "rows":
+        # 每一行 cell_w*个数 + 行内 gap，行高 cell_h + 行间 gap_v；取所有行的最大宽度
+        x, y = e["x"], e["y"]
+        max_w, cur_y = 0.0, y
+        for r in e["rows"]:
+            cw, ch, gap, gap_v, cells = r
+            w = len(cells) * cw + max(len(cells) - 1, 0) * gap
+            max_w = max(max_w, w)
+            cur_y += ch + gap_v
+        return (x, y, x + max_w, cur_y - e["rows"][-1][3] if e["rows"] else y)
+    if e["kind"] == "dim":
+        f, t = e["from"], e["to"]
+        b = (min(f[0], t[0]), min(f[1], t[1]), max(f[0], t[0]), max(f[1], t[1]))
+        if e["label"]:
+            lb = text_box((f[0] + t[0]) / 2, (f[1] + t[1]) / 2 - 14, e["label"], 13)
+            b = (min(b[0], lb[0]), min(b[1], lb[1]), max(b[2], lb[2]), max(b[3], lb[3]))
+        return b
+    if e["kind"] == "hatch":
+        x, y, w, h = e["rect"]
+        return (x, y, x + w, y + h)
+    if e["kind"] == "symbol":
+        x, y = e["at"]
+        r = 26 * e["scale"]
+        return (x - r, y - r, x + r, y + r)
+    return (0, 0, 0, 0)
+
+
+def canvas_arc_pts(e):
+    a0, a1 = math.radians(e["start"]), math.radians(e["end"])
+    n = 24
+    return [(e["cx"] + e["r"] * math.cos(a0 + (a1 - a0) * i / n),
+             e["cy"] + e["r"] * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+
+
+def parse_canvas_elem(e, i):
+    if not isinstance(e, dict):
+        raise SpecError(f"elements[{i}] 要写成对象 {{kind, ...}}")
+    kind = e.get("kind")
+    if kind not in CANVAS_KINDS:
+        raise SpecError(f"elements[{i}] 的 kind 只能是 {sorted(CANVAS_KINDS)}，收到 {kind!r}")
+    role = e.get("role", "base")
+    if role not in ROLE:
+        raise SpecError(f"elements[{i}] 的 role 只能是 {sorted(ROLE)}，收到 {role!r}")
+    xy = lambda v: (isinstance(v, list) and len(v) == 2 and all(num(c) is not None for c in v))
+    if kind == "box":
+        x, y, w, h = num(e.get("x")), num(e.get("y")), num(e.get("w")), num(e.get("h"))
+        if None in (x, y, w, h) or w <= 0 or h <= 0:
+            raise SpecError(f"elements[{i}] box 需要正数 x/y/w/h")
+        el = {"kind": "box", "x": x, "y": y, "w": w, "h": h, "text": str(e.get("text", "")),
+              "role": role, "size": num(e.get("size")) or 14, "rx": num(e.get("rx")) or 8}
+    elif kind == "text":
+        if not xy(e.get("at")):
+            raise SpecError(f"elements[{i}] text 的 at 写成 [x, y]")
+        color = e.get("color")
+        if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
+            raise SpecError(f"elements[{i}] text 的 color 写十六进制色值如 #6b5428")
+        el = {"kind": "text", "at": [num(e["at"][0]), num(e["at"][1])], "text": str(e.get("text", "")),
+              "size": num(e.get("size")) or 14, "weight": num(e.get("weight")) or 500,
+              "role": role, "color": color, "anchor": e.get("anchor", "middle")}
+        if el["anchor"] not in ("middle", "start", "end"):
+            raise SpecError(f"elements[{i}] text 的 anchor 只能是 middle/start/end")
+    elif kind == "line":
+        if not xy(e.get("from")) or not xy(e.get("to")):
+            raise SpecError(f"elements[{i}] line 的 from/to 写成 [x, y]")
+        arrow = e.get("arrow", True)
+        if arrow not in (True, False, "end", "both", "start"):
+            raise SpecError(f"elements[{i}] line 的 arrow 写 true/false/\"end\"/\"both\"/\"start\"")
+        el = {"kind": "line", "from": [num(e["from"][0]), num(e["from"][1])],
+              "to": [num(e["to"][0]), num(e["to"][1])], "label": str(e.get("label", "")),
+              "role": role, "dashed": bool(e.get("dashed")), "arrow": arrow,
+              "width": num(e.get("width")) or 1.6}
+    elif kind == "ellipse":
+        cx, cy = num(e.get("cx")), num(e.get("cy"))
+        rx, ry = num(e.get("rx")), num(e.get("ry"))
+        if e.get("r") is not None:
+            rx = ry = num(e["r"])
+        if None in (cx, cy, rx, ry) or rx <= 0 or ry <= 0:
+            raise SpecError(f"elements[{i}] ellipse 需要 cx/cy 和正数 rx/ry（或 r）")
+        el = {"kind": "ellipse", "cx": cx, "cy": cy, "rx": rx, "ry": ry,
+              "text": str(e.get("text", "")), "role": role, "size": num(e.get("size")) or 14}
+    elif kind == "polygon":
+        pts = e.get("points")
+        if not (isinstance(pts, list) and len(pts) >= 3 and all(xy(p) for p in pts)):
+            raise SpecError(f"elements[{i}] polygon 的 points 写 >= 3 个 [x, y]")
+        el = {"kind": "polygon", "points": [[num(p[0]), num(p[1])] for p in pts],
+              "label": str(e.get("label", "")), "role": role, "size": num(e.get("size")) or 14,
+              "dashed": bool(e.get("dashed"))}
+    elif kind == "arc":
+        cx, cy, r = num(e.get("cx")), num(e.get("cy")), num(e.get("r"))
+        start, end = num(e.get("start", 0)), num(e.get("end", 90))
+        if None in (cx, cy, r) or r <= 0 or None in (start, end):
+            raise SpecError(f"elements[{i}] arc 需要 cx/cy/正数 r 和数字 start/end（角度）")
+        el = {"kind": "arc", "cx": cx, "cy": cy, "r": r, "start": start, "end": end,
+              "label": str(e.get("label", "")), "role": role, "arrow": bool(e.get("arrow")),
+              "dashed": bool(e.get("dashed"))}
+    elif kind == "rows":
+        # 声明式排布：区域左上角 + 每行{cell_w,cell_h,gap,gap_v,cells}，坐标自动算
+        x, y = num(e.get("x")), num(e.get("y"))
+        if None in (x, y):
+            raise SpecError(f"elements[{i}] rows 需要数字 x/y（排布区域左上角）")
+        raw_rows = e.get("rows")
+        if not (isinstance(raw_rows, list) and 1 <= len(raw_rows) <= 20):
+            raise SpecError(f"elements[{i}] rows 需要 1~20 行：[{{cell_w, cell_h, gap, gap_v, cells}}]")
+        rows = []
+        for ri, r in enumerate(raw_rows):
+            cw, ch = num(r.get("cell_w")), num(r.get("cell_h"))
+            if None in (cw, ch) or cw <= 0 or ch <= 0:
+                raise SpecError(f"elements[{i}].rows[{ri}] 需要正数 cell_w / cell_h")
+            gap = num(r.get("gap")) or 0
+            gap_v = num(r.get("gap_v")) or 0
+            if gap < 0 or gap_v < 0:
+                raise SpecError(f"elements[{i}].rows[{ri}] gap / gap_v 不能为负")
+            cells = r.get("cells")
+            if not (isinstance(cells, list) and 1 <= len(cells) <= 60):
+                raise SpecError(f"elements[{i}].rows[{ri}] cells 需要 1~60 个")
+            rows.append((cw, ch, gap, gap_v, [item(c, f"elements[{i}].rows[{ri}].cells") for c in cells]))
+        el = {"kind": "rows", "x": x, "y": y, "rows": rows, "role": role}
+    elif kind == "dim":
+        # 尺寸标注线：from/to 两点间画箭头+数值+单位，label 自动放中间
+        f, t = e.get("from"), e.get("to")
+        if not xy(f) or not xy(t):
+            raise SpecError(f"elements[{i}] dim 的 from/to 写成 [x, y]")
+        if f == t:
+            raise SpecError(f"elements[{i}] dim 的 from 和 to 不能相同")
+        label = str(e.get("label", ""))
+        unit = str(e.get("unit", ""))
+        if label and unit:
+            label = f"{label} {unit}"
+        elif not label and unit:
+            label = unit
+        el = {"kind": "dim", "from": [num(f[0]), num(f[1])], "to": [num(t[0]), num(t[1])],
+              "label": label, "role": role, "width": num(e.get("width")) or 1.6}
+    elif kind == "hatch":
+        # 纹理填充：rect 区域内画斜线/点阵/波浪，用于区分钢板方向、余料、水面等
+        r = e.get("rect")
+        if not (isinstance(r, list) and len(r) == 4 and all(num(c) is not None for c in r)):
+            raise SpecError(f"elements[{i}] hatch 的 rect 写成 [x, y, w, h]")
+        if num(r[2]) <= 0 or num(r[3]) <= 0:
+            raise SpecError(f"elements[{i}] hatch 的 w/h 必须 > 0")
+        style = e.get("style", "lines")
+        if style not in ("lines", "dots", "waves"):
+            raise SpecError(f"elements[{i}] hatch 的 style 只能是 lines / dots / waves")
+        spacing = num(e.get("spacing")) or 12
+        if spacing <= 0:
+            raise SpecError(f"elements[{i}] hatch 的 spacing 必须 > 0")
+        el = {"kind": "hatch", "rect": [num(c) for c in r], "style": style, "spacing": spacing,
+              "color": e.get("color"), "role": role}
+    else:  # symbol
+        # 场景符号：车/人/旗/波浪，让示意更接近真实物体
+        if not xy(e.get("at")):
+            raise SpecError(f"elements[{i}] symbol 的 at 写成 [x, y]")
+        st = e.get("type")
+        if st not in ("car", "person", "flag", "wave"):
+            raise SpecError(f"elements[{i}] symbol 的 type 只能是 car / person / flag / wave")
+        scale = num(e.get("scale")) or 1
+        if scale <= 0:
+            raise SpecError(f"elements[{i}] symbol 的 scale 必须 > 0")
+        el = {"kind": "symbol", "at": [num(e["at"][0]), num(e["at"][1])], "type": st, "scale": scale,
+              "role": role}
+    return el, canvas_bbox(el)
+
+
+def draw_canvas(spec):
+    elems = spec.get("elements") or []
+    if not elems:
+        raise SpecError("canvas 需要 elements：[{kind, ...}]；kind 有 box/text/line/ellipse/polygon/arc")
+    width = num(spec.get("width")) or 760
+    if not width or not 400 <= width <= 1200:
+        raise SpecError("canvas 的 width 写在 400~1200 之间（默认 760）")
+    parsed = [parse_canvas_elem(e, i) for i, e in enumerate(elems)]
+    minx = min(b[0] for _, b in parsed)
+    miny = min(b[1] for _, b in parsed)
+    bw = max(max(b[2] for _, b in parsed) - minx, 1e-9)
+    bh = max(max(b[3] for _, b in parsed) - miny, 1e-9)
+    scale = min(1.0, (width - 48) / bw)
+    if bh * scale > 1400:
+        scale = min(scale, 1400 / bh)
+    head, top = header(spec, width)
+    parts, roles = [head, ARROW_DEF], set()
+    cy0 = top + 6
+    T = lambda x, y: ((width - bw * scale) / 2 + (x - minx) * scale, cy0 + (y - miny) * scale)
+    tsize = lambda s: max(9, s * scale)
+    for idx, (el, _) in enumerate(parsed):
+        k = el["kind"]
+        if k == "box":
+            x0, y0 = T(el["x"], el["y"])
+            x1, y1 = T(el["x"] + el["w"], el["y"] + el["h"])
+            roles.add(el["role"]) if el["role"] != "base" else None
+            parts.append(box(x0, y0, x1 - x0, y1 - y0, el["role"], rx=el["rx"] * scale))
+            if el["text"]:
+                parts.append(svg_text((x0 + x1) / 2, (y0 + y1) / 2, el["text"], tsize(el["size"]),
+                                      700 if el["role"] != "base" else 500, ROLE[el["role"]][1]))
+        elif k == "text":
+            x, y = T(*el["at"])
+            color = ROLE[el["role"]][1] if el["role"] != "base" else (el["color"] or INK)
+            roles.add(el["role"]) if el["role"] != "base" else None
+            parts.append(svg_text(x, y, el["text"], tsize(el["size"]), el["weight"], color, el["anchor"]))
+        elif k == "line":
+            (x0, y0), (x1, y1) = T(*el["from"]), T(*el["to"])
+            dash = ' stroke-dasharray="6 5"' if el["dashed"] else ""
+            stroke = ROLE[el["role"]][0] if el["role"] != "base" else INK_SOFT
+            sw = (el["width"] + 1) * scale if el["role"] != "base" else el["width"] * scale
+            roles.add(el["role"]) if el["role"] != "base" else None
+            mark = ""
+            if el["arrow"] in (True, "end", "both"):
+                mark += ' marker-end="url(#ah)"'
+            if el["arrow"] in ("both", "start"):
+                mark += ' marker-start="url(#ah)"'
+            parts.append(f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
+                         f'stroke="{stroke}" stroke-width="{sw:.1f}"{dash}{mark}/>')
+            if el["label"]:
+                parts.append(svg_text((x0 + x1) / 2, (y0 + y1) / 2 - 12, el["label"], tsize(12), 500, INK_SOFT))
+        elif k == "ellipse":
+            cx, cy = T(el["cx"], el["cy"])
+            rx, ry = el["rx"] * scale, el["ry"] * scale
+            roles.add(el["role"]) if el["role"] != "base" else None
+            parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" '
+                         f'fill="{ROLE[el["role"]][0]}" fill-opacity="{0.85 if el["role"] != "base" else 0.45}" '
+                         f'stroke="{INK}" stroke-width="1.4"/>')
+            if el["text"]:
+                parts.append(svg_text(cx, cy, el["text"], tsize(el["size"]),
+                                      700 if el["role"] != "base" else 500, ROLE[el["role"]][1]))
+        elif k == "polygon":
+            pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in (T(*p) for p in el["points"]))
+            roles.add(el["role"]) if el["role"] != "base" else None
+            dash = ' stroke-dasharray="6 5"' if el["dashed"] else ""
+            parts.append(f'<polygon points="{pts}" fill="{ROLE[el["role"]][0]}" '
+                         f'fill-opacity="{0.85 if el["role"] != "base" else 0.45}" '
+                         f'stroke="{INK}" stroke-width="1.4"{dash}/>')
+            if el["label"]:
+                cx = sum(p[0] for p in el["points"]) / len(el["points"])
+                cy = sum(p[1] for p in el["points"]) / len(el["points"])
+                x, y = T(cx, cy)
+                parts.append(svg_text(x, y, el["label"], tsize(el["size"]), 700, ROLE[el["role"]][1]))
+        elif k == "arc":
+            cx, cy = T(el["cx"], el["cy"])
+            r = el["r"] * scale
+            a0, a1 = math.radians(el["start"]), math.radians(el["end"])
+            x0, y0 = cx + r * math.cos(a0), cy + r * math.sin(a0)
+            x1, y1 = cx + r * math.cos(a1), cy + r * math.sin(a1)
+            span = (el["end"] - el["start"]) % 360 or 360
+            large = 1 if span > 180 else 0
+            sweep = 1 if el["end"] >= el["start"] else 0
+            dash = ' stroke-dasharray="6 5"' if el["dashed"] else ""
+            mark = ' marker-end="url(#ah)"' if el["arrow"] else ""
+            roles.add(el["role"]) if el["role"] != "base" else None
+            parts.append(f'<path d="M{x0:.1f} {y0:.1f} A{r:.1f} {r:.1f} 0 {large} {sweep} {x1:.1f} {y1:.1f}" '
+                         f'fill="none" stroke="{ROLE[el["role"]][0] if el["role"] != "base" else INK_SOFT}" '
+                         f'stroke-width="{2.4 if el["role"] != "base" else 1.6}"{dash}{mark}/>')
+            if el["label"]:
+                mid = math.radians((el["start"] + el["end"]) / 2)
+                parts.append(svg_text(cx + (r + 14) * math.cos(mid), cy + (r + 14) * math.sin(mid),
+                                      el["label"], tsize(12), 500, INK_SOFT))
+        elif k == "rows":
+            # 声明式排布：每行从左到右放 cell_w×cell_h 的格子，行内/行间间隔自动算坐标
+            cur_y = el["y"]
+            for cw, ch, gap, gap_v, cells in el["rows"]:
+                cur_x = el["x"]
+                for text, crole in cells:
+                    x0, y0 = T(cur_x, cur_y)
+                    x1, y1 = T(cur_x + cw, cur_y + ch)
+                    roles.add(crole) if crole != "base" else None
+                    parts.append(box(x0, y0, x1 - x0, y1 - y0, crole, rx=0))
+                    if text:
+                        parts.append(svg_text((x0 + x1) / 2, (y0 + y1) / 2, text, tsize(12),
+                                              700 if crole != "base" else 500, ROLE[crole][1]))
+                    cur_x += cw + gap
+                cur_y += ch + gap_v
+        elif k == "dim":
+            # 尺寸标注线：两端短竖线 + 主线 + 中间数值，label 自动放线中上方
+            (x0, y0), (x1, y1) = T(*el["from"]), T(*el["to"])
+            dx, dy = x1 - x0, y1 - y0
+            ln = math.hypot(dx, dy) or 1
+            nx, ny = -dy / ln, dx / ln
+            off = 6 + (tsize(12) if el["label"] else 0) / 2
+            mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+            parts.append(f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
+                         f'stroke="{INK_SOFT}" stroke-width="{el["width"] * scale:.1f}"/>')
+            for px, py in ((x0, y0), (x1, y1)):
+                parts.append(f'<line x1="{px - nx * 5:.1f}" y1="{py - ny * 5:.1f}" '
+                             f'x2="{px + nx * 5:.1f}" y2="{py + ny * 5:.1f}" '
+                             f'stroke="{INK_SOFT}" stroke-width="{el["width"] * scale:.1f}"/>')
+            if el["label"]:
+                lx = mx + nx * off
+                ly = my + ny * off
+                parts.append(svg_text(lx, ly, el["label"], tsize(12), 600, INK_SOFT))
+        elif k == "hatch":
+            # 纹理填充：clip 到矩形，画斜线/点阵/波浪
+            x0, y0 = T(el["rect"][0], el["rect"][1])
+            x1, y1 = T(el["rect"][0] + el["rect"][2], el["rect"][1] + el["rect"][3])
+            w, h = x1 - x0, y1 - y0
+            cid = f"h{idx}"
+            color = el["color"] or INK_SOFT
+            roles.add(el["role"]) if el["role"] != "base" else None
+            parts.append(f'<defs><clipPath id="{cid}"><rect x="{x0:.1f}" y="{y0:.1f}" '
+                         f'width="{w:.1f}" height="{h:.1f}"/></clipPath></defs>')
+            inner = []
+            sp = max(el["spacing"] * scale, 3)
+            if el["style"] == "lines":
+                n = int((w + h) / sp) + 2
+                for kk in range(n):
+                    xa = x0 - h + kk * sp
+                    inner.append(f'<line x1="{xa:.1f}" y1="{y1:.1f}" x2="{xa + h:.1f}" y2="{y0:.1f}" '
+                                 f'stroke="{color}" stroke-width="1.1"/>')
+            elif el["style"] == "dots":
+                for yy in range(int(y0 - sp / 2), int(y1), int(sp)):
+                    for xx in range(int(x0 - sp / 2), int(x1), int(sp)):
+                        inner.append(f'<circle cx="{xx:.1f}" cy="{yy:.1f}" r="{max(sp * 0.12, 1):.1f}" '
+                                     f'fill="{color}"/>')
+            else:  # waves
+                n = int(h / sp) + 1
+                amp = sp * 0.22
+                for kk in range(n):
+                    yy = y0 + kk * sp + sp / 2
+                    seg = int(w / (sp * 2)) + 1
+                    d = f"M{x0:.1f} {yy:.1f} " + " ".join(
+                        f"q{sp / 2:.1f} {amp:.1f} {sp:.1f} 0 t{sp:.1f} 0" for _ in range(seg))
+                    inner.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.1"/>')
+            parts.append(f'<g clip-path="url(#{cid})">{"".join(inner)}</g>')
+        else:  # symbol
+            x, y = T(*el["at"])
+            s = el["scale"]
+            roles.add(el["role"]) if el["role"] != "base" else None
+            stroke = ROLE[el["role"]][0] if el["role"] != "base" else INK_SOFT
+            if el["type"] == "car":
+                parts.append(f'<rect x="{x - 20 * s:.1f}" y="{y - 8 * s:.1f}" width="{40 * s:.1f}" '
+                             f'height="{16 * s:.1f}" rx="{3 * s:.1f}" fill="{ROLE[el["role"]][0] if el["role"] != "base" else FRAME}" '
+                             f'stroke="{stroke}" stroke-width="1.4"/>')
+                parts.append(f'<circle cx="{x - 12 * s:.1f}" cy="{y + 9 * s:.1f}" r="{3.5 * s:.1f}" fill="{INK}"/>')
+                parts.append(f'<circle cx="{x + 12 * s:.1f}" cy="{y + 9 * s:.1f}" r="{3.5 * s:.1f}" fill="{INK}"/>')
+            elif el["type"] == "person":
+                parts.append(f'<circle cx="{x:.1f}" cy="{y - 10 * s:.1f}" r="{5 * s:.1f}" fill="none" '
+                             f'stroke="{stroke}" stroke-width="1.4"/>')
+                parts.append(f'<line x1="{x:.1f}" y1="{y - 4 * s:.1f}" x2="{x:.1f}" y2="{y + 12 * s:.1f}" '
+                             f'stroke="{stroke}" stroke-width="1.4"/>')
+                parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x - 7 * s:.1f}" y2="{y + 5 * s:.1f}" '
+                             f'stroke="{stroke}" stroke-width="1.4"/>')
+                parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x + 7 * s:.1f}" y2="{y + 5 * s:.1f}" '
+                             f'stroke="{stroke}" stroke-width="1.4"/>')
+            elif el["type"] == "flag":
+                parts.append(f'<line x1="{x:.1f}" y1="{y - 16 * s:.1f}" x2="{x:.1f}" y2="{y + 10 * s:.1f}" '
+                             f'stroke="{stroke}" stroke-width="1.6"/>')
+                parts.append(f'<path d="M{x:.1f} {y - 16 * s:.1f} L{x + 14 * s:.1f} {y - 12 * s:.1f} '
+                             f'L{x:.1f} {y - 7 * s:.1f} Z" fill="{ROLE["key"][0]}" stroke="{stroke}" stroke-width="1"/>')
+            else:  # wave
+                for kk in range(3):
+                    yy = y - 6 * s + kk * 6 * s
+                    parts.append(f'<path d="M{x - 16 * s:.1f} {yy:.1f} q{8 * s:.1f} {4 * s:.1f} '
+                                 f'{16 * s:.1f} 0 t{16 * s:.1f} 0" fill="none" stroke="{stroke}" stroke-width="1.3"/>')
+    y = cy0 + bh * scale + 10
+    leg, y = legend(roles if spec.get("legend", True) else set(), width, y)
+    foot, y = footer(spec, width, y)
+    return wrap(width, y + 6, "".join(parts) + leg + foot)
+
+
 TEMPLATES = {"geometry": draw_geometry, "venn2": draw_venn2, "venn3": draw_venn3, "bar": draw_bar, "line": draw_line,
              "slots": draw_slots, "tree": draw_tree, "chain": draw_chain, "circle": draw_circle,
-             "cross": draw_cross, "grid": draw_grid, "gantt": draw_gantt}
+             "cross": draw_cross, "grid": draw_grid, "gantt": draw_gantt, "pie": draw_pie, "canvas": draw_canvas}
+
+
+
 
 TEXT_RE = re.compile(r'<text x="(-?[\d.]+)" y="(-?[\d.]+)" font-size="([\d.]+)" font-weight="\d+" fill="[^"]*" '
                      r'text-anchor="(\w+)" dominant-baseline="central">(.*?)</text>')

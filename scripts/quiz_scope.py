@@ -246,7 +246,7 @@ def source_name(module: str, slots: list[dict], date, difficulty=None) -> str:
 
 
 def scope_slots(scope, count, module="", *, conn=None, nodes=None, all_leaves=False, allocation_offset=0,
-                usage=None) -> list[dict]:
+                usage=None, db=None) -> list[dict]:
     if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 15:
         raise ValueError("专项配题数量须为 1–15")
     if isinstance(allocation_offset, bool) or not isinstance(allocation_offset, int) or allocation_offset < 0:
@@ -289,6 +289,16 @@ def scope_slots(scope, count, module="", *, conn=None, nodes=None, all_leaves=Fa
         return []
 
     pool = leaves(root)
+    referenced: set[str] = set()
+    if module == "数量关系":
+        # 数量只影响“同用量时谁先排”，不改变叶子总数与考点覆盖：
+        # 有同变式中等真题参照的叶子优先，抽不到再退回同考点参照。
+        try:
+            from quiz_quantity import REFERENCE_ROWS
+            referenced = {r["tag"] for r in REFERENCE_ROWS() if r["difficulty"] in {"easy", "mid"}}
+        except Exception:
+            referenced = set()
+    prefers = (lambda node: 0 if node["tag"] in referenced else 1) if referenced else (lambda node: 0)
     if not pool and root.get("referenceOnly") and not children.get(root["tag"]):
         root = nodes[fenbi_l3_of(root["tag"])]
         pool = leaves(root)
@@ -297,17 +307,36 @@ def scope_slots(scope, count, module="", *, conn=None, nodes=None, all_leaves=Fa
     if all_leaves:
         count = len(pool)
     else:
-        if usage is not None and count < len(pool):
+        from coverage_priority import tag_boosts
+        coverage = tag_boosts([node['tag'] for node in pool], conn=conn, db=db) if len(pool) > 1 else {}
+        active = any(item['multiplier'] > 1 for item in coverage.values())
+        if active:
+            offset = allocation_offset % len(pool)
+            pool = pool[offset:] + pool[:offset]
+            weights = {n['tag']: coverage.get(n['tag'], {}).get('multiplier', 1) for n in pool}
+            # 既有生成量负责轮换，实际首次作答量只负责补漏系数的衰减。
+            pool.sort(key=lambda n: (((usage or {}).get(n['tag'], 0) + 1) / weights[n['tag']], prefers(n)))
+            pool = pool[:count]
+        elif usage is not None and count < len(pool):
             order = {node["tag"]: index for index, node in enumerate(pool)}
-            pool = sorted(pool, key=lambda node: (usage.get(node["tag"], 0), order[node["tag"]]))
-        offset = allocation_offset % len(pool)
-        pool = pool[offset:] + pool[:offset]
-        pool = pool[:count]
+            pool = sorted(pool, key=lambda node: (usage.get(node["tag"], 0), prefers(node), order[node["tag"]]))
+        if not active:
+            offset = allocation_offset % len(pool)
+            pool = pool[offset:] + pool[:offset]
+            pool = pool[:count]
     base, extra = divmod(count, len(pool))
-    slots = [{"tag": node["tag"], "count": base + (i < extra),
+    allocations = [base + (i < extra) for i in range(len(pool))]
+    if not all_leaves and active:
+        allocations = [base] * len(pool)
+        for _ in range(extra):
+            pick = min(range(len(pool)), key=lambda i: (
+                ((usage or {}).get(pool[i]['tag'], 0) + allocations[i] + 1) / weights[pool[i]['tag']]))
+            allocations[pick] += 1
+    slots = [{"tag": node["tag"], "count": allocations[i],
              "scope_tag": root["tag"], "scope_title": scope_title(root, nodes),
              "topic_title": nodes.get(fenbi_l3_of(node["tag"]), {}).get("title"),
              "display_title": node["title"],
+             **({'coverage_priority': coverage[node['tag']]} if not all_leaves and node['tag'] in coverage else {}),
              **({"definition": node["definition"]} if node.get("definition") else {}),
              **({"content_revision": node["content_revision"]} if node.get("content") else {})}
             for i, node in enumerate(pool)]

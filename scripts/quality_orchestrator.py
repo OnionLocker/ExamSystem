@@ -188,13 +188,19 @@ option_tests只包含题面实际存在的A、B、C、D四个键，禁止添加E
 
 ZILIAO_QUALITY_RULES = """
 本次每次只审一篇资料的题目。必须检查全部题目，不相信标答、family、difficulty或命题配额已经正确。
+广东仿真须同时核对题干、选项和解题动作：不要求每篇末题综合判断，不要求问法跨篇不同，同篇可有两道查找/文字理解。
+检查题干空格与单位衔接、必要统计口径是否保留，拒绝问号后追加空括号。排序/比较可用冒号。
+数值选项允许整数、成数或小数，不统一要求3%间距；计数选项不得超过实际对象数；升降幅度题须两方向成对。
+有data_source时独立核对文字/图表/结合的实际必要取数，不相信命题者自报；若正文就能独立作答，不得判作图表依赖。
+以上任一不符写入design_check的ok=false及具体原因，禁止只用“像省考”空话放行。
 每题额外返回 material_consistent、slot_match、actual_family、actual_difficulty、difficulty_reason、claim_checks。
 material_consistent：正文、图表总分项/增长/单位/范围是否自洽，若错须false且issues给具体数据。
 slot_match：按实际解题动作核对requested_slot的family、主标签和brief；classic按主标签和brief。
 actual_family取 detail/share_add/growth/base_share/avg_cmp/mix_pull/judge/chart_match：
 detail仅定位/读数/分类或文字理解（资料未提及、原因不包括），不计算平均、增量、比重；四陈述混合判断归judge。
-share_add为现期比重、倍数/比值或简单加减；growth为增长量/增长率/百分点差/间隔增长率/差值增长率/假设推算/累计与当期；
-base_share为基期量/两期比重变化；avg_cmp为平均数/平均数增长/平均数差值/年均增长/跨项比较/计数/排序；
+share_add为现期或基期比重、倍数/比值或简单加减；基期比重反推（base-period-share，A/B×(1+b)/(1+a)）仍归share_add，不因先反推基期而归base_share；
+growth为增长量/增长率/百分点差/间隔增长率/差值增长率/假设推算/累计与当期；
+base_share为独立求基期量或两期比重变化（比重差/升降），不含求单一基期比重；avg_cmp为平均数/平均数增长/平均数差值/年均增长/跨项比较/计数/排序；
 mix_pull为混合增长率/拉动/增量占比（贡献率）；chart_match为四个选项都是图、选出最能反映某组数据的图。
 不要把所有读图题都算detail。requested_slot.kind_label是本题必须考的具体题型，slot_match须同时核对。
 每个干扰项须对应可复现的错误算法且解析写出算式，空话（计算失误/估算误差）判不通过；
@@ -447,8 +453,8 @@ def public_question(question: dict, include_answer: bool = False) -> dict:
         "tags": question.get("tags") or [],
     }
     # 资料分析题的可作答事实在 material_id 对应的材料里；不带材料审查会把整套题误判为缺数据。
-    if question.get("material_content"):
-        result["material"] = question["material_content"]
+    if question.get("material_content") or question.get("material_figure") or question.get("material_images"):
+        result["material"] = question.get("material_content") or ""
         result["material_images"] = question.get("material_images") or []
         result["figure"] = question.get("material_figure") or {}
     if include_answer:
@@ -457,6 +463,8 @@ def public_question(question: dict, include_answer: bool = False) -> dict:
         result["difficulty"] = question.get("difficulty")
         result["family"] = question.get("family")
         result["requested_slot"] = question.get("requested_slot") or {}
+        if question.get("data_source"):
+            result["data_source"] = question["data_source"]
     return result
 
 

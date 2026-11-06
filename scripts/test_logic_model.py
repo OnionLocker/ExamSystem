@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import unittest
+import copy
 
 import logic_model as lm
 
@@ -26,6 +27,92 @@ ARRANGE = {
     "options": {"A": "丁 == 1", "B": "甲 == 4", "C": "丙 == 4", "D": "乙 == 2"},
     "ask": "must_true",
 }
+
+STRUCTURE = {
+    'vars': {name: ['bool'] for name in ('P', 'Q')},
+    'ask': 'same_structure', 'constraints': ['implies(P,Q)', 'Q'], 'conclusion': 'P',
+    'options': {'A': 'Q and implies(P,Q)', 'B': 'implies(P,Q) and P',
+                'C': 'implies(Q,P) and P', 'D': 'implies(P,Q) and not P'},
+    'option_conclusions': {'A': 'P', 'B': 'Q', 'C': 'Q', 'D': 'not Q'},
+}
+
+
+class StructureModelTest(unittest.TestCase):
+    def test_only_if_and_if_can_produce_the_same_error(self):
+        result = lm.check(STRUCTURE, 'A')
+        self.assertEqual(result['correct'], ['A', 'C'])
+        self.assertEqual(result['verdict'], 'REJECT')
+        self.assertIn('答案不唯一', result['issues'][0])
+
+    def test_correcting_c_to_contraposition_leaves_only_a(self):
+        fixed = copy.deepcopy(STRUCTURE)
+        fixed['options']['C'] = 'implies(Q,P) and not P'
+        fixed['option_conclusions']['C'] = 'not Q'
+        self.assertEqual(lm.check(fixed, 'A')['verdict'], 'PASS')
+        self.assertIn('满足设问的是 A', lm.check(fixed, 'B')['issues'][0])
+
+    def test_renaming_order_and_equivalent_connectives_do_not_hide_duplicates(self):
+        changed = copy.deepcopy(STRUCTURE)
+        changed['options']['A'] = 'not not Q and (not P or Q)'
+        changed['options']['C'] = 'P and implies(not P, not Q)'
+        self.assertEqual(lm.check(changed, 'A')['correct'], ['A', 'C'])
+        renamed = copy.deepcopy(STRUCTURE)
+        renamed['vars'] = {name: ['bool'] for name in ('P', 'Q', 'X', 'Y')}
+        renamed['options']['C'] = 'Y and implies(X,Y)'
+        renamed['option_conclusions']['C'] = 'X'
+        self.assertEqual(lm.check(renamed, 'A')['correct'], ['A', 'C'])
+
+    def test_categorical_syllogism_preserves_quantifiers_and_direction(self):
+        formal = {'vars': {name: ['bool'] for name in ('P', 'Q', 'R')}, 'ask': 'same_structure',
+                  'constraints': ['all(P,Q)', 'all(Q,R)'], 'conclusion': 'all(P,R)',
+                  'options': {'A': 'all(R,P) and all(Q,R)', 'B': 'all(P,Q) and all(R,Q)',
+                              'C': 'some(P,Q) and all(Q,R)', 'D': 'all(P,Q) and all(Q,R)'},
+                  'option_conclusions': {'A': 'all(Q,P)', 'B': 'all(P,R)',
+                                         'C': 'all(P,R)', 'D': 'some(P,R)'}}
+        self.assertEqual(lm.check(formal, 'A')['correct'], ['A'])
+
+    def test_category_symbols_accept_any_declared_values_and_call_style_connectives(self):
+        formal = {'vars': [{'name': 'A', 'values': ['domain']}, {'name': 'B', 'values': ['超出容量的设施']},
+                           {'name': 'C', 'values': ['true', 'false']}], 'ask': 'same_structure',
+                  'constraints': ['all(A, B)', 'all(B, C)'], 'conclusion': 'all(A, C)',
+                  'options': {'A': 'some(A, B) and all(B, C)', 'B': 'and(all(A, B), all(B, C))',
+                              'C': 'all(B, A) and all(B, C)', 'D': 'all(A, B) and all(C, B)'},
+                  'option_conclusions': {'A': 'some(A, C)', 'B': 'all(A, C)', 'C': 'all(A, C)', 'D': 'all(A, C)'}}
+        self.assertEqual(lm.check(formal, 'B')['verdict'], 'PASS')
+        disjunctive = copy.deepcopy(STRUCTURE)
+        disjunctive['constraints'] = ['or(P, Q)', 'not(Q)']
+        disjunctive['options'] = {'A': 'and(or(P, Q), not(P))', 'B': 'P or Q and not Q',
+                                  'C': 'implies(P, Q) and P', 'D': '(P or Q) and not Q'}
+        disjunctive['option_conclusions'] = {'A': 'Q', 'B': 'P', 'C': 'Q', 'D': 'Q'}
+        self.assertEqual(lm.check(disjunctive, 'A')['correct'], ['A'])
+
+    def test_missing_malformed_and_unsafe_structures_are_rejected(self):
+        for patch in ({'option_conclusions': {}}, {'constraints': []}, {'conclusion': None},
+                      {'vars': {str(n): ['bool'] for n in range(7)}},
+                      {'vars': {f'P{n}': ['bool'] for n in range(7)}},
+                      {'constraints': ["__import__('os')"]}, {'constraints': ['P.real']},
+                      {'constraints': ['unknown']}, {'constraints': ['implies(P)']},
+                      {'constraints': ['P' * 501]}, {'background': ['P']}):
+            with self.subTest(patch=patch):
+                self.assertEqual(lm.check({**STRUCTURE, **patch}, 'A')['verdict'], 'REJECT')
+
+    def test_categorical_negation_and_contraposition_cannot_hide_second_match(self):
+        names = {'P','Q','R'}
+        signature = lm.structure_signature(['all(P,Q)','some(P,R)'],'some(Q,R)',names)
+        self.assertEqual(signature, lm.structure_signature(
+            ['not some(P,not Q)','not all(P,not R)'],'not all(Q,not R)',names))
+        self.assertEqual(signature, lm.structure_signature(
+            ['all(not Q,not P)','some(R,P)'],'some(R,Q)',names))
+        self.assertNotEqual(signature, lm.structure_signature(
+            ['all(Q,P)','some(P,R)'],'some(Q,R)',names))
+
+    def test_new_structure_contract_cannot_fall_back_to_model_only(self):
+        q = {'tags': ['判断推理-逻辑判断-论证结构'], 'answer': 'A', 'question_type': 'single'}
+        self.assertIsNone(lm.check_question(q))
+        self.assertEqual(lm.check_question(q, require_structure=True)['verdict'], 'REJECT')
+        self.assertEqual(lm.check_question({**q, 'formal': STRUCTURE})['verdict'], 'REJECT')
+        self.assertEqual(lm.check_question({**q, 'tags': ['判断推理-逻辑判断-翻译推理'],
+                                          'formal': STRUCTURE})['verdict'], 'REJECT')
 
 
 class LogicModelTest(unittest.TestCase):
@@ -65,14 +152,20 @@ class LogicModelTest(unittest.TestCase):
                   "target": "count(甲, 乙, 丙, 丁)", "options": {"A": "1", "B": "2", "C": "3", "D": "4"}, "ask": "max"}
         self.assertEqual(lm.check(formal, "C", depth=False)["verdict"], "PASS")
 
-    def test_depth_rejects_padding_and_spares_background(self):
+    def test_condition_deletion_is_diagnostic_not_a_difficulty_proof(self):
         padded = {**ARRANGE, "constraints": ARRANGE["constraints"] + ["甲 != 2 or 甲 != 3", "丙 != 0"]}
         out = lm.check(padded, "A")
-        self.assertIn("凑数", out["issues"][0])
+        self.assertEqual(out['verdict'], 'PASS', out)
+        self.assertIn(len(padded['constraints']) - 1, out['redundant'])
         tight = {**ARRANGE, "background": ["distinct(甲, 乙, 丙, 丁)"], "constraints": ARRANGE["constraints"][1:]}
         self.assertEqual(lm.check(tight, "A")["verdict"], "PASS", lm.check(tight, "A"))
         one_step = {**TRANSLATION, "background": ["implies(证书, 考核)"], "constraints": ["not 考核"]}
-        self.assertIn("只靠 1 个条件", lm.check(one_step, "A")["issues"][0])
+        self.assertEqual(lm.check(one_step, "A")["verdict"], 'PASS')
+        duplicated = {**TRANSLATION, 'constraints': TRANSLATION['constraints'] * 2}
+        diagnosed = lm.check(duplicated, 'A')
+        self.assertEqual(diagnosed['verdict'], 'PASS')
+        self.assertEqual(len(diagnosed['redundant']), len(duplicated['constraints']))
+        self.assertNotEqual(lm.solve({**duplicated, 'constraints': ['True']})['correct'], ['A'])
 
     def test_rejects_unsafe_or_malformed(self):
         for bad, needle in [({**TRANSLATION, "constraints": ["__import__('os')"]}, "只能调用"),

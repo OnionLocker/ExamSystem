@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from logic_model import STRUCTURE_POLICY
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,11 +24,14 @@ from kaodian_taxonomy import (
     validate_ziliao_paper_answers,
     validate_ziliao_variety,
 )
-from normalize_ai_batch import generated_questions, normalize_batch, validate_daily_paper_order
+from normalize_ai_batch import (ANSWER_SPREAD_LIMIT, generated_questions, normalize_batch,
+                                 validate_daily_paper_order)
 from panduan_pack import _blob as _kepui_blob
 from panduan_pack import is_kepui_paper, is_panduan_paper, kepui_bucket, validate_kepui_paper, validate_panduan_paper
 from reference_style import has_images, match_level
 from yanyu_variety import validate_yanyu_fills
+from quiz_verbal import FILL_OPTION_POLICY, fill_option_issues, VERBAL_QUALITY_POLICY, verbal_quality_issues
+from quiz_quantity import CALIBRATION_POLICY, TRAINING_POLICY, STEM_POLICY, REFERENCE_POLICIES, quantity_review_issues
 from ziliao_tracks import (
     TRACK_GD,
     material_realism_errors,
@@ -50,6 +54,9 @@ LEGACY_VERSIONS = {1, 2}
 LITE_VERSION = 10
 # 程序出图题（figure_quiz.py）：答案由题型族判题器只看图核对，见 scripts/figure_families/
 FIGURE_VERSION = 11
+# DSH 自写资料分析（ziliao_dsh_paper.py）：材料与题目由 DSH 写，盲解/考官由 DSH 子 agent 出证据，
+# 闸门只做指纹核对与机械校验，不请求外部模型。
+DSH_ZILIAO_VERSION = 12
 RECEIPT = ".gate.json"
 QUANTITY_HARD_POLICY = "mid-or-hard-v1"
 HARD_POLICY = "mid-or-hard-v2"
@@ -57,6 +64,11 @@ HARD_POLICY_MODULES = {"言语理解与表达"}
 VERBAL_PRACTICE_POLICY = "knowledge-first-v1"
 POLICY_PRACTICE_POLICY = "source-knowledge-first-v1"
 REASONING_PRACTICE_POLICY = "logic-knowledge-first-v1"
+GD_EXAM_POLICY = "gd-exam-standard-v1"
+# 2026-11-05 用同一套审核给粤2024—2026真题判档：言语仅9%、逻辑仅24%两位都评mid，模型自评easy不代表比真卷简单。
+# v2（言语、文字判断）放行 easy/mid，拦 hard；考官改为对照同题型真题判断是否明显更直接。
+GD_EXAM_POLICY_V2 = "gd-exam-standard-v2"
+GD_EXAM_POLICIES = {GD_EXAM_POLICY, GD_EXAM_POLICY_V2}
 
 
 def current_hard_policy(module: str) -> str | None:
@@ -65,7 +77,30 @@ def current_hard_policy(module: str) -> str | None:
     return QUANTITY_HARD_POLICY if module == "数量关系" else VERBAL_PRACTICE_POLICY if module == "言语理解与表达" else None
 
 
+def adjudication_ok(item: dict, answer: str) -> bool:
+    """盲解与标答不一致时，裁决官须判 key 并具体反驳盲解所选项；闸门与审核共用。"""
+    ruling = item.get("adjudication") if isinstance(item, dict) else None
+    blind = (item or {}).get("blind") or {}
+    return (isinstance(ruling, dict) and ruling.get("verdict") == "key"
+            and ruling.get("blind_answer") == blind.get("answer") and blind.get("answer") != answer
+            and all(isinstance(ruling.get(k), str) and len(ruling[k].strip()) >= 10 for k in ("refute_blind", "key_reason")))
+
+
 def lite_allowed_tiers(tier: str, category: str = "", policy: str | None = None) -> tuple[str, ...]:
+    if category == '数量关系' and policy == TRAINING_POLICY:
+        return ('easy',) if tier == 'easy' else ('easy', 'mid') if tier in {'mid', 'auto'} else ()
+    if category == '数量关系' and policy == CALIBRATION_POLICY:
+        return ('easy', 'mid', 'hard')
+    if policy == GD_EXAM_POLICY_V2:
+        return ("easy", "mid") if tier in {"mid", "auto"} else (tier,)
+    if policy == GD_EXAM_POLICY:
+        # 2026-11-06 用户确认（全模块，不只是政治/常识）：按盲解官与考官的实际评级入库，
+        # 声明 mid 收 easy+mid，声明 hard 收 mid+hard；不因“评得比声明容易”反复退题。
+        if tier in {"mid", "auto"}:
+            return ("easy", "mid")
+        if tier == "hard":
+            return ("mid", "hard")
+        return (tier,)
     if category == '判断推理' and policy == REASONING_PRACTICE_POLICY:
         return ("easy", "mid", "hard")
     if category in {'政治理论', '常识判断'} and policy == POLICY_PRACTICE_POLICY:
@@ -290,7 +325,7 @@ def validate_batch_constraints(manifest: dict, questions: list[dict]) -> None:
                 raise ValueError(f"第{index}题主标签与 slot_plan 不一致")
             tier = slot.get("difficulty") or manifest.get("difficulty_tier") or "mid"
             generation = manifest.get("generation", {})
-            if tier == "auto":
+            if tier == "auto" and generation.get('exam_difficulty_policy') not in {*GD_EXAM_POLICIES, TRAINING_POLICY}:
                 if question.get("category") != "数量关系" and not (question.get("category") == "言语理解与表达"
                         and generation.get("verbal_difficulty_policy") == VERBAL_PRACTICE_POLICY) and not (
                         question.get('category') in {'政治理论', '常识判断'} and
@@ -303,7 +338,7 @@ def validate_batch_constraints(manifest: dict, questions: list[dict]) -> None:
                 continue
             level = question.get("difficulty")
             actual = {2: "easy", 3: "mid", 4: "hard"}.get(level) if type(level) is int else None
-            policy = generation.get('reasoning_difficulty_policy') or generation.get('policy_difficulty_policy') or generation.get("verbal_difficulty_policy", generation.get("hard_difficulty_policy", generation.get("quantity_hard_policy")))
+            policy = generation.get('exam_difficulty_policy') or generation.get('reasoning_difficulty_policy') or generation.get('policy_difficulty_policy') or generation.get("verbal_difficulty_policy", generation.get("hard_difficulty_policy", generation.get("quantity_hard_policy")))
             if actual is None or actual not in lite_allowed_tiers(tier, question.get("category"), policy):
                 raise ValueError(f"第{index}题难度与 slot_plan 不一致")
     image_count = sum(bool(all_image_paths_for_question(question)) for question in generated)
@@ -317,10 +352,10 @@ def validate_batch_constraints(manifest: dict, questions: list[dict]) -> None:
     for question in generated:
         answer = str(question.get("answer") or "").upper()
         answers[answer] = answers.get(answer, 0) + 1
-    max_per_letter = int(constraints.get("answer_max_per_letter") or len(generated))
-    min_letters = int(constraints.get("answer_min_letters") or 1)
-    if answers and (max(answers.values()) > max_per_letter or len(answers) < min_letters):
-        raise ValueError(f"答案位置分布不符合 batch_constraints：{answers}")
+    min_letters = int(constraints.get("answer_min_letters") or min(4, len(generated)))
+    spread = max(answers.values()) - min(answers.values()) if answers else 0
+    if answers and (spread >= ANSWER_SPREAD_LIMIT or len(answers) < min_letters):
+        raise ValueError(f"答案位置分布不符合 batch_constraints：{answers}（最多与最少相差 {spread}，须小于 {ANSWER_SPREAD_LIMIT}）")
 
     validate_daily_paper_order(str(manifest.get("batch_id") or ""), questions)
 
@@ -422,7 +457,8 @@ def validate_system_quality(batch_dir: Path, evidence: dict, ids: list[str]) -> 
             raise ValueError(f"系统风格质量检查未通过：{qid}")
 
 
-def lite_necessity_claims(question: dict, *, verbal=False, usage_v2=False, verbal_all=False, reasoning=False) -> list[str]:
+def lite_necessity_claims(question: dict, *, verbal=False, usage_v2=False, verbal_all=False, reasoning=False,
+                          verbal_order=False) -> list[str]:
     pattern = r"只能|必须|必然"
     if verbal and question.get('category') == '言语理解与表达':
         pattern += r"|不能|不(?:能|可)(?:用|与|搭配)|搭配不当|语法(?:错误|不合)|专指|仅(?:用于|指)"
@@ -430,7 +466,8 @@ def lite_necessity_claims(question: dict, *, verbal=False, usage_v2=False, verba
             pattern += r"|多用于|通常(?:用于|用来|指)|适用(?:对象|范围)|为(?:中性|褒义|贬义)词"
     return list(dict.fromkeys(
         sentence.strip() for sentence in re.split(r"[。！？；;\n]" if reasoning else r"[。！？\n]", str(question.get("analysis") or ""))
-        if sentence.strip() and (reasoning and question.get('category') == '判断推理'
+        if sentence.strip() and (verbal_order and any('语句排序' in tag for tag in question.get('tags') or [])
+                                or reasoning and question.get('category') == '判断推理'
                                 or verbal_all and question.get('category') == '言语理解与表达' or re.search(pattern, sentence))
     ))
 
@@ -466,15 +503,15 @@ def lite_reasoning_issues(blind: dict, examiner: dict, tier: str, claims: list[s
 
 
 def formal_issues(question: dict, examiner: dict) -> list[str]:
-    """演绎题的形式化判定由闸门亲自重跑，不采信记录里的结论。"""
-    from logic_model import check, family_of
-    if family_of((question.get('tags') or [''])[0]) != 'deduction' or question.get('question_type', 'single') != 'single':
-        return ['只有演绎类单选题可用形式化判定代替逐句核查']
+    """演绎题和结构题均由闸门重判，不采信记录里的结论。"""
+    from logic_model import check_question
+    result = check_question(question)
+    if result is None:
+        return ['只有演绎或结构类单选题可用形式化判定代替逐句核查']
     if examiner.get('formal') != question.get('formal'):
         return ['复核记录的形式化与题目自带的不一致']
     if examiner.get('formal_ok') is not True or not str(examiner.get('formal_reason') or '').strip():
         return ['考官未确认形式化忠实于题面']
-    result = check(examiner.get('formal'), question.get('answer'))
     return [] if result['verdict'] == 'PASS' else ['形式化重判未通过：' + '；'.join(result['issues'])]
 
 
@@ -482,16 +519,27 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
     if evidence.get("kind") != "examsystem-lite-review":
         raise ValueError("轻量复核证据 kind 错误")
     version = evidence.get("version", 1)
-    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6, 7, 8, 9}:
+    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}:
         raise ValueError("轻量复核证据版本不支持")
     manifest = read_json(batch_dir / "manifest.json")
     generation = manifest.get("generation", {})
+    exam_policy = generation.get('exam_difficulty_policy')
+    if (exam_policy is not None and exam_policy not in {*GD_EXAM_POLICIES, *REFERENCE_POLICIES}
+            or evidence.get('exam_difficulty_policy') != exam_policy):
+        raise ValueError('广东省考难度策略与复核记录不一致')
+    if exam_policy in REFERENCE_POLICIES and any(q.get('category') != '数量关系' for q in read_json(batch_dir / 'questions.json')):
+        raise ValueError('数量真题校准策略仅适用于数量关系')
     reasoning_policy = generation.get('reasoning_difficulty_policy')
-    if (reasoning_policy is not None and (reasoning_policy != REASONING_PRACTICE_POLICY or version != 9)
+    if (reasoning_policy is not None and (reasoning_policy != REASONING_PRACTICE_POLICY or version not in {9, 10})
             or evidence.get('reasoning_difficulty_policy') != reasoning_policy
-            or version == 9 and (reasoning_policy != REASONING_PRACTICE_POLICY or any(
+            or version in {9, 10} and (reasoning_policy != REASONING_PRACTICE_POLICY or any(
                 generation.get(k) is not None for k in ('policy_difficulty_policy', 'verbal_difficulty_policy', 'hard_difficulty_policy', 'quantity_hard_policy')))):
         raise ValueError('文字判断训练策略与复核版本不一致')
+    structure_policy = generation.get('logic_structure_policy')
+    if (structure_policy is not None and (structure_policy != STRUCTURE_POLICY or version != 10)
+            or evidence.get('logic_structure_policy') != structure_policy
+            or version == 10 and structure_policy != STRUCTURE_POLICY):
+        raise ValueError('逻辑结构策略与复核版本不一致')
     policy_training = generation.get('policy_difficulty_policy')
     if (policy_training is not None and (policy_training != POLICY_PRACTICE_POLICY or version != 8)
             or evidence.get('policy_difficulty_policy') != policy_training
@@ -510,7 +558,15 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
         raise ValueError("言语训练策略与复核记录不一致")
     if version == 7 and (verbal_policy != VERBAL_PRACTICE_POLICY or generation.get("hard_difficulty_policy") is not None):
         raise ValueError("新版言语复核须使用知识点训练策略")
-    policy = reasoning_policy or verbal_policy or generation.get("hard_difficulty_policy", generation.get("quantity_hard_policy"))
+    fill_policy = generation.get('fill_option_policy')
+    if (fill_policy is not None and (fill_policy != FILL_OPTION_POLICY or version != 7)
+            or evidence.get('fill_option_policy') != fill_policy):
+        raise ValueError('逻辑填空选项审核策略与复核记录不一致')
+    verbal_quality = generation.get('verbal_quality_policy')
+    if (verbal_quality is not None and (verbal_quality != VERBAL_QUALITY_POLICY or version != 7)
+            or evidence.get('verbal_quality_policy') != verbal_quality):
+        raise ValueError('言语选项与排序核查策略不一致')
+    policy = exam_policy or reasoning_policy or verbal_policy or generation.get("hard_difficulty_policy", generation.get("quantity_hard_policy"))
     if evidence.get("batch_id") != manifest.get("batch_id"):
         raise ValueError("轻量复核 batch_id 不一致")
     _review_model = str(evidence.get("model") or "").lower()
@@ -528,7 +584,7 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
     if set(results) != set(ids):
         raise ValueError("轻量复核未覆盖全部生成题")
     questions = read_json(batch_dir / "questions.json")
-    if version == 9 and any(q.get('category') != '判断推理' or q.get('sub_category') != '逻辑判断' for q in questions):
+    if version in {9, 10} and any(q.get('category') != '判断推理' or q.get('sub_category') != '逻辑判断' for q in questions):
         raise ValueError('文字判断训练策略仅适用于逻辑判断')
     if version == 8 and any(q.get('category') not in {'政治理论', '常识判断'} for q in questions):
         raise ValueError('原文训练策略仅适用于政治常识')
@@ -544,6 +600,7 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
         if not isinstance(slots, list) or not slots:
             raise ValueError("新版轻量复核缺少 slot_plan")
         tiers = []
+        per_item = []
         for slot in slots:
             if not isinstance(slot, dict) or type(slot.get("count")) is not int or slot["count"] < 1:
                 raise ValueError("slot_plan 的 count 须为正整数")
@@ -551,10 +608,11 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
             if not isinstance(tier, str) or tier not in {"easy", "mid", "hard", "auto"}:
                 raise ValueError("slot_plan 缺少有效难度档位")
             tiers.extend([tier] * slot["count"])
+            per_item.extend([slot] * slot['count'])
         if len(tiers) != len(questions):
             raise ValueError("难度槽位与题量不一致")
-        for question, tier in zip(questions, tiers):
-            if tier == "auto" and question.get("category") != "数量关系" and version not in {7, 8, 9}:
+        for question, tier, slot in zip(questions, tiers, per_item):
+            if tier == "auto" and question.get("category") != "数量关系" and version not in {7, 8, 9, 10}:
                 raise ValueError("auto 难度仅适用于数量关系或新版言语、文字判断、政治常识练习")
             if question.get("category") in {"政治理论", "常识判断"}:
                 continue  # Grounded questions have their own per-option source checks below.
@@ -563,27 +621,47 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
             blind, examiner = item.get("blind"), item.get("examiner")
             if not isinstance(blind, dict) or not isinstance(examiner, dict):
                 raise ValueError(f"轻量复核角色记录缺失：{qid}")
-            if tier == "auto" and version not in {7, 9} and question.get("difficulty") != {
+            if exam_policy in REFERENCE_POLICIES:
+                style_errors = quantity_review_issues(question, examiner, slot, exam_policy,
+                    short_stem=manifest['generation'].get('quantity_stem_policy') == STEM_POLICY)
+                if style_errors:
+                    raise ValueError(f'数量校准未通过：{qid}：' + '；'.join(style_errors))
+            if tier == "auto" and exam_policy not in REFERENCE_POLICIES and version not in {7, 9, 10} and question.get("difficulty") != {
                 "easy": 2, "mid": 3, "hard": 4,
             }.get(examiner.get("actual_difficulty")):
                 raise ValueError(f"实际难度与考官评级不一致：{qid}")
-            claims = lite_necessity_claims(question, verbal=version >= 4, usage_v2=version >= 5, verbal_all=version == 6, reasoning=version == 9)
+            claims = lite_necessity_claims(question, verbal=version >= 4, usage_v2=version >= 5,
+                                           verbal_all=version == 6, reasoning=version in {9, 10},
+                                           verbal_order=bool(verbal_quality))
             if examiner.get("necessity_claims") != claims:
                 raise ValueError(f"必要性断言原句与解析不一致：{qid}")
             errors = lite_reasoning_issues(blind, examiner, tier, claims, question.get("category"), policy)
-            formal_judged = version == 9 and examiner.get('formal_check') is not None
+            if fill_policy:
+                errors.extend(fill_option_issues(question, examiner.get('option_group_check'), tier))
+            if verbal_quality:
+                errors.extend(verbal_quality_issues(question, examiner))
+            formal_judged = version in {9, 10} and examiner.get('formal_check') is not None
+            if version == 10:
+                from logic_model import check_question, family_of
+                if family_of((question.get('tags') or [''])[0]) == 'structure':
+                    judged = check_question(question, require_structure=True)
+                    errors.extend(judged['issues'])
+                    if not formal_judged:
+                        errors.append('结构题缺少程序核验记录')
             if formal_judged:
                 errors += formal_issues(question, examiner)
-            elif version == 9 or version >= 4 and question.get('category') == '言语理解与表达':
+            formal_deduction = (formal_judged and isinstance(question.get('formal'), dict)
+                                and question['formal'].get('ask') != 'same_structure')
+            if not formal_deduction and (version in {9, 10} or version >= 4 and question.get('category') == '言语理解与表达'):
                 errors += lite_reasoning_issues(blind, {**examiner, 'necessity_checks': examiner.get('usage_checks')},
                                                 tier, claims, question['category'], policy)
-            if version == 9 and not formal_judged:
+            if version in {9, 10} and not formal_deduction:
                 check = examiner.get('question_check')
                 if not isinstance(check, dict) or check.get('valid') is not True or not str(check.get('reason') or '').startswith('PASS'):
                     errors.append('独立题面核查缺失或未通过')
             if errors:
                 raise ValueError(f"轻量推导核验失败：{qid}：" + "；".join(errors))
-            if version in {7, 9} or lite_allowed_tiers(tier, question.get("category"), policy) == ("mid", "hard"):
+            if exam_policy in REFERENCE_POLICIES or version in {7, 9, 10} or lite_allowed_tiers(tier, question.get("category"), policy) == ("mid", "hard"):
                 actual_level = min({"easy": 2, "mid": 3, "hard": 4}[role["actual_difficulty"]]
                                    for role in (blind, examiner))
                 if question.get("difficulty") != actual_level:
@@ -592,7 +670,8 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
         if str(item.get("verdict") or "").upper() != "PASS":
             raise ValueError(f"轻量复核未通过：{qid}")
         blind = item.get("blind") or {}
-        if item.get("answer") != answers.get(qid) or blind.get("answer") != answers.get(qid):
+        if item.get("answer") != answers.get(qid) or (blind.get("answer") != answers.get(qid)
+                                                    and not adjudication_ok(item, answers.get(qid))):
             raise ValueError(f"盲解官答案与题面不一致：{qid}")
         if blind.get("unsolvable") is not False or not isinstance(blind.get("also_valid"), list):
             raise ValueError(f"盲解官缺少有效无解或唯一性判定：{qid}")
@@ -834,6 +913,11 @@ def validate_paper_hard_rules(manifest: dict, questions: list[dict], batch_dir: 
         if errors:
             raise ValueError("资料清单不通过：" + "；".join(errors))
     generated = generated_questions(questions)
+    from quiz_quantity import sequence_stem_issues
+    for question in generated:
+        issues = sequence_stem_issues(question)
+        if issues:
+            raise ValueError(f"{question.get('external_id')}: {'；'.join(issues)}")
     # 1) 单选完整性（双答案兜底）：答案唯一字母、至少 4 个互不相同的选项
     for question in generated:
         if str(question.get("question_type") or "single") != "single":
@@ -874,17 +958,6 @@ def validate_paper_hard_rules(manifest: dict, questions: list[dict], batch_dir: 
                 raise ValueError("资料分析材料禁止用“某省”占位，请用广东省或其地市真实名称")
         if contents and _dirty_ratio(contents) < 0.40:
             raise ValueError("资料分析数字过于圆整：脏数字（含小数或末两位非 00）比例须 ≥40%")
-        # 每篇须有 1 道综合判断（Q5），且四篇综合判断形式跨篇轮换（≥2 种）
-        forms_by_material: dict[str, list[str]] = {}
-        for q in ziliao:
-            form = _judge_form(str(q.get("stem") or ""))
-            if form:
-                forms_by_material.setdefault(str(q.get("material_id") or ""), []).append(form)
-        if not _is_targeted_drill(manifest) and sum(1 for m in materials if forms_by_material.get(m)) < 4:
-            raise ValueError("资料分析每篇必须有 1 道综合判断（Q5）")
-        all_forms = [f for forms in forms_by_material.values() for f in forms]
-        if not _is_targeted_drill(manifest) and len(set(all_forms)) < 2:
-            raise ValueError("综合判断形式需跨篇轮换（属实 / 无法推出 / 能推出几个 / 能推出），至少 2 种")
         _validate_ziliao_track_rules(manifest, ziliao, batch_dir, contents)
     # 7) 判断推理 20 题 = 图形 5 + 逻辑 15；日练不得再走「后 5 科学」压缩模型
     panduan = [q for q in generated if str(q.get("category") or "") == "判断推理"]
@@ -1045,6 +1118,9 @@ def verify(batch_dir: Path) -> dict:
     from ziliao_assembly import ASSEMBLY_VERSION, verify_assembly
     if isinstance(receipt, dict) and receipt.get("version") == ASSEMBLY_VERSION:
         return verify_assembly(batch_dir, receipt)
+    if isinstance(receipt, dict) and receipt.get("version") == DSH_ZILIAO_VERSION:
+        from ziliao_dsh_paper import verify_signed as verify_dsh_ziliao
+        return verify_dsh_ziliao(batch_dir, receipt)
     if not isinstance(receipt, dict) or receipt.get("version") not in LEGACY_VERSIONS | {VERSION, LITE_VERSION, FIGURE_VERSION}:
         raise ValueError("闸门回执版本不支持")
     manifest = read_json(manifest_path)
@@ -1116,6 +1192,26 @@ def verify(batch_dir: Path) -> dict:
         if not isinstance(evidence, dict):
             raise ValueError("轻量复核证据格式错误")
         validate_lite_review(batch_dir, evidence, ids)
+    generation = manifest.get("generation") or {}
+    if generation.get("theme_policy") is not None:
+        from theme_diversity import THEME_POLICY, validate_audit
+        if generation.get("theme_policy") != THEME_POLICY:
+            raise ValueError("主题多样性策略版本不支持")
+        if not generation.get("theme_plan"):
+            raise ValueError("主题多样性批次缺少整批 theme_plan")
+        meta = receipt.get("theme_audit") or {}
+        relative = str(meta.get("path") or "")
+        if not relative:
+            raise ValueError("主题审计证据缺失")
+        path = safe_child(batch_dir, relative)
+        if not path.is_file() or digest(path) != meta.get("sha256"):
+            raise ValueError("主题审计证据缺失或被修改")
+        audit = read_json(path)
+        if not isinstance(audit, dict):
+            raise ValueError("主题审计证据格式错误")
+        if audit.get("questions_sha256") != digest(questions_path):
+            raise ValueError("主题审计后的 questions.json 已变更")
+        validate_audit(audit, questions, manifest)
     return {
         "ok": True,
         "batch_id": receipt["batch_id"],

@@ -33,12 +33,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from generation_gate import (LITE_VERSION, RECEIPT, QUANTITY_HARD_POLICY, VERBAL_PRACTICE_POLICY, POLICY_PRACTICE_POLICY, REASONING_PRACTICE_POLICY, current_hard_policy, digest,
+from generation_gate import (LITE_VERSION, RECEIPT, GD_EXAM_POLICY, GD_EXAM_POLICY_V2, adjudication_ok, QUANTITY_HARD_POLICY, VERBAL_PRACTICE_POLICY, POLICY_PRACTICE_POLICY, REASONING_PRACTICE_POLICY, STRUCTURE_POLICY, current_hard_policy, digest,
                              lite_allowed_tiers, lite_necessity_claims, lite_reasoning_issues)
 from normalize_ai_batch import scratchpad_leak
 from quiz_scope import source_name, source_topic
-from yanyu_variety import duplicate_fill_ids, recent_yanyu_avoid, topic_conflict, validate_yanyu_fills
-from verbal_vocab import assign_vocab, vocab_issues
+from quiz_verbal import FILL_OPTION_POLICY, fill_option_issues, VERBAL_QUALITY_POLICY, verbal_quality_issues
+from yanyu_variety import duplicate_fill_ids, recent_yanyu_avoid, validate_yanyu_fills
+import theme_diversity as themes
+from quiz_quantity import CALIBRATION_POLICY, TRAINING_POLICY, STEM_POLICY, REFERENCE_POLICIES, training_slots, reference_for, quantity_review_issues, REVIEW_CHECK
 from quiz_generator import (
     BASE_URL,
     api_key,
@@ -49,7 +51,7 @@ from quiz_generator import (
     resolve_slots,
     yanyu_contract_issues,
 )
-from scheduler_common import DB, ROOT, local_today
+from scheduler_common import DB, ROOT, local_today, FileLock, AlreadyLocked
 from service_node import service_node
 from policy_sources import SOURCE_MODULES, source_pack
 import model_router
@@ -65,7 +67,6 @@ DAILY_MAX_COUNT = 20
 DUP_RATIO = 0.82
 MODEL_AUDIT_DIR = ContextVar('quiz_model_audit_dir', default=None)
 # 选项开头的数值：整数、小数，或 5/16 这样的分数。带单位的「23个」也认。
-OPTION_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?")
 # 题库的 difficulty 是 1–5 的整数，主体落在 2–4。声明档位按槽位换算，
 # 不收模型自己写的 difficulty——它会直接把 "easy" 这种字符串塞进来。
 TIER_TO_LEVEL = {"easy": 2, "mid": 3, "hard": 4}
@@ -174,6 +175,20 @@ def call(system: str, prompt: str, temperature: float, timeout: int, *,
 
 def _call(system: str, prompt: str, temperature: float, timeout: int, *,
           schema: dict | None = None) -> dict:
+    """调用模型；命题类请求返回非法 JSON 时原样重试一次，审核类请求保持不重试。"""
+    draft = schema is None or 'questions' in (schema.get('properties') or {})
+    try:
+        return _call_once(system, prompt, temperature, timeout, schema=schema)
+    except RuntimeError as exc:
+        if not draft or '无法解析' not in str(exc):
+            raise
+        return _call_once(
+            system + '\n上一次输出不是合法 JSON。只输出一个合法 JSON 对象，不要代码块、不要解释。',
+            prompt, temperature, timeout, schema=schema, retried=True)
+
+
+def _call_once(system: str, prompt: str, temperature: float, timeout: int, *,
+               schema: dict | None = None, retried: bool = False) -> dict:
     structured_questions = schema is not None and 'questions' in schema.get('properties', {})
     if structured_questions:
         system = '你是广东省考行测命题人。必须调用一次submit_questions提交所有题目，不在正文输出JSON或总结。'
@@ -242,7 +257,8 @@ def _call(system: str, prompt: str, temperature: float, timeout: int, *,
             return records
         return parse_json((message.get("content") or "").strip())
     except (ValueError, TypeError) as exc:
-        raise RuntimeError(f"模型返回的数据无法解析，本次未完成且未自动重试：{exc}") from exc
+        tail = "已原样重试一次仍失败" if retried else "本次未完成且未自动重试"
+        raise RuntimeError(f"模型返回的数据无法解析，{tail}：{exc}") from exc
 
 
 def indexed(payload: dict) -> dict[str, dict]:
@@ -297,6 +313,44 @@ def public(question: dict, with_answer: bool) -> dict:
         out["answer"] = question.get("answer")
         out["analysis"] = question.get("analysis")
     return out
+
+
+THEME_SEMANTIC_CACHE: dict[str, dict] = {}
+THEME_CACHE_DIR = Path(os.environ.get("QUIZ_THEME_CACHE_DIR") or ROOT / "data" / ".theme-semantic-cache")
+PERSIST_THEME_CACHE: set[str] = set()
+
+
+def _theme_cache(batch_id: str) -> dict:
+    """DSH 批次按题材元数据与题干指纹把结论落盘：--dsh-check 与 --dsh-import 是不同进程，内容未变就沿用。"""
+    if batch_id not in THEME_SEMANTIC_CACHE and batch_id in PERSIST_THEME_CACHE:
+        path = THEME_CACHE_DIR / f"{batch_id}.json"
+        try:
+            THEME_SEMANTIC_CACHE[batch_id] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            THEME_SEMANTIC_CACHE[batch_id] = {}
+    return THEME_SEMANTIC_CACHE.setdefault(batch_id, {})
+
+
+def theme_semantic_audit(items: list[dict], pairs: list[dict], run: dict) -> dict:
+    """对逐题题材元数据和全部独立题对做模型语义审核；失败直接报错，不静默放行。
+    同一批次内已审且内容未变的题与题对沿用结论，返工时只审改动的题及其相关题对。"""
+    batch_id = str(run.get("batch_id"))
+    cache = _theme_cache(batch_id)
+    result = themes.semantic_audit(
+        items,
+        pairs,
+        call,
+        rules=run.get("theme_rules") or themes.load_rules(),
+        model_label=MODEL,
+        cache=cache,
+    )
+    if batch_id in PERSIST_THEME_CACHE:
+        try:
+            THEME_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            (THEME_CACHE_DIR / f"{batch_id}.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    return result
 
 
 def writer_prompt(run: dict, asks: list[dict], kept: list[str]) -> str:
@@ -354,7 +408,9 @@ def writer_prompt(run: dict, asks: list[dict], kept: list[str]) -> str:
         "数量和资料模拟数据要在题面明确给足，不冒充真实统计；言语答案只凭给定文段；"
         "逻辑题不能要求题干以外的专业知识。涉及真实政策原话或具体时事数据时，"
         "必须有已核验原文，否则用不声称真实事件的中性场景。",
+        *([themes.theme_prompt_block(run, [a['index'] for a in asks])] if run.get("theme_plan") else []),
     ]
+
     if kept:
         lines += [
             "",
@@ -368,27 +424,6 @@ def writer_prompt(run: dict, asks: list[dict], kept: list[str]) -> str:
         "每题可带 unsuitable 字段；不要输出 schema 之外的包装对象。",
     ]
     return "\n".join(lines)
-
-
-def option_number(text: str) -> float | None:
-    match = OPTION_NUMBER.match(text)
-    if not match:
-        return None
-    top, bottom = match.group(1), match.group(2)
-    try:
-        return float(top) / float(bottom) if bottom else float(top)
-    except (ValueError, ZeroDivisionError):
-        return None
-
-
-def unordered_numbers(question: dict, texts: list[str]) -> bool:
-    """数值选项乱序（A:10 B:12 C:18 D:15）一眼就露怯，真题不会这样排。"""
-    if str(question.get("category") or "") != "数量关系" or len(texts) != 4:
-        return False
-    values = [option_number(text) for text in texts]
-    if any(value is None for value in values):
-        return False
-    return values != sorted(values) and values != sorted(values, reverse=True)
 
 
 MATH_SPAN = re.compile(r"\$\$[\s\S]+?\$\$|\$[^$\n]+?\$")
@@ -438,6 +473,10 @@ def probability_format_issues(question: dict) -> list[str]:
 def local_issues(question: dict) -> list[str]:
     """不花模型调用就能查的结构问题，送审前先筛掉。"""
     issues = []
+    from quiz_quantity import analysis_math_issues, sequence_stem_issues, quantity_stem_issues
+    issues.extend(sequence_stem_issues(question))
+    issues.extend(quantity_stem_issues(question))
+    issues.extend(analysis_math_issues(question))
     options = question.get("options") or []
     keys = [str(option.get("key") or "") if isinstance(option, dict) else "" for option in options]
     kind = question.get('question_type', 'single')
@@ -451,8 +490,6 @@ def local_issues(question: dict) -> list[str]:
         issues.append("存在空选项")
     elif len(set(texts)) != len(texts):
         issues.append("选项文本重复")
-    elif unordered_numbers(question, texts):
-        issues.append("数值选项没按大小排，A→D 要么升序要么降序")
     answer = str(question.get('answer') or '')
     valid_answer = (2 <= len(answer) <= 4 and answer == ''.join(sorted(set(answer))) and set(answer) <= set(keys)) if kind == 'multi' else answer in set(keys)
     if not valid_answer:
@@ -461,7 +498,7 @@ def local_issues(question: dict) -> list[str]:
         issues.append('判断题 A=正确、B=错误')
     if question.get('unsuitable'):
         issues.append('模型无法满足此槽位')
-    if len(str(question.get("stem") or "").strip()) < 15:
+    if not themes.is_number_sequence(question) and len(str(question.get("stem") or "").strip()) < 15:
         issues.append("题干过短")
     if any('星期日期问题' in str(tag) for tag in question.get('tags') or []):
         stem = str(question.get('stem') or '')
@@ -503,15 +540,14 @@ def duplicate_question(question: dict, others: list[dict]) -> bool:
                            if q.get('question_type') == question.get('question_type')])
 
 
-HISTORY_DAYS = 60
-
-
 def history_scope(tag: str) -> str:
     """同一父考点下的子考点互相查重：换子考点出同一道题也算撞题。"""
     return str(tag).split("-@")[0]
 
 
 def load_history(db_path: Path, module: str, slots: list[dict], batch_id: str) -> dict[str, list[dict]]:
+    if module in SOURCE_MODULES:
+        return {}
     out: dict[str, list[dict]] = {}
     try:
         conn = sqlite3.connect(db_path, timeout=30)
@@ -519,8 +555,8 @@ def load_history(db_path: Path, module: str, slots: list[dict], batch_id: str) -
             for scope in {history_scope(slot["tag"]) for slot in slots}:
                 rows = conn.execute(
                     "SELECT external_id, content, options, question_type FROM questions "
-                    "WHERE category = ? AND batch_id != ? AND tags LIKE ? AND created_at >= datetime('now', ?)",
-                    (module, batch_id, f'%"{scope}%', f"-{HISTORY_DAYS} days"),
+                    "WHERE category = ? AND batch_id != ? AND tags LIKE ?",
+                    (module, batch_id, f'%"{scope}%'),
                 ).fetchall()
                 out[scope] = []
                 for external_id, content, options, question_type in rows:
@@ -538,9 +574,21 @@ def load_history(db_path: Path, module: str, slots: list[dict], batch_id: str) -
     return out
 
 
+def exact_question_key(question: dict) -> tuple[str, tuple[str, ...]]:
+    return (
+        re.sub(r'\s+', '', question.get('stem', '')),
+        tuple(sorted(re.sub(r'\s+', '', option.get('text', ''))
+                     for option in question.get('options', []))),
+    )
+
+
 def history_duplicate(run: dict, question: dict, tag: str) -> str | None:
+    # 政治/常识允许高频押题；其他模块只防原题冒充新题，不限制考点复习。
+    if run['module'] in SOURCE_MODULES:
+        return None
+    key = exact_question_key(question)
     for old in (run.get("history") or {}).get(history_scope(tag), []):
-        if duplicate_question(question, [old]):
+        if key == exact_question_key(old):
             return str(old["external_id"])
     return None
 
@@ -549,7 +597,9 @@ def tier_of(run: dict, slot: dict) -> str:
     value = slot.get("difficulty") or run.get("difficulty")
     if value in TIER_TO_LEVEL:
         return value
-    return "auto" if run.get("module") in {"数量关系", "言语理解与表达", "判断推理", *SOURCE_MODULES} else "mid"
+    if value == 'auto' and not run.get('exam_difficulty_policy'):
+        return 'auto'
+    return 'mid'
 
 
 def source_difficulty_label(batch_id: str, cli_diff, slots: list) -> str | None:
@@ -617,6 +667,13 @@ def stamp(run: dict, raw: dict, index: int, slot: dict, source: str) -> dict:
     # 言语与资料分析标签自身已包含分类，数据库校验要求该模块 sub_category 为空。
     row["sub_category"] = None if run["module"] in {"言语理解与表达", "资料分析", *SOURCE_MODULES} else infer_subcategory(tag, run["module"])
     row["tags"] = [tag]
+    if run.get('exam_difficulty_policy') == TRAINING_POLICY:
+        row['source_evidence'] = {'gd_quantity_reference_id': reference_for(slot)['id']}
+    if isinstance(raw.get("theme_meta"), dict):
+        row["theme_meta"] = themes.normalize_meta(raw["theme_meta"])
+    if slot.get("source_id"):
+        # 审核据此要求"引用必须来自本题绑定的原文"；入库时该字段不落库，只留在证据里。
+        row["bound_source"] = str(slot["source_id"])
     row["question_type"] = slot.get('question_type', 'single')
     if raw.get('question_type') and raw['question_type'] != row['question_type']:
         row['unsuitable'] = True
@@ -643,14 +700,34 @@ def stamp(run: dict, raw: dict, index: int, slot: dict, source: str) -> dict:
 
 
 def formal_check(run: dict, question: dict) -> dict | None:
-    """演绎类逻辑题带 formal 时由程序穷举判定；不适用时返回 None，照旧走逐句审核。"""
-    if run['module'] != '判断推理' or question.get('question_type', 'single') != 'single' \
-            or not isinstance(question.get('formal'), dict):
+    """共用演绎判定与结构比较；不适用的旧题仍走逐句审核。"""
+    if run['module'] != '判断推理':
         return None
-    from logic_model import check, family_of
-    if family_of((question.get('tags') or [''])[0]) != 'deduction':
-        return None
-    return check(question['formal'], question.get('answer'))
+    from logic_model import check_question
+    return check_question(question, require_structure=bool(run.get('logic_structure_policy')))
+
+
+def precheck_issues(run: dict, question: dict, index: int, per_item: list[dict], others: list[dict]) -> list[str]:
+    """不花模型调用的送审前检查：结构、题材字段、形式化、题面约束、撞题。服务器出题与 --dsh-claims 共用。"""
+    reasons = local_issues(question)
+    if run.get("theme_plan") and not themes.is_number_sequence(question):
+        reasons.extend(themes.theme_issues(
+            run["module"], question.get("theme_meta"),
+            themes.plan_entry(run.get("theme_plan"), index + 1), run.get("theme_rules"),
+        ))
+    judged = formal_check(run, question)
+    if judged and judged['verdict'] != 'PASS':
+        reasons.extend('形式化判定：' + issue for issue in judged['issues'])
+    if run['module'] == '判断推理':
+        from quiz_reasoning import research_voice_issues, stem_issues
+        reasons.extend(stem_issues(question))
+        reasons.extend(research_voice_issues(question, themes.plan_entry(run.get("theme_plan"), index + 1)))
+    if duplicate_question(question, [q for q in others if q.get("external_id") != question.get("external_id")]):
+        reasons.append("与本批次已有题目撞题，换情境与数据重出")
+    old = history_duplicate(run, question, str(per_item[index]["tag"]))
+    if old:
+        reasons.append(f"与历史题 {old} 整题重复（题干和选项相同），请生成新题")
+    return reasons
 
 
 def model_failure_review(chunk: list[dict], exc: BaseException) -> dict[str, dict]:
@@ -673,7 +750,8 @@ def model_failure_review(chunk: list[dict], exc: BaseException) -> dict[str, dic
     return out
 
 
-def review(run: dict, questions: list[dict], per_item: list[dict], batch_questions=None) -> dict[str, dict]:
+def review(run: dict, questions: list[dict], per_item: list[dict], batch_questions=None,
+           *, _chunked: bool = False, _retry: bool = False) -> dict[str, dict]:
     """独立作答与命题审核；言语对高风险用法断言另作核对。"""
     if not questions:
         return {}
@@ -685,14 +763,27 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
     if run['module'] == '言语理解与表达':
         from quiz_verbal import FAMILY_ORDER as VERBAL_ORDER, family_of as verbal_family
         questions = sorted(questions, key=lambda q: VERBAL_ORDER.index(verbal_family((q.get('tags') or [''])[0])))
-    if run['module'] in {'数量关系', '言语理解与表达', '判断推理'} and len(questions) > 3:
+    if run['module'] in {'数量关系', '言语理解与表达', '判断推理'} and not _chunked:
         chunks = [questions[start:start + 3] for start in range(0, len(questions), 3)]
+        batch = batch_questions or questions
+
+        def review_single(question):
+            try:
+                return review(run, [question], per_item, batch, _chunked=True)
+            except RuntimeError as exc:
+                return model_failure_review([question], exc)
 
         def review_chunk(chunk):
             try:
-                return review(run, chunk, per_item, batch_questions or questions)
+                return review(run, chunk, per_item, batch, _chunked=True)
             except RuntimeError as exc:
-                return model_failure_review(chunk, exc)
+                if len(chunk) == 1:
+                    return model_failure_review(chunk, exc)
+                # 多题合审的输出常因漏编号整组解析失败；当轮逐题补审，不把整组拖到下一轮。
+                merged = {}
+                for part in parallel_map([lambda q=q: review_single(q) for q in chunk]):
+                    merged.update(part)
+                return merged
 
         parts = parallel_map([
             (lambda chunk=chunk: review_chunk(chunk))
@@ -708,10 +799,14 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
                                call, public, local_issues, tier_of)
     if quantity:
         from quiz_quantity import BLIND, EXAMINER
+        if run.get('exam_difficulty_policy') in REFERENCE_POLICIES:
+            EXAMINER += '\n' + REVIEW_CHECK
     elif run['module'] == '言语理解与表达':
         from quiz_verbal import blind_system, examiner_system, family_of as verbal_family
-        families = {verbal_family((q.get('tags') or [''])[0]) for q in questions}
-        BLIND, EXAMINER = blind_system(families), examiner_system(families)
+        tags = [(q.get('tags') or [''])[0] for q in questions]
+        families = {verbal_family(tag) for tag in tags}
+        BLIND, EXAMINER = blind_system(families), examiner_system(
+            families, has_fill=any('逻辑填空' in tag for tag in tags))
     elif run['module'] == '判断推理':
         from logic_model import family_of
         from quiz_reasoning import blind_system, examiner_system
@@ -719,10 +814,18 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
         BLIND, EXAMINER = blind_system(families), examiner_system(families)
     else:
         BLIND, EXAMINER = BLIND_SYSTEM, EXAMINER_SYSTEM
-    formal = {str(q["external_id"]): formal_check(run, q) for q in questions}
-    formal = {qid: result for qid, result in formal.items() if result and result['verdict'] == 'PASS'}
+    anchored = run.get('exam_difficulty_policy') == GD_EXAM_POLICY_V2
+    if anchored:
+        from quiz_verbal import ANCHOR_RULE
+        EXAMINER += '\n' + ANCHOR_RULE
+    formal_checks = {str(q["external_id"]): formal_check(run, q) for q in questions}
+    formal = {qid: result for qid, result in formal_checks.items() if result and result['verdict'] == 'PASS'}
+    formal_deductions = {qid for qid, result in formal.items() if result['ask'] != 'same_structure'}
+    calibrated = run.get('exam_difficulty_policy') in REFERENCE_POLICIES
     blind_payload = json.dumps(
-        {"questions": [public(q, with_answer=False) for q in questions]}, ensure_ascii=False
+        {"questions": [{**public(q, with_answer=False), **({'gd_reference': reference_for(
+            per_item[int(q['external_id'].rsplit('_', 1)[1]) - 1])} if calibrated else {})} for q in questions],
+         'exam_difficulty_policy': run.get('exam_difficulty_policy')}, ensure_ascii=False
     )
     # 数量、言语、判断的考官不看盲解结论，盲解、考官、用法审核一起提交，由上面的两路上限排队。
     # 其余模块的考官要读盲解结论，所以等盲解返回再审。
@@ -736,7 +839,9 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
         tag = str(slot["tag"])
         if tag not in cards:
             cards[tag] = run_canon_card(run, tag)
-        claims_by_id[str(question["external_id"])] = lite_necessity_claims(question, verbal=True, usage_v2=True, reasoning=run['module'] == '判断推理')
+        claims_by_id[str(question["external_id"])] = lite_necessity_claims(
+            question, verbal=True, usage_v2=True, reasoning=run['module'] == '判断推理',
+            verbal_order=bool(run.get('verbal_quality_policy')))
         item = {
             "question": public(question, with_answer=True),
             "declared_kaofa": tag,
@@ -745,8 +850,16 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
             "necessity_claims": [{"claim_index": i, "claim": claim}
                                  for i, claim in enumerate(claims_by_id[str(question["external_id"])])],
         }
+        if run['module'] in {'言语理解与表达', '判断推理'}:
+            from quiz_verbal import gd_anchor, gd_reference
+            item['gd_reference'] = gd_reference([slot])
+            if anchored:
+                item['gd_anchor'] = gd_anchor(tag, str(question["external_id"]))
         if quantity:
             item['sibling_topics'] = slot.get('sibling_topics', [])
+            if calibrated:
+                item['gd_reference'] = reference_for(slot)
+                item['exam_difficulty_policy'] = run['exam_difficulty_policy']
         if str(question["external_id"]) in formal:
             result = formal[str(question["external_id"])]
             item['formal'] = question['formal']
@@ -754,13 +867,17 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
         examiner_items.append(item)
 
     def examiner_call(items):
+        # 跨题核对只需整卷各槽位的考点、变式、额外要求和各题题干；本组讲解卡已在 kaofa_canon，
+        # 其余槽位讲解卡及他题选项、答案、解析不进考官上下文（原约占考官输入的七成）。
         payload = json.dumps(
             {
                 "items": items,
                 "kaofa_canon": {tag: card for tag, card in cards.items() if card},
-                "batch_slots": run.get("slots", []),
-                "batch_questions": [public(q, with_answer=True) for q in (
-                    (batch_questions or questions) if not quantity or any(s.get('brief') for s in per_item) else questions)],
+                "batch_slots": [{key: slot[key] for key in ("tag", "count", "kaofa_variant_name", "brief") if slot.get(key)}
+                                for slot in run.get("slots", [])],
+                "batch_questions": [{"id": q.get("external_id"), "tags": q.get("tags") or [], "stem": q.get("stem")}
+                                    for q in ((batch_questions or questions)
+                                              if not quantity or any(s.get('brief') for s in per_item) else questions)],
             },
             ensure_ascii=False,
         )
@@ -773,7 +890,7 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
         else:
             from quiz_verbal import USAGE
         # 程序已判定唯一的演绎题不再逐句核查断言与题面，由考官核对 formal 是否忠实于题面。
-        unchecked = [q for q in questions if str(q['external_id']) not in formal]
+        unchecked = [q for q in questions if str(q['external_id']) not in formal_deductions]
         claims = [{'id': f'{q["external_id"]}:{i}', 'claim': claim, 'context': q['stem'], 'options': q['options']}
                   for q in unchecked for i, claim in enumerate(claims_by_id[q['external_id']])]
         if claims or run['module'] == '判断推理' and unchecked:
@@ -808,32 +925,57 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
         checked = results[cursor]
         usage = {claim['id']: {'id': claim['id'], 'valid': checked[key].startswith('PASS'),
                               'reason': checked[key]} for key, claim in usage_spec[1].items()}
+        # 断言核查漏了编号时只补发缺的那几条，不整题重出（考官漏字段曾占判断推理退货的 11 次）。
+        pending = [claim for claim in usage_spec[1].values() if claim['id'] not in usage]
+        if pending:
+            retry_fields = {f'c{i}': claim for i, claim in enumerate(pending)}
+            retry_schema = {'type': 'object', 'properties': {key: {
+                'type': 'string', 'description': 'PASS或REJECT，后接该句具体依据或反例',
+            } for key in retry_fields}, 'required': list(retry_fields), 'additionalProperties': False}
+            try:
+                again = call(usage_spec[0], json.dumps(retry_fields, ensure_ascii=False), 0.0, 300, schema=retry_schema)
+            except RuntimeError:
+                again = {}
+            for key, claim in retry_fields.items():
+                verdict = str(again.get(key) or '')
+                if verdict:
+                    usage[claim['id']] = {'id': claim['id'], 'valid': verdict.startswith('PASS'), 'reason': verdict}
 
     out = {}
     for question in questions:
         qid = str(question["external_id"])
         answer = str(question.get("answer") or "")
         issues = local_issues(question)
+        if formal_checks.get(qid) and formal_checks[qid]['verdict'] != 'PASS':
+            issues.extend('形式化判定：' + issue for issue in formal_checks[qid]['issues'])
         blind_item = blind.get(qid)
         examiner_item = examiner.get(qid)
         index = int(qid.rsplit("_", 1)[1]) - 1
+        if calibrated:
+            issues.extend(quantity_review_issues(question, examiner_item or {}, per_item[index], run['exam_difficulty_policy'],
+                                                short_stem=run.get('quantity_stem_policy') == STEM_POLICY))
         issues.extend(lite_reasoning_issues(blind_item or {}, examiner_item or {},
                                           tier_of(run, per_item[index]), claims_by_id[qid],
-                                          run['module'], current_hard_policy(run['module'])))
+                                          run['module'], run.get('exam_difficulty_policy') or current_hard_policy(run['module'])))
+        if run.get('fill_option_policy') == FILL_OPTION_POLICY:
+            issues.extend(fill_option_issues(question, (examiner_item or {}).get('option_group_check'),
+                                             tier_of(run, per_item[index])))
+        if run.get('verbal_quality_policy') == VERBAL_QUALITY_POLICY:
+            issues.extend(verbal_quality_issues(question, examiner_item or {}))
         usage_checks = []
         formal_result = formal.get(qid)
-        question_check = usage.get(qid) if run['module'] == '判断推理' and not formal_result else None
+        question_check = usage.get(qid) if run['module'] == '判断推理' and qid not in formal_deductions else None
         if formal_result:
             if (examiner_item or {}).get('formal_ok') is not True:
                 issues.append('考官认为形式化与题面不一致：' + str((examiner_item or {}).get('formal_reason') or '缺少核对')[:300])
-        elif run['module'] == '判断推理' and (not question_check or question_check['valid'] is not True):
+        if run['module'] == '判断推理' and qid not in formal_deductions and (not question_check or question_check['valid'] is not True):
             issues.append('独立题面核查未通过：' + str((question_check or {}).get('reason') or '缺少核查'))
-        if run['module'] in {'言语理解与表达', '判断推理'} and not formal_result:
+        if run['module'] in {'言语理解与表达', '判断推理'} and qid not in formal_deductions:
             usage_checks = [{**usage[f'{qid}:{i}'], 'claim_index': i}
                             for i in range(len(claims_by_id[qid])) if f'{qid}:{i}' in usage]
             errors = lite_reasoning_issues(blind_item or {}, {**(examiner_item or {}), 'necessity_checks': usage_checks},
                                            tier_of(run, per_item[index]), claims_by_id[qid],
-                                           run['module'], current_hard_policy(run['module']))
+                                           run['module'], run.get('exam_difficulty_policy') or current_hard_policy(run['module']))
             issues.extend(('独立断言核查：' if run['module'] == '判断推理' else '独立用法核查：') + error for error in errors if error not in issues)
         if not blind_item:
             issues.append("盲解官无结论")
@@ -901,13 +1043,18 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
                 "steps": str((blind_item or {}).get("steps") or "")[:1500],
             },
             "examiner": {
+                **({'quantity_check': (examiner_item or {}).get('quantity_check')} if calibrated else {}),
                 "actual_difficulty": (examiner_item or {}).get("actual_difficulty"),
                 "difficulty_reason": (examiner_item or {}).get("difficulty_reason"),
                 "analysis_check": (examiner_item or {}).get("analysis_check"),
                 "necessity_checks": (examiner_item or {}).get("necessity_checks"),
                 "necessity_claims": claims_by_id[qid],
                 "usage_checks": usage_checks,
-                **({'question_check': question_check} if run['module'] == '判断推理' and not formal_result else {}),
+                **({'option_group_check': (examiner_item or {}).get('option_group_check')}
+                   if run.get('fill_option_policy') else {}),
+                **({'order_checks': (examiner_item or {}).get('order_checks')}
+                   if run.get('verbal_quality_policy') else {}),
+                **({'question_check': question_check} if run['module'] == '判断推理' and qid not in formal_deductions else {}),
                 **({'formal': question['formal'], 'formal_check': formal_result,
                     'formal_ok': (examiner_item or {}).get('formal_ok'),
                     'formal_reason': (examiner_item or {}).get('formal_reason')} if formal_result else {}),
@@ -922,7 +1069,64 @@ def review(run: dict, questions: list[dict], per_item: list[dict], batch_questio
             },
             "issues": issues,
         }
+    if run['module'] in {'言语理解与表达', '判断推理'} and not _retry:
+        second_look(run, questions, per_item, batch_questions or questions, out)
     return out
+
+
+BLIND_MISMATCH = re.compile(r'^盲解官独立解出 [A-D]，题面键定 [A-D]：')
+ORDER_EVIDENCE = re.compile(r'^语句排序(?:.项也满足|关系、排除选项或解析原句无效|排除依据未覆盖|所用关系)')
+ADJUDICATOR = """你是广东省考行测裁决官。盲解官（看不到答案）选了与标答不同的选项，考官和程序检查均已通过。
+你能看到题干、选项、标答、解析和盲解官的完整推理。真题常设陷阱，盲解官可能落入陷阱，标答也可能确实有错。
+逐项独立核对，不因为是标答就替它辩护：
+- verdict=key：只有当你能具体指出盲解官推理中错在哪一步（引用题干原文或选项字面说明），且标答唯一成立；
+- verdict=blind：盲解官的选项更好，标答有误；
+- verdict=both：两项都站得住，答案不唯一；
+- verdict=neither：两项都不成立或题目有缺陷。
+refute_blind 写盲解官错在哪一步（verdict=key 时必须具体）；key_reason 写标答成立且唯一的依据。
+只输出 JSON：{"questions":[{"verdict":"key","refute_blind":"...","key_reason":"..."}]}"""
+ADJUDICATION_VERDICTS = ("key", "blind", "both", "neither")
+ADJUDICATION_SCHEMA = {"type": "object", "required": ["questions"], "properties": {"questions": {
+    "type": "array", "items": {"type": "object", "required": ["verdict", "refute_blind", "key_reason"], "properties": {
+        "verdict": {"type": "string", "enum": list(ADJUDICATION_VERDICTS)},
+        "refute_blind": {"type": "string"}, "key_reason": {"type": "string"}}}}}}
+
+
+def second_look(run, questions, per_item, batch, out):
+    """单一来源的否决先复核再退：排序排除依据推错只让考官重审；盲解与标答不一致交裁决官。题目本身不改。"""
+    by_id = {str(q["external_id"]): q for q in questions}
+    redo = [qid for qid, row in out.items() if row["verdict"] != "PASS" and row["issues"]
+            and all(ORDER_EVIDENCE.match(issue) for issue in row["issues"])]
+    for qid, part in zip(redo, parallel_map([
+            lambda qid=qid: review(run, [by_id[qid]], per_item, batch, _chunked=True, _retry=True) for qid in redo])):
+        out[qid] = {**part[qid], "rereviewed": "order_checks"}
+    disputed = [qid for qid, row in out.items() if row["verdict"] != "PASS" and row["issues"]
+                and all(BLIND_MISMATCH.match(issue) for issue in row["issues"])]
+
+    def adjudicate(qid):
+        question, row = by_id[qid], out[qid]
+        payload = {"question": public(question, with_answer=True),
+                   "blind": {"answer": row["blind"].get("answer"), "steps": row["blind"].get("steps")}}
+        # call 的结构化通道只接受逐句 PASS/REJECT 或 questions 数组，裁决结论放在 questions[0]。
+        try:
+            rows = call(ADJUDICATOR, json.dumps(payload, ensure_ascii=False), 0.0, 600,
+                        schema=ADJUDICATION_SCHEMA).get("questions") or []
+        except RuntimeError as exc:
+            return {"verdict": "neither", "refute_blind": "", "key_reason": f"裁决未完成：{exc}"[:300]}
+        ruling = rows[0] if rows and isinstance(rows[0], dict) else {}
+        if ruling.get("verdict") not in ADJUDICATION_VERDICTS:
+            return {"verdict": "neither", "refute_blind": "", "key_reason": "裁决输出缺少有效 verdict"}
+        return ruling
+
+    for qid, ruling in zip(disputed, parallel_map([lambda qid=qid: adjudicate(qid) for qid in disputed])):
+        row = out[qid]
+        row["adjudication"] = {**{k: str(ruling.get(k) or "") for k in ("verdict", "refute_blind", "key_reason")},
+                               "blind_answer": row["blind"].get("answer")}
+        if adjudication_ok(row, row["answer"]):
+            row["verdict"], row["issues"] = "PASS", []
+        else:
+            row["issues"] = row["issues"] + [f"裁决官判定 {row['adjudication']['verdict']}："
+                                             + row["adjudication"]["key_reason"][:200]]
 
 
 QUOTE_MIN = 6
@@ -939,7 +1143,8 @@ def quote_in_question(quote, question: dict) -> bool:
 def dsh_claims(run: dict, question: dict) -> list[str]:
     """与 sign() 写出的证据版本、generation_gate 的复核口径保持同一套原句切分。"""
     return lite_necessity_claims(question, verbal=run['module'] == '言语理解与表达',
-                                 usage_v2=True, reasoning=run['module'] == '判断推理')
+                                 usage_v2=True, reasoning=run['module'] == '判断推理',
+                                 verbal_order=bool(run.get('verbal_quality_policy')))
 
 
 def align_claim_checks(checks, claims: list[str]) -> tuple[list[dict], list[str]]:
@@ -1036,10 +1241,16 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
     raw_questions = payload.get("questions") or []
     if not isinstance(raw_questions, list) or len(raw_questions) != total:
         raise ValueError(f"DSH 题目数量须为 {total}，实际 {len(raw_questions)}")
+    from quiz_verbal import validate_answer_spread
+    validate_answer_spread([{**q, 'category': run['module'],
+                             'question_type': per_item[i].get('question_type', 'single')}
+                            for i, q in enumerate(raw_questions) if isinstance(q, dict)])
+    PERSIST_THEME_CACHE.add(str(run.get("batch_id")))
     review = payload.get("review") or {}
     blind_all = review.get("blind") or {}
     examiner_all = review.get("examiner") or {}
-    if not isinstance(blind_all, dict) or not isinstance(examiner_all, dict):
+    adjudication_all = review.get("adjudication") or {}
+    if not isinstance(blind_all, dict) or not isinstance(examiner_all, dict) or not isinstance(adjudication_all, dict):
         raise ValueError("DSH 审核证据缺少 blind/examiner 角色记录")
 
     questions: list[dict] = []
@@ -1065,6 +1276,11 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
         qid = f"{run['batch_id']}_{index + 1:02d}"
         question = stamp(run, raw, index, slot, source)
         issues = local_issues(question)
+        if run.get("theme_plan") and not themes.is_number_sequence(question):
+            issues.extend(themes.theme_issues(
+                run["module"], question.get("theme_meta"),
+                themes.plan_entry(run.get("theme_plan"), index + 1), run.get("theme_rules"),
+            ))
         judged = formal_check(run, question)
         if judged and judged['verdict'] != 'PASS':
             issues.extend('形式化判定：' + issue for issue in judged['issues'])
@@ -1075,26 +1291,40 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
             issues.append("与本批次已有题目撞题，换情境与数据重出")
         old = history_duplicate(run, question, tag)
         if old:
-            issues.append(f"与历史题 {old} 撞题（近{HISTORY_DAYS}天同考点），换情境与陈述结构重出")
+            issues.append(f"与历史题 {old} 整题重复（题干和选项相同），请生成新题")
         if issues:
             feedback[index] = issues
             rejected.append({"question_id": qid, "issues": issues})
             continue
         blind_item = blind_all.get(str(index + 1)) or {}
         examiner_item = examiner_all.get(str(index + 1)) or {}
+        if run['module'] in SOURCE_MODULES:
+            from policy_quiz import validate_review
+            if not isinstance(blind_item, dict) or not isinstance(examiner_item, dict):
+                raise ValueError('政治/常识缺少独立审核角色记录')
+            checked = validate_review(run, question, slot, blind_item, examiner_item, local_issues, tier_of)
+            if checked['verdict'] != 'PASS':
+                feedback[index] = checked['issues']
+                rejected.append({'question_id': qid, 'issues': checked['issues']})
+                continue
+            results[qid] = checked
+            questions.append(question)
+            continue
+        ruling = None
         if not isinstance(blind_item, dict) or not isinstance(examiner_item, dict):
             issues.append("缺少盲解官或考官证据")
         else:
-            if run['module'] == '言语理解与表达':
-                conflict = topic_conflict(str(question.get('stem') or ''), run.get('yanyu_avoid') or {})
-                if conflict:
-                    issues.append(conflict)
-                issues.extend(vocab_issues(question, slot))
-            # 盲解官独立解出的答案必须等于题面键定答案
+            # 盲解官独立解出的答案须等于题面键定答案，或经裁决官具体反驳盲解所选项
             blind_answer = str(blind_item.get("answer") or "").strip().upper()
-            if blind_answer != str(question.get("answer") or "").strip().upper():
+            ruling = adjudication_all.get(str(index + 1))
+            if isinstance(ruling, dict):
+                ruling = {**{k: str(ruling.get(k) or "") for k in ("verdict", "refute_blind", "key_reason")},
+                          "blind_answer": blind_answer}
+            if blind_answer != str(question.get("answer") or "").strip().upper() and not adjudication_ok(
+                    {"adjudication": ruling, "blind": {"answer": blind_answer}}, str(question.get("answer") or "").strip().upper()):
                 issues.append(f"盲解官独立解出 {blind_answer or '空'}，题面键定 {question.get('answer')}："
-                              f"{str(blind_item.get('steps') or '')[:400]}")
+                              f"{str(blind_item.get('steps') or '')[:400]}"
+                              + ("" if ruling else "；如确认标答正确，可派裁决官给 review.adjudication"))
             extras = [str(k).strip().upper() for k in (blind_item.get("also_valid") or []) if str(k).strip().upper() != str(question.get("answer") or "").strip().upper()]
             if extras:
                 issues.append(f"盲解官认为 {'/'.join(extras)} 同样成立，答案不唯一")
@@ -1122,23 +1352,36 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
             # 原句由程序切分（--dsh-claims 可提前列出），审查方逐句判定；这里只负责把
             # claim_index / 原句文本对齐成闸门格式，缺句和反例逐条报出，不代填通过。
             claims = dsh_claims(run, question)
+            needs_usage = (run['module'] in {'言语理解与表达', '判断推理'}
+                           and not (judged and judged.get('ask') != 'same_structure'))
+            if needs_usage and claims and not examiner_item.get("necessity_checks") and examiner_item.get("usage_checks"):
+                # 同一批原句只需逐句判一次：由不看答案的独立核查官完成，考官不再重复，证据注明来源。
+                examiner_item = {**examiner_item, "necessity_checks": examiner_item["usage_checks"],
+                                 "necessity_checks_source": "usage_checks"}
             aligned, problems = align_claim_checks(examiner_item.get("necessity_checks"), claims)
             issues.extend("考官必要性断言核查：" + p for p in problems)
             examiner_item = {**examiner_item, "necessity_checks": aligned}
             if judged:
-                # 程序已判定唯一：免独立核查官逐句核查与题面核查，改由考官确认 formal 忠实于题面。
+                # 结构比较只加程序拦截，仍保留独立断言和题面核查。
                 if examiner_item.get('formal_ok') is not True or not str(examiner_item.get('formal_reason') or '').strip():
                     issues.append('考官须确认形式化忠实于题面：formal_ok=true 并写 formal_reason')
-            elif run['module'] in {'言语理解与表达', '判断推理'}:
+            if run['module'] in {'言语理解与表达', '判断推理'} and not (judged and judged.get('ask') != 'same_structure'):
                 label = '独立断言核查：' if run['module'] == '判断推理' else '独立用法核查：'
                 usage_aligned, usage_problems = align_claim_checks(examiner_item.get("usage_checks"), claims)
                 issues.extend(label + p for p in usage_problems)
                 examiner_item = {**examiner_item, "usage_checks": usage_aligned}
+            if run.get('exam_difficulty_policy') in REFERENCE_POLICIES:
+                issues.extend(quantity_review_issues(question, examiner_item, slot, run['exam_difficulty_policy'],
+                                                    short_stem=run.get('quantity_stem_policy') == STEM_POLICY))
             reasoning_issues = lite_reasoning_issues(blind_item or {}, examiner_item or {}, tier_of(run, slot),
-                                                     claims, run['module'], current_hard_policy(run['module']))
+                                                     claims, run['module'], run.get('exam_difficulty_policy') or current_hard_policy(run['module']))
+            if run.get('fill_option_policy') == FILL_OPTION_POLICY:
+                issues.extend(fill_option_issues(question, examiner_item.get('option_group_check'), tier_of(run, slot)))
+            if run.get('verbal_quality_policy') == VERBAL_QUALITY_POLICY:
+                issues.extend(verbal_quality_issues(question, examiner_item))
             issues.extend(e for e in reasoning_issues
                           if not problems or not e.startswith(("必要性断言", "考官缺少必要性断言")))
-            if run['module'] == '判断推理' and not judged:
+            if run['module'] == '判断推理' and not (judged and judged.get('ask') != 'same_structure'):
                 check = examiner_item.get('question_check')
                 if not isinstance(check, dict) or check.get('valid') is not True or not str(check.get('reason') or '').startswith('PASS'):
                     issues.append('独立题面核查缺失或未通过')
@@ -1148,7 +1391,12 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
             continue
         # auto 难度落库：言语/判断/政治常识按两位审核较低评级（与 build_batch 一致），其余按考官实际评级
         _tier = tier_of(run, slot)
-        if _tier == 'auto':
+        # 与 build_batch 同一口径：言语/判断/政治常识一律按两位较低评级记录，否则 v2 放行的 easy 会与闸门记账冲突。
+        if (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
+                or run['module'] in {'言语理解与表达', '判断推理', *SOURCE_MODULES}):
+            question['difficulty'] = min(TIER_TO_LEVEL[role['actual_difficulty']]
+                                         for role in (blind_item, examiner_item))
+        elif _tier == 'auto':
             _blind_level = TIER_TO_LEVEL.get((blind_item or {}).get('actual_difficulty'))
             _examiner_level = TIER_TO_LEVEL.get((examiner_item or {}).get('actual_difficulty'))
             if _blind_level is None or _examiner_level is None:
@@ -1174,15 +1422,25 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
                 "steps": str((blind_item or {}).get("steps") or "")[:1500],
             },
             "examiner": {
+                **({"quantity_check": examiner_item.get("quantity_check")}
+                   if run.get("exam_difficulty_policy") in REFERENCE_POLICIES else {}),
                 "actual_difficulty": (examiner_item or {}).get("actual_difficulty"),
                 "difficulty_reason": (examiner_item or {}).get("difficulty_reason"),
                 "analysis_check": (examiner_item or {}).get("analysis_check"),
                 "necessity_checks": (examiner_item or {}).get("necessity_checks"),
+                **({"necessity_checks_source": examiner_item["necessity_checks_source"]}
+                   if (examiner_item or {}).get("necessity_checks_source") else {}),
                 **({"formal": question['formal'], "formal_check": judged,
                     "formal_ok": examiner_item.get('formal_ok'), "formal_reason": examiner_item.get('formal_reason')}
-                   if judged else {"usage_checks": (examiner_item or {}).get("usage_checks"),
-                                   "question_check": (examiner_item or {}).get("question_check")}),
+                   if judged else {}),
+                **({"usage_checks": (examiner_item or {}).get("usage_checks"),
+                    "question_check": (examiner_item or {}).get("question_check")}
+                   if not (judged and judged.get('ask') != 'same_structure') else {}),
                 "necessity_claims": claims,
+                **({'option_group_check': (examiner_item or {}).get('option_group_check')}
+                   if run.get('fill_option_policy') else {}),
+                **({'order_checks': (examiner_item or {}).get('order_checks')}
+                   if run.get('verbal_quality_policy') else {}),
                 "verdict": str((examiner_item or {}).get("verdict") or "REJECT").upper(),
                 "difficulty_ok": (examiner_item or {}).get("difficulty_ok"),
                 "kaodian_ok": (examiner_item or {}).get("kaodian_ok"),
@@ -1195,8 +1453,37 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
             },
             "issues": [],
         }
+        if ruling and results[qid]["blind"].get("answer") != results[qid]["answer"]:
+            results[qid]["adjudication"] = ruling
         questions.append(question)
 
+    if not rejected and len(questions) == total and run.get("theme_plan"):
+        # DSH 出题链路不请求服务器模型：题材重复与元数据只做程序核对，语义审核由 DSH 侧自证。
+        audit = themes.audit_batch(
+            module=run["module"],
+            batch_id=run["batch_id"],
+            questions=questions,
+            plan=run.get("theme_plan"),
+            topic=run.get("theme_topic"),
+            dedicated=run.get("theme_dedicated"),
+            rules=run.get("theme_rules"),
+            semantic_fn=None,
+            model_label=run.get("dsh_auditor") or "dsh",
+            allow_program_only=True,
+        )
+        run["theme_audit"] = audit
+        if not audit["ok"]:
+            detail = "；".join(
+                f"第{int(row.get('bi') or 0)}题与第{int(row.get('ai') or 0)}题："
+                f"{row.get('reason') or '具体场景与核心矛盾实质相同'}"
+                for row in audit.get("pairs") or [] if row.get("conflict")
+            ) or "；".join(
+                str(item.get("reason") or "") for item in audit.get("violations") or []
+            ) or "题材元数据或配额未通过"
+            raise RuntimeError(
+                f"主题多样性未通过，只重出后出现题（{detail[:800]}）；"
+                "已通过的其他题和原考点/难度不变"
+            )
     if rejected or len(questions) != total:
         passed_indices = {int(str(q["external_id"]).rsplit("_", 1)[1]) - 1 for q in questions}
         detail = "; ".join(
@@ -1214,9 +1501,82 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
     return questions, results, log
 
 
-def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = None, progress=None) -> tuple[list[dict], dict, list[dict]]:
+def restore_attempts(run: dict, directory: Path, source: str):
+    """回放原始草稿和双审记录；旧批次按原种子恢复派审前的选项顺序。"""
+    per_item = expand_slots(run['slots'])
+    slots = [None] * int(run['planned_count'])
+    results, feedback, previous, pending, log = {}, {}, {}, {}, []
+    paths = sorted(directory.glob('attempt-*.json'), key=lambda path: int(path.stem.split('-')[1]))
+    if not paths:
+        raise ValueError('没有可恢复的出题记录')
+    for path in paths:
+        record = json.loads(path.read_text(encoding='utf-8'))
+        review = record.get('review') or {}
+        rejected = {item['question_id']: item['issues'] for item in record.get('rejected') or []}
+        asks = {item['index'] - 1: item for item in record.get('items') or []}
+        candidates = {}
+        for raw in (record.get('draft') or {}).get('questions') or []:
+            index = item_index(raw) - 1
+            if not 0 <= index < len(slots):
+                raise ValueError(f'{path.name} 题号越界')
+            if asks.get(index, {}).get('repair') == 'analysis_only':
+                raw = {**previous[index], 'analysis': raw.get('analysis') or raw.get('explanation') or '',
+                       'unsuitable': raw.get('unsuitable', False)}
+            question = stamp(run, raw, index, per_item[index], source)
+            previous[index] = question
+            pending[index] = question
+            if question['external_id'] in review:
+                candidates[index] = question
+                pending.pop(index, None)
+        if 'reviewed_questions' in record:
+            candidates = {int(q['external_id'].rsplit('_', 1)[1]) - 1: q
+                          for q in record['reviewed_questions']}
+        elif candidates and run['module'] == '言语理解与表达':
+            from quiz_verbal import balance_verbal_letters
+            current = [candidates.get(i) or slots[i] for i in range(len(slots))]
+            balance_verbal_letters([q for q in current if q], locked=set(results),
+                                   seed=f"{run['batch_id']}:{record['round']}")
+        for index, question in candidates.items():
+            qid = question['external_id']
+            item = review.get(qid) or {}
+            previous[index] = question
+            if item.get('verdict') == 'PASS' and qid not in rejected:
+                if run.get('verbal_quality_policy'):
+                    quality_issues = verbal_quality_issues(question, item.get('examiner') or {})
+                    if quality_issues:
+                        rejected[qid] = quality_issues
+                        continue
+                if run['module'] in SOURCE_MODULES:
+                    from policy_quiz import validate_review
+                    item = validate_review(run, question, per_item[index], item['blind'], item['examiner'],
+                                           local_issues, tier_of)
+                    if item['verdict'] != 'PASS':
+                        rejected[qid] = item['issues']
+                        continue
+                if (run['module'] == '数量关系' and tier_of(run, per_item[index]) == 'auto'
+                        and run.get('exam_difficulty_policy') not in REFERENCE_POLICIES):
+                    question['difficulty'] = TIER_TO_LEVEL[item['examiner']['actual_difficulty']]
+                else:
+                    question['difficulty'] = min(TIER_TO_LEVEL[item[role]['actual_difficulty']]
+                                                 for role in ('blind', 'examiner'))
+                slots[index], results[qid] = question, item
+        for qid, reasons in rejected.items():
+            index = int(qid.rsplit('_', 1)[1]) - 1
+            slots[index] = None
+            results.pop(qid, None)
+            feedback[index] = reasons
+        if record.get('theme_plan'):
+            run['theme_plan'] = record['theme_plan']
+        log.append({key: record[key] for key in ('round', 'asked', 'accepted', 'rejected', 'seconds') if key in record})
+        log[-1].setdefault('round', int(path.stem.split('-')[1]))
+    pending = {i: dict(q, index=i + 1) for i, q in pending.items() if slots[i] is None}
+    return slots, results, feedback, previous, pending, log
+
+
+def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = None, progress=None,
+                *, resume: bool = False) -> tuple[list[dict], dict, list[dict]]:
     """出稿 → 双审 → 只重出不合格的题。返回题目、逐题证据、每轮记录。"""
-    if audit_dir is not None and audit_dir.exists() and any(audit_dir.iterdir()):
+    if not resume and audit_dir is not None and audit_dir.exists() and any(audit_dir.iterdir()):
         raise ValueError("批次目录已有产物，不能覆盖旧证据；请使用新的 batch_id")
     total = int(run["planned_count"])
     per_item = expand_slots(run["slots"])
@@ -1227,6 +1587,11 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
     analysis_repairs: set[int] = set()
     repaired: set[int] = set()
     log = []
+    recovered = {}
+    if resume:
+        if audit_dir is None or run['module'] not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES}:
+            raise ValueError('续跑目前仅支持已有数量、言语、文字判断、政治或常识批次')
+        slots, results, feedback, previous, recovered, log = restore_attempts(run, audit_dir, source)
 
     def note(**kwargs):
         if progress is None:
@@ -1239,10 +1604,15 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
     def passed_count():
         return sum(value is not None for value in slots)
 
-    for attempt in range(1, rounds + 1):
+    start = max((item['round'] for item in log), default=0)
+    for attempt in range(start + 1, start + rounds + 1):
         todo = [index for index, value in enumerate(slots) if value is None]
-        if not todo:
+        if not todo and (not run.get('theme_plan') or run.get('theme_audit', {}).get('ok')):
             break
+        run["theme_kept"] = [
+            value.get("theme_meta") for value in slots
+            if value and isinstance(value.get("theme_meta"), dict)
+        ]
         asks = []
         for index in todo:
             slot = per_item[index]
@@ -1252,11 +1622,13 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
                 "difficulty": tier_of(run, slot),
                 "question_type": slot.get('question_type', 'single'),
             }
+            theme_entry = themes.plan_entry(run.get("theme_plan"), index + 1)
+            if theme_entry:
+                ask["theme_plan"] = theme_entry
             if slot.get("brief"):
                 ask["brief"] = str(slot["brief"])
-            if slot.get("vocab_word"):
-                ask["vocab_word"] = str(slot["vocab_word"])
-                ask["vocab_brief"] = str(slot.get("vocab_brief") or "")
+            if slot.get("source_id"):
+                ask["source_id"] = str(slot["source_id"])
             if feedback.get(index):
                 ask["上一轮被退回的原因"] = feedback[index]
                 if run['module'] in {'数量关系', '言语理解与表达', '判断推理'} and index in previous:
@@ -1288,16 +1660,21 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
         elif run['module'] == '言语理解与表达':
             from quiz_verbal import WRITER_SCHEMA
             writer_options['schema'] = WRITER_SCHEMA
-        grouped = asks
+        if writer_options.get('schema') and run.get("theme_plan"):
+            writer_options['schema'] = themes.with_theme_schema(writer_options['schema'], required=not any(themes.is_number_sequence(ask) for ask in asks))
+        cached = [ask for ask in asks if ask['index'] - 1 in recovered]
+        grouped = [ask for ask in asks if ask['index'] - 1 not in recovered]
         if run['module'] == '判断推理':
             from logic_model import family_of
             from quiz_reasoning import FAMILY_ORDER
-            grouped = sorted(asks, key=lambda ask: FAMILY_ORDER.index(family_of(ask['tag'])))
+            grouped = sorted(grouped, key=lambda ask: FAMILY_ORDER.index(family_of(ask['tag'])))
         if run['module'] == '言语理解与表达':
             from quiz_verbal import verbal_groups
             groups = verbal_groups(grouped)
         else:
             groups = [grouped[start:start + group_size] for start in range(0, len(grouped), group_size)]
+        if cached:
+            groups.insert(0, cached)
         # 同一轮各组同时出。组间看不到彼此的题干，撞题留到本组返回后的查重。
         finished: list[dict | None] = [None] * len(groups)
         file_lock = threading.Lock()
@@ -1311,7 +1688,10 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
                  passed=drafted, round_no=attempt, status="running",
                  progress=min(85, drafted * 85 // total) if total else 0)
             try:
-                response = call(WRITER_SYSTEM, writer_prompt(run, group, list(kept)), 0.5, 600, **writer_options)
+                if all(ask['index'] - 1 in recovered for ask in group):
+                    response = {'questions': [recovered[ask['index'] - 1] for ask in group], 'reused_drafts': True}
+                else:
+                    response = call(WRITER_SYSTEM, writer_prompt(run, group, list(kept)), 0.5, 600, **writer_options)
             except RuntimeError as exc:
                 response = {"questions": [], "error": f"本组生成失败，只重出这几题：{exc}"[:500]}
             produced_group = [q for q in response.get('questions') or [] if isinstance(q, dict)]
@@ -1344,10 +1724,12 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
         draft['questions'] = [item for record in records for item in record['accepted']]
         attempt_record['groups'] = [{'items': record['items'], 'response': record['response']} for record in records]
         attempt_record['draft'] = draft
+        recovered = {}
 
         produced = [item for item in draft.get("questions") or [] if isinstance(item, dict)]
         fresh: list[dict] = []
         rejected = []
+        local_failed: dict[int, list[str]] = {}
         for record in records:
             error = str((record.get("response") or {}).get("error") or "")
             if not error:
@@ -1371,31 +1753,50 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
                 analysis_repairs.discard(index)
             question = stamp(run, raw, index, per_item[index], source)
             previous[index] = question
-            others = [value for value in slots if value]
             # 结构问题和撞题都不花审核调用，当场退回。
-            reasons = local_issues(question)
-            judged = formal_check(run, question)
-            if judged and judged['verdict'] != 'PASS':
-                reasons.extend('形式化判定：' + issue for issue in judged['issues'])
-            if run['module'] == '判断推理':
-                from quiz_reasoning import stem_issues
-                reasons.extend(stem_issues(question))
-            if duplicate_question(question, others):
-                reasons.append("与本批次已有题目撞题，换情境与数据重出")
-            old = history_duplicate(run, question, str(per_item[index]["tag"]))
-            if old:
-                reasons.append(f"与历史题 {old} 撞题（近{HISTORY_DAYS}天同考点），换情境与陈述结构重出")
-            if run['module'] == '言语理解与表达':
-                conflict = topic_conflict(str(question.get('stem') or ''), run.get('yanyu_avoid') or {})
-                if conflict:
-                    reasons.append(conflict)
-                reasons.extend(vocab_issues(question, per_item[index]))
-            if reasons:
+            reasons = precheck_issues(run, question, index, per_item, [value for value in slots if value])
+            if reasons and any("撞题" in r or "整题重复" in r for r in reasons):
+                # 撞题要换整题，不适合“只改被点名部分”，留到下一轮重写。
                 feedback[index] = reasons
                 rejected.append({"question_id": str(question["external_id"]), "issues": reasons})
                 continue
+            if reasons:
+                local_failed[index] = reasons
+                continue
             slots[index] = question
             fresh.append(question)
+
+        # 程序能直接查出的问题（字数、字段、形式化写法、设问）当轮只按原因改一次，改好即进入本轮审核。
+        if local_failed:
+            ask_of = {ask["index"] - 1: ask for ask in asks}
+
+            def quick_fix(index):
+                ask = {**ask_of[index], "上一轮被退回的原因": local_failed[index],
+                       "上一轮题目": public(previous[index], with_answer=True),
+                       "本次只修改": "只按退回原因修改被点名的部分，未点名的题干、选项、答案和解析保持不变"}
+                try:
+                    response = call(WRITER_SYSTEM, writer_prompt(run, [ask], list(kept)), 0.3, 600, **writer_options)
+                except RuntimeError:
+                    return index, None
+                rows = [q for q in response.get("questions") or [] if isinstance(q, dict)]
+                return index, (rows[0] if rows else None)
+
+            fixes = parallel_map([lambda index=index: quick_fix(index) for index in sorted(local_failed)])
+            attempt_record["quick_fix"] = []
+            for index, raw in fixes:
+                reasons = local_failed[index]
+                if raw is not None:
+                    question = stamp(run, {**raw, "index": index + 1}, index, per_item[index], source)
+                    again = precheck_issues(run, question, index, per_item, [value for value in slots if value])
+                    attempt_record["quick_fix"].append({"index": index + 1, "before": reasons, "after": again})
+                    if not again:
+                        previous[index] = question
+                        slots[index] = question
+                        fresh.append(question)
+                        continue
+                    previous[index], reasons = question, again
+                feedback[index] = reasons
+                rejected.append({"question_id": f"{run['batch_id']}_{index + 1:02d}", "issues": reasons})
 
         if fresh and run["module"] == "言语理解与表达":
             bad = set(duplicate_fill_ids([value for value in slots if value]))
@@ -1412,11 +1813,15 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
                 fresh = kept_fresh
 
         current = [value for value in slots if value]
-        if fresh and run["module"] == "言语理解与表达":
-            from quiz_verbal import balance_verbal_letters
-            balance_verbal_letters(current, locked=set(results), seed=f"{run['batch_id']}:{attempt}")
+        if fresh:
+            from quiz_verbal import balance_answer_letters
+            balance_answer_letters(current, locked=set(results), seed=f"{run['batch_id']}:{attempt}")
         # 只审本轮新出的题；已过关的题不重审。跨题要求由新题审核时对照 batch_questions（整批现有题）检查。
         reviewed = fresh
+        attempt_record['reviewed_questions'] = json.loads(json.dumps(reviewed, ensure_ascii=False))
+        if audit_dir is not None:
+            (audit_dir / f'attempt-{attempt}.json').write_text(
+                json.dumps(attempt_record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         drafted = passed_count()
         note(stage="审核", detail=f"第{attempt}轮 · 正在审核 {len(reviewed)} 题",
              passed=drafted, round_no=attempt, status="running",
@@ -1427,12 +1832,13 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
             qid = str(question["external_id"])
             if round_results[qid]["verdict"] == "PASS":
                 index = int(qid.rsplit("_", 1)[1]) - 1
-                if run['module'] in {'言语理解与表达', '判断推理', *SOURCE_MODULES}:
+                if (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
+                        or run['module'] in {'言语理解与表达', '判断推理', *SOURCE_MODULES}):
                     question['difficulty'] = min(TIER_TO_LEVEL[round_results[qid][role]['actual_difficulty']]
                                                  for role in ('blind', 'examiner'))
                 elif tier_of(run, per_item[index]) == 'auto':
                     question['difficulty'] = TIER_TO_LEVEL[round_results[qid]['examiner']['actual_difficulty']]
-                elif lite_allowed_tiers(tier_of(run, per_item[index]), run['module'], current_hard_policy(run['module'])) == ('mid', 'hard'):
+                elif lite_allowed_tiers(tier_of(run, per_item[index]), run['module'], run.get('exam_difficulty_policy') or current_hard_policy(run['module'])) == ('mid', 'hard'):
                     question['difficulty'] = min(TIER_TO_LEVEL[round_results[qid][role]['actual_difficulty']]
                                                  for role in ('blind', 'examiner'))
                 continue
@@ -1442,9 +1848,13 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
             if run['module'] in {'言语理解与表达', '判断推理'} and index not in repaired:
                 item = round_results[qid]
                 blind, examiner = item['blind'], item['examiner']
-                allowed = lite_allowed_tiers(tier_of(run, per_item[index]), run['module'], current_hard_policy(run['module']))
+                allowed = lite_allowed_tiers(tier_of(run, per_item[index]), run['module'], run.get('exam_difficulty_policy') or current_hard_policy(run['module']))
                 if (blind['answer'] == question['answer'] and blind['unsolvable'] is False
                         and blind['also_valid'] == [] and all(role['actual_difficulty'] in allowed for role in (blind, examiner))
+                        and (run.get('fill_option_policy') != FILL_OPTION_POLICY
+                             or not fill_option_issues(question, examiner.get('option_group_check'), tier_of(run, per_item[index])))
+                        and (not run.get('verbal_quality_policy') or not any('逻辑填空' in tag for tag in question.get('tags') or [])
+                             or not verbal_quality_issues(question, examiner))
                         and (run['module'] != '判断推理' or (examiner.get('question_check') or {}).get('valid') is True
                              or (examiner.get('formal_check') or {}).get('verdict') == 'PASS' and examiner.get('formal_ok') is True)
                         and all(examiner[key] is True for key in ('kaodian_ok', 'style_ok', 'brief_ok'))):
@@ -1452,6 +1862,76 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
             results.pop(qid, None)
             # 退掉的题不会进 results，原因留在这里，否则事后无从判断审核官是否过严。
             rejected.append({"question_id": qid, "issues": round_results[qid]["issues"]})
+        if audit_dir is not None:
+            # 整批语义审计中断时，已完成的逐题审核仍能续用。
+            attempt_record.update(asked=[index + 1 for index in todo], review=round_results,
+                                  rejected=rejected, accepted=passed_count(),
+                                  theme_plan=run.get('theme_plan') or [])
+            (audit_dir / f'attempt-{attempt}.json').write_text(
+                json.dumps(attempt_record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        # 整套题都过审后，再做逐题题材元数据 + 全部独立题对的语义审计。
+        # 只退回后出现的冲突题；已通过的其他题、考点、考法、难度和审核证据都不动。
+        if run.get("theme_plan") and len([value for value in slots if value]) == total:
+            audit = themes.audit_batch(
+                module=run["module"],
+                batch_id=run["batch_id"],
+                questions=[value for value in slots if value],
+                plan=run.get("theme_plan"),
+                topic=run.get("theme_topic"),
+                dedicated=run.get("theme_dedicated"),
+                rules=run.get("theme_rules"),
+                semantic_fn=lambda items, pairs: theme_semantic_audit(items, pairs, run),
+                model_label=MODEL,
+            )
+            run["theme_audit"] = audit
+            if not audit["ok"]:
+                if not audit.get("reject_indices"):
+                    raise RuntimeError(
+                        "主题审计未通过但无法定位应退回的后出现题："
+                        + json.dumps(audit.get("violations") or [], ensure_ascii=False)[:800]
+                    )
+                by_id = {
+                    str(item.get("question_id")): "；".join(item.get("issues") or [])
+                    for item in audit.get("items") or []
+                }
+                for row in audit.get("violations") or []:
+                    qid = str(row.get("question_id") or "")
+                    reason = str(row.get("reason") or "题材重复")
+                    by_id[qid] = "；".join(value for value in (by_id.get(qid), reason) if value)
+                for index in audit.get("reject_indices") or []:
+                    index = int(index) - 1
+                    if not 0 <= index < total or slots[index] is None:
+                        continue
+                    question = slots[index]
+                    qid = str(question.get("external_id") or "")
+                    slots[index] = None
+                    results.pop(qid, None)
+                    analysis_repairs.discard(index)
+                    repaired.discard(index)
+                    feedback[index] = [by_id.get(qid) or "题材重复，换具体场景与核心问题后重出"]
+                    rejected.append({"question_id": qid, "issues": feedback[index]})
+                    context_seeds = None
+                    if run['module'] == '判断推理':
+                        from quiz_reasoning import logic_context_seeds
+                        context_seeds = logic_context_seeds()
+                    replacement = themes.reassign_entry(
+                        plan=run.get("theme_plan"), questions=[value for value in slots if value],
+                        index=index + 1, module=run["module"], topic=run.get("theme_topic"),
+                        rules=run.get("theme_rules"), seeds=context_seeds,
+                    )
+                    # 数字推理没有题材条目，混合卷的题号不等于列表位置。
+                    theme_position = next(i for i, entry in enumerate(run['theme_plan'])
+                                          if int(entry['index']) == index + 1)
+                    run['theme_plan'][theme_position] = replacement
+                    run.setdefault("theme_decisions", []).append({
+                        "question_id": qid,
+                        "against": next((row.get("against") for row in audit.get("violations") or []
+                                         if row.get("question_id") == qid), None),
+                        "dimensions": next((row.get("dimensions") for row in audit.get("violations") or []
+                                            if row.get("question_id") == qid), ["scene+core_issue"]),
+                        "reason": feedback[index][0][:500],
+                        "action": "rejected_and_replaced",
+                    })
         log.append(
             {
                 "round": attempt,
@@ -1462,7 +1942,7 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
             }
         )
         if audit_dir is not None:
-            attempt_record.update({**log[-1], "review": round_results})
+            attempt_record.update({**log[-1], "review": round_results, "theme_plan": run.get('theme_plan') or []})
             (audit_dir / f"attempt-{attempt}.json").write_text(
                 json.dumps(attempt_record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         accepted = passed_count()
@@ -1503,6 +1983,12 @@ def write_batch(run: dict, batch_dir: Path, questions: list[dict], source: str) 
             "pipeline": "quiz_lite",
             "requested_scope": run.get("requested_scope"),
             "kaofa_canon": run.get("kaofa_canon", {}),
+            "theme_policy": themes.THEME_POLICY if run.get("theme_plan") else None,
+            "theme_topic": run.get("theme_topic"),
+            "theme_dedicated": bool(run.get("theme_dedicated")),
+            "theme_plan": run.get("theme_plan") or [],
+            "theme_quota": run.get("theme_quota") or {},
+            "theme_rules": run.get("theme_rules") or {},
             "batch_constraints": {
                 "all_original": True,
                 "question_count": len(questions),
@@ -1540,16 +2026,35 @@ def write_batch(run: dict, batch_dir: Path, questions: list[dict], source: str) 
         manifest['generation']['quantity_hard_policy'] = QUANTITY_HARD_POLICY
     elif run['module'] == '言语理解与表达':
         manifest['generation']['verbal_difficulty_policy'] = VERBAL_PRACTICE_POLICY
+        if run.get('fill_option_policy'):
+            manifest['generation']['fill_option_policy'] = run['fill_option_policy']
+        if run.get('verbal_quality_policy'):
+            manifest['generation']['verbal_quality_policy'] = run['verbal_quality_policy']
     elif run['module'] == '判断推理':
         manifest['generation']['reasoning_difficulty_policy'] = REASONING_PRACTICE_POLICY
+        if run.get('logic_structure_policy'):
+            manifest['generation']['logic_structure_policy'] = run['logic_structure_policy']
     if run['module'] in SOURCE_MODULES:
         manifest['generation']['policy_difficulty_policy'] = POLICY_PRACTICE_POLICY
         (batch_dir / 'sources.json').write_text(json.dumps(run['source_pack'], ensure_ascii=False, indent=2), encoding='utf-8')
         manifest['generation'].update(source_grounded=True, source_as_of=run['source_pack']['as_of'],
                                       sources_sha256=digest(batch_dir / 'sources.json'))
+    if run.get('exam_difficulty_policy'):
+        manifest['generation']['exam_difficulty_policy'] = run['exam_difficulty_policy']
+    if run.get('quantity_stem_policy'):
+        manifest['generation']['quantity_stem_policy'] = run['quantity_stem_policy']
     (batch_dir / "questions.json").write_text(
         json.dumps(questions, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    if run.get("theme_plan"):
+        if not run.get("theme_audit"):
+            raise ValueError("主题计划缺少 theme-audit，不能静默入库")
+        audit = dict(run["theme_audit"])
+        audit["questions_sha256"] = digest(batch_dir / "questions.json")
+        audit["decisions"] = list(run.get("theme_decisions") or [])
+        (batch_dir / "theme-audit.json").write_text(
+            json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     (batch_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -1560,7 +2065,7 @@ def sign(batch_dir: Path, run: dict, results: dict[str, dict], log: list[dict], 
     questions = json.loads((batch_dir / "questions.json").read_text(encoding="utf-8"))
     ids = [str(question["external_id"]) for question in questions]
     evidence = {
-        "version": 9 if run['module'] == '判断推理' else 8 if run['module'] in SOURCE_MODULES else 7 if run['module'] == '言语理解与表达' else 3,
+        "version": 10 if run.get('logic_structure_policy') else 9 if run['module'] == '判断推理' else 8 if run['module'] in SOURCE_MODULES else 7 if run['module'] == '言语理解与表达' else 3,
         "kind": "examsystem-lite-review",
         "batch_id": run["batch_id"],
         "model": model_label or MODEL,
@@ -1571,6 +2076,8 @@ def sign(batch_dir: Path, run: dict, results: dict[str, dict], log: list[dict], 
         "results": [results[qid] for qid in ids],
     }
     evidence_dir = batch_dir / "evidence"
+    if run.get('exam_difficulty_policy'):
+        evidence['exam_difficulty_policy'] = run['exam_difficulty_policy']
     if run['module'] in SOURCE_MODULES:
         evidence['policy_difficulty_policy'] = POLICY_PRACTICE_POLICY
     if run['module'] in {'言语理解与表达', '判断推理'}:
@@ -1579,8 +2086,14 @@ def sign(batch_dir: Path, run: dict, results: dict[str, dict], log: list[dict], 
         evidence['quantity_hard_policy'] = QUANTITY_HARD_POLICY
     elif run['module'] == '言语理解与表达':
         evidence['verbal_difficulty_policy'] = VERBAL_PRACTICE_POLICY
+        if run.get('fill_option_policy'):
+            evidence['fill_option_policy'] = run['fill_option_policy']
+        if run.get('verbal_quality_policy'):
+            evidence['verbal_quality_policy'] = run['verbal_quality_policy']
     elif run['module'] == '判断推理':
         evidence['reasoning_difficulty_policy'] = REASONING_PRACTICE_POLICY
+        if run.get('logic_structure_policy'):
+            evidence['logic_structure_policy'] = run['logic_structure_policy']
     evidence_dir.mkdir(parents=True, exist_ok=True)
     evidence_path = evidence_dir / "lite-review.json"
     evidence_path.write_text(
@@ -1599,6 +2112,12 @@ def sign(batch_dir: Path, run: dict, results: dict[str, dict], log: list[dict], 
             "model": model_label or MODEL,
         },
     }
+    theme_path = batch_dir / "theme-audit.json"
+    if theme_path.is_file():
+        receipt["theme_audit"] = {
+            "path": str(theme_path.relative_to(batch_dir)),
+            "sha256": digest(theme_path),
+        }
     (batch_dir / RECEIPT).write_text(
         json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -1649,13 +2168,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-id", required=True)
     parser.add_argument("--variant", help="点名考法变式（id 或名称，逗号分隔可多个），只在这些变式里出")
     parser.add_argument("--focus", choices=["weak"], help="weak：只在错得多的考法变式里出（无数据时退回全部变式）")
+    parser.add_argument("--theme", help="用户明确点名的主题专项（如 医疗）。放宽大领域配额，但仍拦截同一具体场景换皮")
+    parser.add_argument("--theme-rules", type=Path, help="可选的题材配额规则 JSON；默认用 quiz-pipeline/references/theme-rules.json")
     parser.add_argument("--difficulty", choices=["easy", "mid", "hard", "auto"])
     parser.add_argument("--rounds", type=int, default=3, help="最多几轮补题，默认 3")
+    parser.add_argument('--resume', type=Path, help='续跑已有数量、言语、文字判断、政治或常识批次，保留通过题和审核记录，复用待审草稿')
     parser.add_argument("--output-dir", type=Path, default=ROOT / "data" / "hermes-batches")
     parser.add_argument("--db", type=Path, default=DB)
     parser.add_argument("--no-import", action="store_true", help="只出题签收据，不写库")
     parser.add_argument("--plan-only", action="store_true", help="只输出考点、配额和难度，不出题、不注册、不入库")
-    parser.add_argument("--balance-verbal", type=Path, help="派审前把言语题正确项字母摊开，打印题目 JSON，不入库")
+    parser.add_argument("--balance-options", "--balance-verbal", dest="balance_verbal", type=Path,
+                        help="派审前把文字单选正确项字母摊开，打印题目 JSON，不入库")
     parser.add_argument('--sources', help='政治/常识权威资料 ID，逗号分隔；默认按标签匹配')
     parser.add_argument('--as-of', help='资料截止日期 YYYY-MM-DD，默认今天')
     parser.add_argument('--question-type', choices=['single', 'multi', 'judge'], help='政治单考点可指定题型')
@@ -1664,6 +2187,9 @@ def parse_args() -> argparse.Namespace:
         help='DSH 出题模式：读入 DSH 生成的题目+审核证据 JSON（由 DSH 子 agent 审核，不经服务器模型），'
              '复用现有签名/闸门/入库管线。JSON 结构见 build_dsh_review。',
     )
+    parser.add_argument('--dsh-kit', type=Path,
+                        help='与 --dsh-claims 同用：按角色分组写出子 agent 审核包（材料、输出模板、任务说明），'
+                             '各组输出后用 scripts/dsh_kit.py assemble 组装 review.json')
     parser.add_argument(
         '--dsh-claims', type=Path,
         help='DSH：读题目 JSON（题目数组或含 questions 的 review.json），按闸门同一切分输出每题待核查原句及编号，'
@@ -1675,8 +2201,17 @@ def parse_args() -> argparse.Namespace:
              '不写批次目录、不登记、不入库，batch_id 不会被占用。',
     )
     args = parser.parse_args()
+    if args.resume and any((args.dsh_import, args.dsh_claims, args.dsh_check, args.balance_verbal,
+                            args.tag, args.blueprint, args.count, args.variant, args.focus, args.theme, args.difficulty)):
+        parser.error('--resume 沿用冻结计划，不能同时修改考点、题量、难度或使用 DSH 入口')
     if sum(bool(x) for x in (args.dsh_import, args.dsh_claims, args.dsh_check)) > 1:
         parser.error('--dsh-import / --dsh-claims / --dsh-check 只能选一个')
+    # 2026-11-06 用户定：题库一律由 DSH 本人撰写，脚本只做校验、签发与入库。
+    # 服务器模型出题通道整体停用；确需临时恢复时显式设 QUIZ_LITE_ALLOW_MODEL=1。
+    dsh_mode = bool(args.dsh_import or args.dsh_claims or args.dsh_check or args.plan_only or args.balance_verbal)
+    if not dsh_mode and args.resume is None and os.environ.get('QUIZ_LITE_ALLOW_MODEL') != '1':
+        parser.error('外部模型出题已停用：题目由 DSH 撰写后走 --dsh-check / --dsh-import；'
+                     '只剩计划可用 --plan-only。确需恢复旧通道，设 QUIZ_LITE_ALLOW_MODEL=1')
     return args
 
 
@@ -1687,9 +2222,10 @@ def main() -> int:
     batch_dir = None
     tracked = False
     finished = False
+    scene_lock = None
     try:
         if args.balance_verbal:
-            from quiz_verbal import balance_verbal_letters
+            from quiz_verbal import balance_answer_letters
             payload = json.loads(args.balance_verbal.read_text(encoding="utf-8"))
             if isinstance(payload, dict) and payload.get("review"):
                 raise ValueError("答案打乱必须在派审之前做；已有审核记录时不能再改字母")
@@ -1698,79 +2234,151 @@ def main() -> int:
                 raise ValueError("题目文件须为数组，或 {\"questions\": [...]}")
             for index, question in enumerate(questions):
                 if isinstance(question, dict):
-                    question.setdefault("category", "言语理解与表达")
+                    question.setdefault("category", args.module or "言语理解与表达")
                     question.setdefault("external_id", f"{args.batch_id}_{index + 1:02d}")
-            balance_verbal_letters(questions, locked=set(), seed=str(args.batch_id))
+            balance_answer_letters(questions, locked=set(), seed=str(args.batch_id))
             print(json.dumps(payload, ensure_ascii=False))
             return 0
         # 带图题型（图形推理、空间类、科学推理）由程序出图：转给 figure_quiz，参数原样沿用
         from figure_quiz import is_figure_request, run as run_figure
         if is_figure_request(args):
             return run_figure(args)
-        if args.module in SOURCE_MODULES and not args.tag and not args.blueprint:
-            from policy_quiz import module_slots
-            module = args.module
-            count = args.count if args.count is not None else (10 if module == '政治理论' else 5)
-            if not 1 <= count <= MAX_COUNT:
-                raise ValueError('题量须为1–15')
-            seeded = module_slots(module, count, args.difficulty)
-            module, slots = resolve_slots(argparse.Namespace(**{
-                **vars(args), "blueprint": json.dumps({"slots": seeded}, ensure_ascii=False),
-                "tag": None, "count": None,
-            }))
-        else:
-            module, slots = resolve_slots(args)
-        if args.question_type:
-            if module != '政治理论' and args.question_type != 'single':
-                raise ValueError('仅政治理论支持判断/多选专项')
-            for slot in slots:
-                slot.setdefault('question_type', args.question_type)
-        if module == '政治理论':
-            from policy_quiz import default_question_types
-            layout = default_question_types(sum(slot['count'] for slot in slots))
-            expanded, cursor = [], 0
-            for slot in slots:
-                for _ in range(slot['count']):
-                    expanded.append({**slot, 'count': 1, 'question_type': slot.get('question_type') or layout[cursor]})
-                    cursor += 1
-            slots = expanded
-        from kaofa_variants import assign_variants
-        # B-2：变式分配种子与 batch_id 解耦——改用请求自身（module + 蓝图/标签配额）做稳定种子。
-        # 这样换 batch_id（清理目录残留、失败重导）不再重排变式；同一请求重导时各题 kaofa_variant_name 保持一致。
-        _variant_seed = json.dumps({"module": module, "slots": slots, "difficulty": args.difficulty},
-                                   sort_keys=True, ensure_ascii=False)
-        _variant_seed = hashlib.sha1(_variant_seed.encode('utf-8')).hexdigest()
-        slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty)
-        total = sum(int(slot["count"]) for slot in slots)
-        if args.difficulty == 'auto' and module not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES}:
-            raise ValueError('auto 难度目前仅用于数量关系、言语理解与表达、文字判断、政治理论和常识判断')
-        if str(args.batch_id).startswith("daily-"):
-            if total < 1 or total > DAILY_MAX_COUNT:
-                raise SystemExit(f"每日复习卷题量必须是 1–{DAILY_MAX_COUNT}")
-        elif total < 1 or total > MAX_COUNT:
-            raise SystemExit(f"专项题量必须是 1–{MAX_COUNT}；成套卷走日练")
-        for slot in slots:
-            reject_unsupported(module, str(slot["tag"]))
-            slot["difficulty"] = tier_of(
-                {"module": module, "difficulty": args.difficulty}, slot,
-            )
         today = local_today()
-        batch_dir = args.output_dir / today.isoformat() / args.batch_id
-        run = {
-            "module": module,
-            "batch_id": args.batch_id,
-            "planned_count": total,
-            "slots": slots,
-            "difficulty": args.difficulty,
-            "requested_scope": args.tag,
-        }
-        source = source_name(module, slots, today, args.difficulty)
-        if module == "言语理解与表达":
-            assign_vocab(slots, seed=f"{args.batch_id}:{_variant_seed}:{today.isoformat()}", db=args.db)
-            run["yanyu_avoid"] = recent_yanyu_avoid(args.db)
+        if args.resume:
+            batch_dir = args.resume.resolve()
+            run = json.loads((batch_dir / 'generation-input.json').read_text(encoding='utf-8'))
+            module, slots, total = run['module'], run['slots'], int(run['planned_count'])
+            if run['batch_id'] != args.batch_id or batch_dir.name != args.batch_id:
+                raise ValueError('--resume 的目录与 batch-id 不一致')
+            if module not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES} or args.module and args.module != module:
+                raise ValueError('续跑目前仅支持原数量、言语、文字判断、政治或常识批次')
+            run.setdefault("theme_rules", themes.load_rules()).update(themes.history_rules(
+                module, args.batch_id, today, [args.db.parent, args.output_dir],
+            ))
+            if "used_scenes" in run["theme_rules"] and not (args.plan_only or args.dsh_claims or args.dsh_check):
+                scene_lock = FileLock(args.db.parent / "manual-theme-diversity" / "generation.lock")
+                try:
+                    scene_lock.__enter__()
+                except AlreadyLocked:
+                    raise RuntimeError("另一个言语或逻辑批次正在生成，完成后再试，避免同时占用同一场景") from None
+                run["theme_rules"].update(themes.history_rules(
+                    module, args.batch_id, today, [args.db.parent, args.output_dir],
+                ))
+            source = source_name(module, slots, today.fromisoformat(batch_dir.parent.name), run.get('difficulty'))
+        else:
+            if args.module in SOURCE_MODULES and not args.tag and not args.blueprint:
+                from policy_quiz import module_slots
+                module = args.module
+                count = args.count if args.count is not None else (10 if module == '政治理论' else 5)
+                if not 1 <= count <= MAX_COUNT:
+                    raise ValueError('题量须为1–15')
+                seeded = module_slots(module, count, args.difficulty)
+                module, slots = resolve_slots(argparse.Namespace(**{
+                    **vars(args), "blueprint": json.dumps({"slots": seeded}, ensure_ascii=False),
+                    "tag": None, "count": None,
+                }))
+            else:
+                module, slots = resolve_slots(args)
+            if args.question_type:
+                if module != '政治理论' and args.question_type != 'single':
+                    raise ValueError('仅政治理论支持判断/多选专项')
+                for slot in slots:
+                    slot.setdefault('question_type', args.question_type)
+            if module == '政治理论':
+                from policy_quiz import default_question_types
+                layout = default_question_types(sum(slot['count'] for slot in slots))
+                expanded, cursor = [], 0
+                for slot in slots:
+                    for _ in range(slot['count']):
+                        expanded.append({**slot, 'count': 1, 'question_type': slot.get('question_type') or layout[cursor]})
+                        cursor += 1
+                slots = expanded
+            # 新批次在分配考法前统一缺省档位；续跑沿用 generation-input 的原计划。
+            for slot in slots:
+                slot['difficulty'] = tier_of(
+                    {'difficulty': args.difficulty, 'exam_difficulty_policy': GD_EXAM_POLICY}, slot)
+            if module == '数量关系':
+                slots = training_slots(slots)
+            from kaofa_variants import assign_variants
+            # B-2：变式分配种子与 batch_id 解耦——改用请求自身（module + 蓝图/标签配额）做稳定种子。
+            # 这样换 batch_id（清理目录残留、失败重导）不再重排变式；同一请求重导时各题 kaofa_variant_name 保持一致。
+            _variant_seed = json.dumps({"module": module, "slots": slots, "difficulty": args.difficulty},
+                                       sort_keys=True, ensure_ascii=False)
+            _variant_seed = hashlib.sha1(_variant_seed.encode('utf-8')).hexdigest()
+            slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty)
+            total = sum(int(slot["count"]) for slot in slots)
+            if args.difficulty == 'auto' and module not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES}:
+                raise ValueError('auto 难度目前仅用于数量关系、言语理解与表达、文字判断、政治理论和常识判断')
+            if str(args.batch_id).startswith("daily-"):
+                if total < 1 or total > DAILY_MAX_COUNT:
+                    raise SystemExit(f"每日复习卷题量必须是 1–{DAILY_MAX_COUNT}")
+            elif total < 1 or total > MAX_COUNT:
+                raise SystemExit(f"专项题量必须是 1–{MAX_COUNT}；成套卷走日练")
+            for slot in slots:
+                reject_unsupported(module, str(slot["tag"]))
+                slot["difficulty"] = tier_of(
+                    {"module": module, "difficulty": args.difficulty}, slot,
+                )
+            if args.theme and module not in themes.THEME_MODULES:
+                raise ValueError("--theme 只用于数量关系、言语理解与表达、判断推理的文字题专项")
+            theme_rules = themes.load_rules(args.theme_rules)
+            theme_rules.update(themes.history_rules(
+                module, args.batch_id, today, [args.db.parent, args.output_dir],
+            ))
+            if "used_scenes" in theme_rules and not (args.plan_only or args.dsh_claims or args.dsh_check):
+                scene_lock = FileLock(args.db.parent / "manual-theme-diversity" / "generation.lock")
+                try:
+                    scene_lock.__enter__()
+                except AlreadyLocked:
+                    raise RuntimeError("另一个言语或逻辑批次正在生成，完成后再试，避免同时占用同一场景") from None
+                theme_rules.update(themes.history_rules(
+                    module, args.batch_id, today, [args.db.parent, args.output_dir],
+                ))
+            context_seeds = None
+            if module == '判断推理':
+                from quiz_reasoning import logic_context_seeds
+                context_seeds = logic_context_seeds()
+            theme_data = themes.build_plan(
+                module, slots, topic=args.theme, seed=str(args.batch_id), rules=theme_rules, seeds=context_seeds,
+            )
+            batch_dir = args.output_dir / today.isoformat() / args.batch_id
+            run = {
+                "module": module,
+                **({'logic_structure_policy': STRUCTURE_POLICY} if module == '判断推理' else {}),
+                "exam_difficulty_policy": (TRAINING_POLICY if module == '数量关系' else GD_EXAM_POLICY_V2
+                                           if module in {'言语理解与表达', '判断推理'} else GD_EXAM_POLICY),
+                **({'quantity_stem_policy': STEM_POLICY} if module == '数量关系' else {}),
+                "batch_id": args.batch_id,
+                "planned_count": total,
+                "slots": slots,
+                "difficulty": args.difficulty,
+                "requested_scope": args.tag,
+                "theme_rules": theme_rules,
+                "theme_plan": theme_data["plan"],
+                "theme_quota": theme_data["quota"],
+                "theme_topic": theme_data["topic"],
+                "theme_dedicated": theme_data["dedicated"],
+            }
+            source = source_name(module, slots, today, args.difficulty)
+            if module == "言语理解与表达":
+                run['verbal_quality_policy'] = VERBAL_QUALITY_POLICY
+                # 逻辑填空不再由词库指定正确项，改为先组词再写文段（quiz_verbal.FILL_DESIGN）。
+                run["yanyu_avoid"] = recent_yanyu_avoid(args.db)
+                if any('逻辑填空' in slot['tag'] for slot in slots):
+                    run['fill_option_policy'] = FILL_OPTION_POLICY
         if args.plan_only:
             print(json.dumps({"status": "planned", "module": module, "slots": slots,
-                              "count": total, "source": source}, ensure_ascii=False))
+                              "exam_difficulty_policy": run.get('exam_difficulty_policy'),
+                              **({'quantity_stem_policy': run['quantity_stem_policy']} if run.get('quantity_stem_policy') else {}),
+                              "logic_structure_policy": run.get('logic_structure_policy'),
+                              **({'fill_option_policy': run['fill_option_policy']} if run.get('fill_option_policy') else {}),
+                              **({'verbal_quality_policy': run['verbal_quality_policy']} if run.get('verbal_quality_policy') else {}),
+                              **({"gd_references": [reference_for(slot) for slot in slots]}
+                                 if run.get("exam_difficulty_policy") in REFERENCE_POLICIES else {}),
+                              "count": total, "source": source,
+                              "theme_plan": run["theme_plan"], "theme_quota": run["theme_quota"],
+                              "theme_topic": run["theme_topic"], "theme_dedicated": run["theme_dedicated"]},
+                             ensure_ascii=False))
             return 0
         if args.dsh_claims:
             payload = json.loads(args.dsh_claims.read_text(encoding="utf-8"))
@@ -1780,40 +2388,100 @@ def main() -> int:
                                  f"{len(raw_questions) if isinstance(raw_questions, list) else 0}")
             per_item = expand_slots(slots)
             items = []
+            stamped_all = []
             for index, raw in enumerate(raw_questions):
                 if not isinstance(raw, dict):
                     raise ValueError(f"第 {index + 1} 题不是对象")
                 stamped_question = stamp(run, raw, index, per_item[index], source)
+                stamped_all.append(stamped_question)
                 claims = dsh_claims(run, stamped_question)
+                entry = themes.plan_entry(run.get("theme_plan"), index + 1)
                 item = {"question": str(index + 1),
                         "kaofa_variant_name": per_item[index].get("kaofa_variant_name") or "",
+                        "theme_plan": entry,
+                        "theme_issues": themes.theme_issues(
+                            module, stamped_question.get("theme_meta"), entry, run.get("theme_rules"),
+                        ) if entry else [],
                         "claims": [{"claim_index": i, "claim": c} for i, c in enumerate(claims)]}
-                if per_item[index].get("vocab_word"):
-                    item["vocab_word"] = per_item[index]["vocab_word"]
-                    item["vocab_brief"] = per_item[index].get("vocab_brief") or ""
+                if run.get('exam_difficulty_policy') in REFERENCE_POLICIES:
+                    item['gd_reference'] = reference_for(per_item[index])
+                if module in {'言语理解与表达', '判断推理'}:
+                    from quiz_verbal import gd_anchor, gd_reference
+                    item['gd_reference'] = gd_reference([per_item[index]])
+                    if run.get('exam_difficulty_policy') == GD_EXAM_POLICY_V2:
+                        item['gd_anchor'] = gd_anchor(per_item[index]['tag'], f"{args.batch_id}_{index + 1:02d}")
                 judged = formal_check(run, stamped_question)
                 if judged:
                     item["formal"] = {key: judged.get(key) for key in ("verdict", "issues", "correct", "options", "models")}
-                    item["fields"] = (["necessity_checks", "formal_ok", "formal_reason"] if judged["verdict"] == "PASS"
+                    item["fields"] = (["necessity_checks", "formal_ok", "formal_reason"]
+                                      + (["usage_checks", "question_check"] if judged.get('ask') == 'same_structure' else [])
+                                      if judged["verdict"] == "PASS"
                                       else ["先按 formal.issues 改题，重跑 --dsh-claims 再派审"])
+                # 与服务器出题同一套送审前检查；有问题先改题再派审，免得审完才在 --dsh-check 被退。
+                item["precheck_issues"] = precheck_issues(run, stamped_question, index, per_item, stamped_all[:-1])
+                from dsh_kit import option_mention_warnings
+                item["precheck_warnings"] = option_mention_warnings(stamped_question)
                 items.append(item)
             fields = {"necessity_checks": "考官逐句判定，覆盖全部 claims"}
+            if run.get("exam_difficulty_policy") in REFERENCE_POLICIES:
+                fields["quantity_check"] = REVIEW_CHECK
+            if run.get("theme_plan"):
+                fields["theme_meta"] = ("每题必填：{domain, scene, actors, core_issue, argument_structure, seed_id}；"
+                                        "按 theme_plan 写具体场景与核心问题，不替代 tags 考点")
             if module in {'言语理解与表达', '判断推理'}:
                 fields["usage_checks"] = "独立核查官（不看答案）逐句判定，覆盖全部 claims"
+            if run.get('fill_option_policy'):
+                fields['option_group_check'] = (
+                    '仅逻辑填空必填：考官给 {form_ok, form_reason, competitive, closest_distractor, '
+                    'contrast_reason, context_quote}；最近干扰项须为本题错项，引用题干原文至少6字说明具体取舍；'
+                    '形式突出或mid/hard没有真实近项不得通过，非填空题不要求此字段')
+                if run.get('verbal_quality_policy'):
+                    fields['option_group_check'] += '；另须blank_checks逐空给words、kinds、parts_of_speech四项数组，逐空等长、同词性、同表达类型'
+            if run.get('verbal_quality_policy') and any('语句排序' in slot['tag'] for slot in slots):
+                from quiz_verbal import ORDER_AUDIT
+                fields['order_checks'] = ORDER_AUDIT
             if module == '判断推理':
                 fields["question_check"] = "独立核查官：题面条件完整、答案唯一，reason 以 PASS 开头"
+            if run.get('exam_difficulty_policy') == GD_EXAM_POLICY_V2:
+                from quiz_verbal import ANCHOR_RULE
+                fields["difficulty_ok"] = ("考官按 items[].gd_anchor 对照判定（easy 不单独退回）：" + ANCHOR_RULE.replace("\n", ""))
                 fields["formal_ok"] = ("仅带 formal 且判定 PASS 的演绎题：考官核对 formal 忠实于题面，给 formal_ok 与 formal_reason；"
-                                       "这类题免 usage_checks 与 question_check（以 items[].fields 为准）")
+                                       "演绎题免 usage_checks 与 question_check；same_structure结构题保留这两项（以 items[].fields 为准）")
+            pending = [item["question"] for item in items if item["precheck_issues"]]
+            from dsh_kit import build_kit, changed_since_last
+            changed = changed_since_last(args.batch_id, stamped_all)
+            kit = None
+            if args.dsh_kit:
+                cards = {slot["tag"]: run_canon_card(run, slot["tag"]) for slot in per_item}
+                kit = build_kit(args.dsh_kit.resolve(), run, per_item, stamped_all, items, raw_questions, cards,
+                                anchored=run.get('exam_difficulty_policy') == GD_EXAM_POLICY_V2)
             print(json.dumps({"status": "claims", "module": module, "count": total,
+                              "changed_since_last": (changed if changed is not None else "首次取 claims"),
+                              **({"kit": {"dir": str(args.dsh_kit.resolve()),
+                                          "tasks": [{k: t[k] for k in ("role", "group", "questions", "prompt")}
+                                                    for t in kit["tasks"]],
+                                          "assemble": f"python3 scripts/dsh_kit.py assemble {args.dsh_kit.resolve()}"}}
+                                 if kit else {}),
+                              "precheck": ({"ok": False, "fix_first": pending,
+                                            "note": "先按 items[].precheck_issues 改这些题并重跑 --dsh-claims，再派审"}
+                                           if pending else {"ok": True}),
+                              "theme_plan": run.get("theme_plan") or [],
+                              "theme_quota": run.get("theme_quota") or {},
+                              "theme_topic": run.get("theme_topic"),
+                              "theme_dedicated": bool(run.get("theme_dedicated")),
                               "fields": fields, "items": items}, ensure_ascii=False))
             return 0
         if args.dsh_import:
             # 闸门复核失败的残留会归档，不再占用 batch_id；是否已入库由下方数据库检查把关。
             pass
-        elif not args.dsh_check and batch_dir.exists() and any(batch_dir.iterdir()):
+        elif not args.dsh_check and not args.resume and batch_dir.exists() and any(batch_dir.iterdir()):
             raise ValueError("批次目录已有产物，不能覆盖旧证据；请使用新的 batch_id")
         if module in SOURCE_MODULES:
-            run['source_pack'] = source_pack(slots, args.sources.split(',') if args.sources else None, args.as_of)
+            if args.resume:
+                from policy_sources import require_current_sources
+                require_current_sources(run['source_pack'])
+            else:
+                run['source_pack'] = source_pack(slots, args.sources.split(',') if args.sources else None, args.as_of)
         conn = sqlite3.connect(args.db, timeout=30)
         try:
             exists = int(
@@ -1857,7 +2525,8 @@ def main() -> int:
             if args.dsh_import:
                 questions, results, log = build_dsh_review(run, args.dsh_import, source, progress=tick)
             else:
-                questions, results, log = build_batch(run, max(1, args.rounds), source, batch_dir, progress=tick)
+                questions, results, log = build_batch(run, max(1, args.rounds), source, batch_dir,
+                                                    progress=tick, resume=bool(args.resume))
         finally:
             MODEL_AUDIT_DIR.reset(audit_token)
         # 复核与签发之间不许有任何东西再动 questions.json，否则证据对不上题面。
@@ -1873,9 +2542,6 @@ def main() -> int:
         write_batch(run, stage_dir, questions, source)
         sign(stage_dir, run, results, log,
              model_label=run.get('dsh_auditor') if args.dsh_import else None)
-        if run['module'] == '判断推理':
-            from quiz_reasoning import commit_theme_picks
-            commit_theme_picks()
         from generation_gate import verify
         tick(stage="闸门", detail="正在核验收据", passed=len(questions), progress=95, status="running")
         verify(stage_dir)
@@ -1899,6 +2565,20 @@ def main() -> int:
                 from kaofa_variants import record_variants
                 record_variants(str(args.batch_id), slots,
                                 question_ids=[f"{args.batch_id}_{i + 1:02d}" for i in range(len(questions))])
+                try:
+                    from policy_sources import record_source_usage
+                    record_source_usage([s.get('source_id') for s in slots])
+                except Exception:
+                    pass  # 记账失败不影响入库
+                if module in SOURCE_MODULES:
+                    from policy_daily_plan import record_plan
+                    record_plan(args.db, run, questions)
+                if run.get("theme_audit"):
+                    themes.record_theme_scenes(run["theme_audit"], args.db.parent)
+                    try:
+                        themes.record_custom_scenes(run["theme_audit"], batch_id=str(args.batch_id))
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"警告：库外主题场景记账失败（不影响已入库题目）：{exc}", file=sys.stderr)
             tick(status="done", stage="已入库", detail=f"已入库 {imported} 题",
                  passed=len(questions), progress=100)
         print(
@@ -1945,6 +2625,9 @@ def main() -> int:
             )
         )
         return 1
+    finally:
+        if scene_lock is not None:
+            scene_lock.__exit__(None, None, None)
 
 
 if __name__ == "__main__":

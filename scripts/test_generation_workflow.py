@@ -70,14 +70,18 @@ class RegisteredWorkflow(unittest.TestCase):
             normalize.assert_not_called()
 
     def test_heavy_examiner_receives_single_slot_brief_and_frozen_definition(self):
+        question = {"external_id": "v_01", "category": "言语理解与表达", "question_type": "single",
+                    "stem": "测试题干", "answer": "A",
+                    "options": [{"key": key, "text": text} for key, text in zip("ABCD", "甲乙丙丁")]}
         manifest = {"generation": {"kaofa_canon": {"tag": "frozen definition"},
-                    "batch_constraints": {"targeted_drill": True, "slot_plan": [{"tag": "tag", "brief": "custom requirement"}]}}}
+                    "batch_constraints": {"targeted_drill": True, "question_count": 1,
+                                          "slot_plan": [{"tag": "tag", "brief": "custom requirement", "count": 1}]}}}
         review = {"verdict": "PASS", "type_distribution_ok": True, "difficulty_distribution_ok": True,
                   "reference_alignment_ok": True, "duplicate_groups": [], "issues": []}
         with patch.object(quality_orchestrator, "call_flash", return_value=review) as model, patch.object(
             quality_orchestrator, "evaluation_references", return_value={}
         ), patch.object(quality_orchestrator, "mechanical_answers_ok", return_value=True):
-            result = quality_orchestrator.run_batch_quality(Path("."), manifest, [])
+            result = quality_orchestrator.run_batch_quality(Path("."), manifest, [question])
         payload = json.loads(model.call_args.args[1])
         self.assertEqual(payload["kaofa_canon"]["tag"], "frozen definition")
         self.assertEqual(payload["batch_constraints"]["slot_plan"][0]["brief"], "custom requirement")

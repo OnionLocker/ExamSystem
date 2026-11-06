@@ -96,7 +96,7 @@ def is_figure_request(args) -> bool:
 
 def plan(args) -> tuple[str, list[dict]]:
     from figure_families import families
-    from figure_families.core import LETTERS, TIERS, make_item
+    from figure_families.core import TIERS
     slots = []
     requested = requested_tags(args)
     if not requested:
@@ -113,7 +113,7 @@ def plan(args) -> tuple[str, list[dict]]:
         offset = index
         for k in range(count):
             fam = fams[(offset + k) % len(fams)]
-            slots.append({"tag": fam.TAG, "count": 1, "difficulty": difficulty or "auto", "family": fam.NAME,
+            slots.append({"tag": fam.TAG, "count": 1, "difficulty": difficulty if difficulty in TIERS else "mid", "family": fam.NAME,
                           "scope_title": title})
     modules = {families()[s["family"]].CATEGORY for s in slots}
     if len(modules) != 1:
@@ -128,6 +128,7 @@ def plan(args) -> tuple[str, list[dict]]:
 
 
 def balanced_letters(n: int, rng: random.Random) -> list[str]:
+    from figure_families.core import LETTERS
     letters = []
     while len(letters) < n:
         block = list(LETTERS)
@@ -137,12 +138,15 @@ def balanced_letters(n: int, rng: random.Random) -> list[str]:
 
 
 def difficulty_label(slots: list[dict]) -> str:
+    from figure_families.core import TIERS
     tiers = {s["difficulty"] for s in slots}
     return next(iter(tiers)) if len(tiers) == 1 and next(iter(tiers)) in TIERS else "auto"
 
 
 def build(module: str, slots: list[dict], batch_id: str, batch_dir: Path, source: str, progress=None) -> tuple[list, list]:
-    fams = families()
+    from figure_families.audit import part_paths
+    from figure_families.core import LETTERS, make_item
+    fams = _get_families()()
     total = sum(s["count"] for s in slots)
     rng = random.Random(f"letters|{batch_id}")
     letters = balanced_letters(total, rng)
@@ -231,6 +235,7 @@ def write_manifest(batch_dir: Path, batch_id: str, source: str, slots: list[dict
 def sign(batch_dir: Path, batch_id: str, questions: list[dict], results: list[dict]) -> None:
     """签发前再审一遍落盘的文件（判题器只看文件），全过才写收据。"""
     from generation_gate import FIGURE_VERSION, RECEIPT, artifact_digests
+    from figure_families.audit import audit_batch, figure_digests
 
     issues = audit_batch(batch_dir, questions)
     if issues:
@@ -264,7 +269,7 @@ def register_tags(slots: list[dict], db: Path) -> None:
     from fenbi_taxonomy import parse_fenbi_tag
     from kaodian_profile import ensure_schema, register_knowledge_point
 
-    fams = families()
+    fams = _get_families()()
     with sqlite3.connect(db, timeout=30) as conn:
         ensure_schema(conn)
         for slot in slots:
@@ -288,9 +293,6 @@ def import_batch(batch_dir: Path, db: Path, batch_id: str) -> int:
 
 
 def run(args) -> int:
-    from figure_families import families
-    from figure_families.audit import audit_batch, figure_digests, part_paths
-    from figure_families.core import LETTERS, TIERS, make_item
     started = time.monotonic()
     os.environ["EXAM_DB"] = str(args.db)
     batch_dir = None
@@ -386,7 +388,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def list_families() -> list[dict]:
-    return [{"tag": f.TAG, "title": f.TITLE, "module": f.CATEGORY, "family": f.NAME} for f in families().values()]
+    return [{"tag": f.TAG, "title": f.TITLE, "module": f.CATEGORY, "family": f.NAME} for f in _get_families()().values()]
 
 
 if __name__ == "__main__":

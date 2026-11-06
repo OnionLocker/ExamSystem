@@ -123,6 +123,182 @@ def examiner_ok(tier="hard"):
     }
 
 
+class ReasoningResume(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name) / '2026-11-03' / 'logic-resume'
+        self.directory.mkdir(parents=True)
+        self.tag = '判断推理-逻辑判断-翻译推理'
+        self.run = {'module': '判断推理', 'batch_id': 'logic-resume', 'planned_count': 3,
+                    'difficulty': 'mid', 'exam_difficulty_policy': quiz_lite.GD_EXAM_POLICY,
+                    'theme_plan': [], 'theme_quota': {}, 'theme_topic': None, 'theme_dedicated': False,
+                    'slots': [{'tag': self.tag, 'count': 3, 'difficulty': 'mid'}],
+                    'kaofa_canon': {self.tag: '根据充分必要条件及逆否推理判断结论。'}}
+
+    def raw(self, index):
+        stems = [
+            '某单位规定，取得审核资格的工作人员都已通过培训。已知甲取得了审核资格。根据以上信息，下列哪项一定为真？',
+            '某图书馆要开放阅览室，必须先完成消防检查。今天阅览室已经开放。根据上述信息，下列哪项能够确定？',
+            '某实验室的样本只有完成复核才能入库。记录表明这一批样本未完成复核。由此能够推出以下哪一项？',
+        ]
+        a, b = [('资格', '培训'), ('开放', '检查'), ('入库', '复核')][index-1]
+        expressions = ([f'not {b}', b, f'not {a}', f'{a} and not {b}'] if index == 1 else
+                       [b, f'not {b}', f'not {a}', f'{a} and not {b}'] if index == 2 else
+                       [a, b, f'not {a}', f'{a} or {b}'])
+        return {'index': index, 'stem': stems[index-1],
+                'options': [{'key': key, 'text': expression} for key, expression in zip('ABCD', expressions)],
+                'answer': ['B', 'A', 'C'][index-1],
+                'analysis': '将条件写成前项蕴含后项，已知前项成立则后项成立，否定后项则前项也不能成立，据此核对各个选项。',
+                'formal': {'vars': [{'name': name, 'values': ['bool']} for name in (a, b)],
+                           'constraints': [f'implies({a}, {b})', a if index != 3 else f'not {b}'],
+                           'options': dict(zip('ABCD', expressions)), 'ask': 'must_true'}}
+
+    def passed_review(self, q):
+        return {'question_id': q['external_id'], 'answer': q['answer'], 'verdict': 'PASS',
+                'blind': blind_ok(q['answer'], 'mid'),
+                'examiner': {**examiner_ok('mid'), 'formal': q['formal'],
+                             'formal_check': quiz_lite.formal_check(self.run, q),
+                             'formal_ok': True, 'formal_reason': '逐条核对题面与逻辑约束一致。'},
+                'issues': []}
+
+    def test_resume_preserves_formal_and_options_and_only_writes_failed_question(self):
+        passed = quiz_lite.stamp(self.run, self.raw(1), 0, self.run['slots'][0], 'test')
+        failed = quiz_lite.stamp(self.run, self.raw(3), 2, self.run['slots'][0], 'test')
+        passed_review = self.passed_review(passed)
+        record = {'round': 1, 'items': [{'index': i} for i in (1, 2, 3)],
+                  'draft': {'questions': [self.raw(i) for i in (1, 2, 3)]},
+                  'reviewed_questions': [passed, failed],
+                  'review': {'logic-resume_01': passed_review, 'logic-resume_03': {'verdict': 'REJECT'}},
+                  'rejected': [{'question_id': 'logic-resume_03', 'issues': ['解析需重写']}],
+                  'asked': [1, 2, 3], 'accepted': 1}
+        path = self.directory / 'attempt-1.json'
+        path.write_text(json.dumps(record, ensure_ascii=False))
+        original = path.read_bytes()
+        fake = FakeModel([[self.raw(3)]], {}, {})
+
+        def review(run, questions, per_item, current):
+            self.assertEqual([q['external_id'] for q in questions], ['logic-resume_02', 'logic-resume_03'])
+            for q in questions:
+                self.assertEqual(quiz_lite.formal_check(run, q)['verdict'], 'PASS')
+            return {q['external_id']: self.passed_review(q) for q in questions}
+
+        with patch.object(quiz_lite, 'call', fake), patch.object(quiz_lite, 'review', side_effect=review):
+            questions, results, log = quiz_lite.build_batch(self.run, 1, 'test', self.directory, resume=True)
+        self.assertEqual(questions[0], passed)
+        self.assertEqual(results['logic-resume_01'], passed_review)
+        self.assertEqual([_prompt_indices(p) for p in fake.writer_prompts], [[3]])
+        self.assertEqual(log[-1]['asked'], [2, 3])
+        self.assertEqual(path.read_bytes(), original)
+        resumed = json.loads((self.directory / 'attempt-2.json').read_text())
+        self.assertTrue(resumed['groups'][0]['response']['reused_drafts'])
+        self.assertEqual(quiz_lite.restore_attempts(self.run, self.directory, 'test')[0], questions)
+
+    def test_cli_resume_plan_uses_frozen_reasoning_scope_without_generation(self):
+        (self.directory / 'generation-input.json').write_text(json.dumps(self.run))
+        args = ['quiz_lite.py', '--module', '判断推理', '--batch-id', 'logic-resume',
+                '--resume', str(self.directory), '--plan-only', '--db', str(self.directory / 'unused.db')]
+        output = io.StringIO()
+        with patch.object(sys, 'argv', args), patch.object(quiz_lite, 'build_batch') as generate, \
+                patch.object(quiz_lite, 'load_history') as history, contextlib.redirect_stdout(output):
+            self.assertEqual(quiz_lite.main(), 0, output.getvalue())
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan['slots'], self.run['slots'])
+        self.assertEqual(plan['count'], 3)
+        generate.assert_not_called()
+        history.assert_not_called()
+
+
+class HistoryChecks(unittest.TestCase):
+    def setUp(self):
+        self.old = stamped('old', 1)
+        self.run = {
+            'module': '数量关系', 'batch_id': 'b', 'planned_count': 1,
+            'slots': [SLOT], 'difficulty': 'hard', 'history': {TAG: [self.old]},
+        }
+
+    def test_policy_modules_skip_history_loading_and_rejection(self):
+        for module in ('政治理论', '常识判断'):
+            with self.subTest(module=module), patch.object(quiz_lite.sqlite3, 'connect') as connect:
+                self.assertEqual(quiz_lite.load_history(Path('unused.db'), module, [SLOT], 'b'), {})
+                connect.assert_not_called()
+                self.assertIsNone(quiz_lite.history_duplicate(
+                    {**self.run, 'module': module}, self.old, TAG))
+
+    def test_exact_history_repeat_ignores_spacing_and_option_letters_and_order(self):
+        current = {**self.old, 'stem': ' \n' + self.old['stem'] + '\t',
+                   'options': [{'key': key, 'text': ' ' + option['text'] + '\n'}
+                               for key, option in zip('ABCD', reversed(self.old['options']))]}
+        for module in ('数量关系', '言语理解与表达', '判断推理'):
+            with self.subTest(module=module):
+                self.assertEqual(quiz_lite.history_duplicate(
+                    {**self.run, 'module': module}, current, TAG), 'old_01')
+
+    def test_similar_history_stems_and_changed_options_are_allowed(self):
+        near = {**self.old, 'stem': self.old['stem'].replace('最多分得', '最多分到')}
+        changed_options = {**self.old, 'options': [
+            {**option, 'text': '29本'} if option['key'] == 'D' else option
+            for option in self.old['options']]}
+        self.assertTrue(quiz_lite.duplicate_question(near, [self.old]))
+        for current in (near, changed_options):
+            with self.subTest(stem=current['stem'], options=current['options']):
+                self.assertIsNone(quiz_lite.history_duplicate(self.run, current, TAG))
+        # 同一批次仍按原有相似度查重。
+        self.assertTrue(quiz_lite.duplicate_question(changed_options, [self.old]))
+
+    def test_history_loading_keeps_old_questions_and_scope_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / 'history.db'
+            with quiz_lite.sqlite3.connect(db_path) as conn:
+                conn.execute('CREATE TABLE questions (external_id TEXT, content TEXT, options TEXT, '
+                             'question_type TEXT, category TEXT, batch_id TEXT, tags TEXT, created_at TEXT)')
+                for external_id, module, batch_id, tag in (
+                    ('old_01', '数量关系', 'old', TAG + '-@子考法'),
+                    ('current', '数量关系', 'b', TAG),
+                    ('other_module', '判断推理', 'old', TAG),
+                    ('other_tag', '数量关系', 'old', '数量关系-数学运算-概率问题'),
+                ):
+                    conn.execute('INSERT INTO questions VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (
+                        external_id, self.old['stem'], json.dumps(self.old['options']), 'single',
+                        module, batch_id, json.dumps([tag], ensure_ascii=False), '2000-01-01'))
+            history = quiz_lite.load_history(db_path, '数量关系', [SLOT], 'b')
+        self.assertEqual([row['external_id'] for row in history[TAG]], ['old_01'])
+        self.assertEqual(quiz_lite.history_duplicate(
+            {**self.run, 'history': history}, self.old, TAG + '-@另一子考法'), 'old_01')
+
+    def test_generation_allows_variants_but_rejects_exact_history_repeat(self):
+        for variant in (True, False):
+            raw = question(1)
+            if variant:
+                raw['stem'] = raw['stem'].replace('最多分得', '最多分到')
+            fake = FakeModel([[raw]], {'b_01': blind_ok()}, {'b_01': examiner_ok()})
+            with self.subTest(variant=variant), patch.object(quiz_lite, 'call', side_effect=fake):
+                if variant:
+                    questions, _, _ = quiz_lite.build_batch(self.run, 1, 'test')
+                    self.assertEqual(len(questions), 1)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, '整题重复'):
+                        quiz_lite.build_batch(self.run, 1, 'test')
+
+    def test_dsh_review_allows_variants_but_rejects_exact_history_repeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'review.json'
+            for variant in (True, False):
+                raw = question(1)
+                if variant:
+                    raw['stem'] = raw['stem'].replace('最多分得', '最多分到')
+                payload = {'module': '数量关系', 'auditor': 'dsh-subagent', 'questions': [raw],
+                           'review': {'blind': {'1': blind_ok()}, 'examiner': {'1': examiner_ok()}}}
+                path.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+                with self.subTest(variant=variant):
+                    if variant:
+                        questions, _, _ = quiz_lite.build_dsh_review(self.run, path, 'test')
+                        self.assertEqual(len(questions), 1)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, '整题重复'):
+                            quiz_lite.build_dsh_review(self.run, path, 'test')
+
+
 class LocalChecks(unittest.TestCase):
     def test_calendar_keeps_concrete_year_and_month_length_for_learner(self):
         row = stamped('b', 1)
@@ -227,11 +403,11 @@ class LocalChecks(unittest.TestCase):
         row["analysis"] = "选 A"
         self.assertIn("解析过短，无法复算", quiz_lite.local_issues(row))
 
-    def test_unordered_numeric_options_are_caught(self):
+    def test_numeric_options_can_be_shuffled_for_answer_balance(self):
         row = stamped("b", 1)
         for option, text in zip(row["options"], ["10", "12", "18", "15"]):
             option["text"] = text
-        self.assertIn("数值选项没按大小排，A→D 要么升序要么降序", quiz_lite.local_issues(row))
+        self.assertEqual(quiz_lite.local_issues(row), [])
 
     def test_ordered_numeric_options_pass(self):
         for texts in (
@@ -309,10 +485,11 @@ class LocalChecks(unittest.TestCase):
         self.assertEqual(quiz_lite.source_difficulty_label("b", None, [slots[1]]), "mid")
         self.assertEqual(quiz_lite.source_difficulty_label("b", "mid", [slots[0]]), "hard")
 
-    def test_unspecified_difficulty_is_auto_for_knowledge_practice(self):
-        self.assertEqual(quiz_lite.tier_of({"module": "数量关系"}, {}), "auto")
-        self.assertEqual(quiz_lite.tier_of({"module": "言语理解与表达"}, {}), "auto")
-        self.assertEqual(quiz_lite.tier_of({"module": "判断推理"}, {}), "auto")
+    def test_unspecified_difficulty_is_mid_for_exam_practice(self):
+        for module in ('数量关系', '言语理解与表达', '判断推理', '政治理论', '常识判断'):
+            self.assertEqual(quiz_lite.tier_of({'module': module}, {}), 'mid')
+            run = {'module': module, 'exam_difficulty_policy': quiz_lite.GD_EXAM_POLICY}
+            self.assertEqual(quiz_lite.tier_of(run, {'difficulty': 'auto'}), 'mid')
         self.assertEqual(quiz_lite.tier_of({"module": "数量关系", "difficulty": "hard"}, {}), "hard")
         self.assertEqual(quiz_lite.tier_of({"module": "数量关系", "difficulty": "hard"}, {"difficulty": "easy"}), "easy")
 
@@ -358,11 +535,13 @@ class UpstreamFailures(unittest.TestCase):
                 if valid:
                     self.assertEqual(quiz_lite.call(quiz_lite.WRITER_SYSTEM, 'prompt', 0.5, 1,
                                                    schema=quiz_quantity.WRITER_SCHEMA), draft)
+                    request.assert_called_once()
                 else:
-                    with self.assertRaisesRegex(RuntimeError, '无法解析.*未自动重试'):
+                    # 2026-11-06：命题类请求返回非法 JSON 时原样重试一次，仍不拼接、不抢救多份草稿。
+                    with self.assertRaisesRegex(RuntimeError, '无法解析.*已原样重试一次'):
                         quiz_lite.call(quiz_lite.WRITER_SYSTEM, 'prompt', 0.5, 1,
                                        schema=quiz_quantity.WRITER_SCHEMA)
-                request.assert_called_once()
+                    self.assertEqual(request.call_count, 2)
                 body = json.loads(request.call_args.args[0].data)
                 self.assertEqual(body['tool_choice']['function']['name'], 'submit_questions')
                 self.assertEqual(body['tools'][0]['function']['parameters'], quiz_quantity.WRITER_SCHEMA)
@@ -390,7 +569,7 @@ class UpstreamFailures(unittest.TestCase):
                         quiz_lite.call('system', 'prompt', 0, 1, schema={'type': 'object', 'required': ['c0']})
                 request.assert_called_once()
                 sent = json.loads(request.call_args.args[0].data)
-                self.assertEqual(sent['model'], 'gemini-3.8-flash-high')
+                self.assertEqual(sent['model'], quiz_lite.MODEL)
                 self.assertNotIn('response_format', sent)
                 self.assertEqual(sent['tool_choice']['function']['name'], 'submit_review')
 
@@ -412,7 +591,7 @@ class UpstreamFailures(unittest.TestCase):
             finally:
                 quiz_lite.MODEL_AUDIT_DIR.reset(token)
 
-    def test_broken_structure_still_fails_and_retains_original_response(self):
+    def test_broken_structure_retries_once_then_fails_and_retains_response(self):
         content = '{"questions":[{"answer":"A"}'
         payload = {'choices': [{'finish_reason': 'stop', 'message': {'content': content}}]}
         response = MagicMock()
@@ -422,10 +601,11 @@ class UpstreamFailures(unittest.TestCase):
             try:
                 with patch.object(quiz_lite, 'api_key', return_value='test'), \
                         patch.object(quiz_lite.urllib.request, 'urlopen', return_value=response) as request:
-                    with self.assertRaisesRegex(RuntimeError, '无法解析.*未自动重试'):
+                    with self.assertRaisesRegex(RuntimeError, '无法解析.*已原样重试一次'):
                         quiz_lite.call('system', 'prompt', 0, 1)
-                request.assert_called_once()
-                record = json.loads(next(Path(tmp).glob('*.json')).read_text())
+                # 2026-11-06：JSON 解析失败原样重试一次，第二次仍失败才报错。
+                self.assertEqual(request.call_count, 2)
+                record = json.loads(next(iter(sorted(Path(tmp).glob('*.json')))).read_text())
                 self.assertEqual(json.loads(record['response']), payload)
             finally:
                 quiz_lite.MODEL_AUDIT_DIR.reset(token)
@@ -451,6 +631,42 @@ class UpstreamFailures(unittest.TestCase):
 
 
 class ScopePlan(unittest.TestCase):
+    def test_new_fill_plans_and_dsh_claims_require_group_review_without_writing(self):
+        import quiz_verbal
+        for family in ('逻辑填空-语境分析', '片段阅读-中心理解题'):
+            for mode in ('--plan-only', '--dsh-claims'):
+                with self.subTest(family=family, mode=mode), tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+                    tag = f'言语理解与表达-{family}'
+                    slots = [{'tag': tag, 'count': 1, 'difficulty': 'mid'}]
+                    path = Path(tmp) / 'questions.json'
+                    raw = {**question(1), 'kaodian_signal': '按当前语境比较选项'}
+                    path.write_text(json.dumps([raw]))
+                    args = ['quiz_lite.py', '--module', '言语理解与表达', '--tag', tag, '--count', '1',
+                            '--batch-id', 'fill-plan', '--db', str(Path(tmp) / 'absent.db'), mode]
+                    if mode == '--dsh-claims':
+                        args.append(str(path))
+                    output = io.StringIO()
+                    with patch.object(sys, 'argv', args), \
+                            patch.object(quiz_lite, 'resolve_slots', return_value=('言语理解与表达', slots)), \
+                            patch('kaofa_variants.assign_variants', return_value=slots), \
+                            patch.object(quiz_lite.themes, 'history_rules', return_value={}), \
+                            patch.object(quiz_lite.themes, 'build_plan', return_value={
+                                'plan': [], 'quota': {}, 'topic': None, 'dedicated': False}), \
+                            patch.object(quiz_lite, 'recent_yanyu_avoid', return_value={}), \
+                            patch.object(quiz_lite.sqlite3, 'connect') as connect, \
+                            patch.object(quiz_lite, 'build_batch') as generate, contextlib.redirect_stdout(output):
+                        self.assertEqual(quiz_lite.main(), 0)
+                    result = json.loads(output.getvalue())
+                    if mode == '--plan-only':
+                        self.assertEqual(result.get('verbal_quality_policy'), quiz_verbal.VERBAL_QUALITY_POLICY)
+                        self.assertEqual(result.get('fill_option_policy'),
+                                         quiz_verbal.FILL_OPTION_POLICY if family.startswith('逻辑填空') else None)
+                    else:
+                        self.assertEqual('option_group_check' in result['fields'], family.startswith('逻辑填空'))
+                    connect.assert_not_called()
+                    generate.assert_not_called()
+                    self.assertEqual(list(Path(tmp).iterdir()), [path])
+
     def test_source_name_preserves_scope_and_labels_chinese_difficulty(self):
         from datetime import date
         today = date(2026, 9, 25)
@@ -468,11 +684,13 @@ class ScopePlan(unittest.TestCase):
         self.assertEqual(quiz_lite.source_name('数量关系', [child], today),
                          '广东省考行测-数量关系-排列组合问题-位置限制与排队-中等-20260925')
 
-    def test_default_source_modules_expand_current_children(self):
+    def test_default_source_modules_preserve_grounded_tags_and_use_exam_mid(self):
         import policy_quiz
         import quiz_scope
         for module, count in (("政治理论", 10), ("常识判断", 6)):
-            with self.subTest(module=module), tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+            # 明确指定 EXAM_DB：main() 会把它写进进程环境，不指定会让取模块槽位与主流程读到不同的库。
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"EXAM_DB": str(Path(tmp) / "absent.db")}):
                 seeds = policy_quiz.module_slots(module, count, "mid")
                 tags = list(dict.fromkeys(slot["tag"] for slot in seeds))
                 nodes = {tag: {"tag": tag, "title": tag.split("-")[-1], "parentTag": None} for tag in tags}
@@ -489,10 +707,11 @@ class ScopePlan(unittest.TestCase):
                         patch.object(quiz_lite, "build_batch") as generate, contextlib.redirect_stdout(output):
                     self.assertEqual(quiz_lite.main(), 0)
                 slots = json.loads(output.getvalue())["slots"]
-                allocated = [slot["tag"] for slot in slots if slot["scope_tag"] == parent]
-                self.assertEqual(allocated, children)
+                self.assertTrue(set(slot['tag'] for slot in slots).issubset(tags))
+                self.assertFalse(set(slot['tag'] for slot in slots).intersection(children))
                 self.assertEqual(sum(slot["count"] for slot in slots), count)
-                self.assertTrue(all(slot["difficulty"] == "auto" for slot in slots))
+                self.assertTrue(all(slot["difficulty"] == "mid" for slot in slots))
+                self.assertEqual(json.loads(output.getvalue())['exam_difficulty_policy'], quiz_lite.GD_EXAM_POLICY)
                 sources.assert_not_called()
                 generate.assert_not_called()
 
@@ -516,9 +735,11 @@ class ScopePlan(unittest.TestCase):
         dynamic[0]['scope_title'] = '工程问题-效率变化 · 计划与实际'
         self.assertEqual(quiz_lite.source_topic('数量关系', dynamic), '工程问题-效率变化 · 计划与实际')
 
-    def test_plan_only_is_read_only_and_resolves_all_difficulty_slots(self):
-        for module, tag in [("数量关系", TAG), ("政治理论", "政治理论-时事政治-重要文件")]:
-            with self.subTest(module=module), tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+    def test_source_plan_only_is_read_only_and_resolves_all_difficulty_slots(self):
+        for module, tag in [("政治理论", "政治理论-时事政治-重要文件")]:
+            # 明确指定 EXAM_DB：main() 会把它写进进程环境，不指定会让取模块槽位与主流程读到不同的库。
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"EXAM_DB": str(Path(tmp) / "absent.db")}):
                 slots = [{"tag": tag, "count": 1, "difficulty": "easy"}, {"tag": tag, "count": 1}]
                 args = ["quiz_lite.py", "--module", module, "--tag", tag, "--count", "2",
                         "--difficulty", "hard", "--batch-id", "scope-plan", "--plan-only",
@@ -754,6 +975,10 @@ class ReviewDecisions(unittest.TestCase):
 
 class PartialReissue(unittest.TestCase):
     def setUp(self):
+        # These fixtures model grouping/retries with fixed reviewer letters.
+        balance = patch('quiz_verbal.balance_answer_letters', return_value=0)
+        balance.start()
+        self.addCleanup(balance.stop)
         self.original_call = quiz_lite.call
         self.run = {
             "module": "数量关系",

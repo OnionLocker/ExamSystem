@@ -33,7 +33,12 @@ def _balance(items):
 def shuliang_paper(seq=5):
     items = []
     for i in range(seq):
-        items.append(q(f"S{i}", "数量关系", "数字推理", "数量关系-数字推理-多级数列"))
+        item = q(f"S{i}", "数量关系", "数字推理", "数量关系-数字推理-多级数列")
+        # 数字推理题干只给数列本体：2026 年起闸门会退掉带场景/单位的序列题。
+        item["stem"] = "3，7，15，31，（  ）"
+        item["options"] = [{"key": key, "text": value} for key, value in zip("ABCD", ["61", "63", "65", "67"])]
+        item["answer"] = "B"
+        items.append(item)
     for i in range(15 - seq):
         items.append(q(f"M{i}", "数量关系", "数学运算", "数量关系-能“七十二变”的行程问题-基础行程、平均速度与相对运动"))
     return _balance(items)
@@ -271,25 +276,25 @@ class HardRulesTest(unittest.TestCase):
                 for m in range(4)]
         Path(d, "materials.json").write_text(json.dumps(mats, ensure_ascii=False), "utf-8")
 
-    def test_ziliao_missing_judge_rejected(self):
+    def test_ziliao_judge_not_forced_per_paper(self):
+        # 2026-11-03 起的广东卷面口径：不强制每篇末题综合判断。
         items = ziliao_paper(distinct=True)
-        for it in items:                      # 抹掉全部综合判断题干
+        for it in items:
             if "根据资料" in it["stem"]:
                 it["stem"] = "普通计算题"
         with tempfile.TemporaryDirectory() as d:
             self._clean_ziliao_dir(d)
-            with self.assertRaisesRegex(ValueError, "综合判断"):
-                validate_paper_hard_rules({}, items, Path(d))
+            validate_paper_hard_rules({}, items, Path(d))
 
-    def test_ziliao_same_judge_form_rejected(self):
+    def test_ziliao_same_judge_form_allowed(self):
+        # 同上：不强制四篇问法不同。
         items = ziliao_paper(distinct=True)
-        for it in items:                      # 四篇综合判断都用“属实”同一形式
+        for it in items:
             if "根据资料" in it["stem"]:
                 it["stem"] = "根据资料，以下说法可以判断属实的是（  ）。"
         with tempfile.TemporaryDirectory() as d:
             self._clean_ziliao_dir(d)
-            with self.assertRaisesRegex(ValueError, "跨篇轮换"):
-                validate_paper_hard_rules({}, items, Path(d))
+            validate_paper_hard_rules({}, items, Path(d))
 
 
 class ScienceTest(unittest.TestCase):

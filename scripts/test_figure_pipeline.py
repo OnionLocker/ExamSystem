@@ -26,6 +26,11 @@ def args_for(**kw):
 
 
 class FigurePipelineTest(unittest.TestCase):
+    def test_default_and_auto_plans_use_mid(self):
+        for tier in (None, 'auto', 'mid'):
+            _, slots = figure_quiz.plan(args_for(tag='判断推理-图形推理-空间类', count=4, difficulty=tier))
+            self.assertTrue(all(s['difficulty'] == 'mid' for s in slots))
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="figure-pipeline-"))
