@@ -143,7 +143,7 @@ const parseRedoItem = (row) => ({
   tags: parseTags(row.tags),
   knowledge_tags: parseOptions(row.knowledge_tags),
   source_evidence: parseOptions(row.source_evidence),
-  ...(row.material_content ? {
+  ...(row.material_content || parseOptions(row.material_images).length ? {
     material: { content: row.material_content, images: parseOptions(row.material_images) },
   } : {}),
 });
@@ -525,7 +525,7 @@ const getPracticeReport = (sessionId) => {
     question_id: r.question_id,
     external_id: r.external_id,
     content: r.content,
-    material: r.material_id && r.material_content ? {
+    material: r.material_id && (r.material_content || parseOptions(r.material_images).length) ? {
       id: r.material_id,
       content: r.material_content,
       images: parseOptions(r.material_images),

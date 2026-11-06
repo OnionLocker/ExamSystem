@@ -9,6 +9,7 @@ import reviewModulesRouter from './routes/reviewModules.js';
 import questionsRouter from './routes/questions.js';
 import referenceQuestionsRouter from './routes/referenceQuestions.js';
 import learnerRouter from './routes/learner.js';
+import errorPatternsRouter from './routes/errorPatterns.js';
 import practiceRouter from './routes/practice.js';
 import quotaRouter from './routes/quota.js';
 import examAnalysesRouter from './routes/examAnalyses.js';
@@ -21,6 +22,7 @@ import dailyPlansRouter from './routes/dailyPlans.js';
 import infoExtractRouter from './routes/infoExtract.js';
 import shenlunRouter from './routes/shenlun.js';
 import modelRouter from './routes/model.js';
+import speedMathRouter from './routes/speedMath.js';
 
 const app = express();
 
@@ -43,6 +45,7 @@ app.use('/api/review-modules', reviewModulesRouter);
 app.use('/api/questions',      questionsRouter);
 app.use('/api/reference-questions', referenceQuestionsRouter);
 app.use('/api/learner',          learnerRouter);
+app.use('/api/learner/error-patterns', errorPatternsRouter);
 app.use('/api/practice',       practiceRouter);
 app.use('/api/quota',          quotaRouter);
 app.use('/api/exam-analyses',   examAnalysesRouter);
@@ -54,6 +57,7 @@ app.use('/api/daily-plans',     dailyPlansRouter);
 app.use('/api/info-extract',    infoExtractRouter);
 app.use('/api/shenlun',         shenlunRouter);
 app.use('/api/model',           modelRouter);
+app.use('/api/speed-math',      speedMathRouter);
 
 app.use((err, _req, res, _next) => {
   console.error('[api error]', err);

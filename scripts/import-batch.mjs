@@ -53,6 +53,13 @@ function copyImages(batchDir, batchId, questions, materials) {
 const rewrite = (batchId, arr) =>
   Array.isArray(arr) && arr.length ? arr.map((p) => toImgPublicPath(batchId, p)) : null;
 
+// 出题 JSON 里 LaTeX 命令常被多层转义成 \\frac / \\% / \\sqrt。
+// KaTeX 会把 \\ 当换行命令渲染成乱码，入库前把连续反斜杠折叠成单个：
+// \\frac -> \frac、\\% -> \%、\\sqrt -> \sqrt（后跟非空白即折叠）。
+function normalizeLatex(text) {
+  return String(text ?? '').replace(/\\{2,}(?=[^ \t\n\r])/g, '\\');
+}
+
 function resolvedTags(q) {
   const tags = Array.isArray(q.tags)
     ? q.tags.map((tag) => String(tag).trim()).filter(Boolean)
@@ -224,7 +231,7 @@ function importToDB(manifest, questions, materials) {
       const opts = q.question_type === 'judge' ? judgeOptions(q.options) : Array.isArray(q.options)
         ? q.options.map((o) => ({
             key: o.key,
-            text: o.text ?? '',
+            text: normalizeLatex(o.text ?? ''),
             images: rewrite(batchId, o.images) || [],
           }))
         : null;
@@ -234,11 +241,11 @@ function importToDB(manifest, questions, materials) {
         category: q.category,
         sub_category: q.sub_category ?? null,
         question_type: q.question_type ?? 'single',
-        content: q.stem,
+        content: normalizeLatex(q.stem),
         stem_images: JSON.stringify(rewrite(batchId, q.stem_images) || []),
         options: opts ? JSON.stringify(opts) : null,
         correct_answer: String(answer),
-        explanation: q.explanation ?? null,
+        explanation: q.explanation ? normalizeLatex(q.explanation) : null,
         explanation_images: JSON.stringify(rewrite(batchId, q.explanation_images) || []),
         difficulty: q.difficulty ?? 2,
         tags: JSON.stringify(resolvedTags(q)),

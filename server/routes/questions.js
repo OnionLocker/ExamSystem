@@ -2,8 +2,10 @@ import { Router } from 'express';
 import db from '../db.js';
 import { unlinkDraftsOfSessions } from './practice.js';
 import { batchKnowledge, knowledgeCounts } from '../batchKnowledge.js';
+import { batchDossiers } from '../politicsDossiers.js';
 import { parseSqliteTime, sqliteTimeIso } from '../../src/sqliteTime.js';
 import { normalizeAnswer, judgeOptions } from '../../src/answers.js';
+import { orderLikeGd2026 } from '../../src/aiPractice/dailyPaperOrder.js';
 
 const router = Router();
 
@@ -73,11 +75,11 @@ const paperRank = (q, batchId = '') => {
   if (cat === '言语理解与表达') return blob.includes('逻辑填空') ? 1 : 2;
   return 0;
 };
-const sortDailyPaper = (items, batchId = '') => [...items].sort((a, b) =>
+const sortDailyPaper = (items, batchId = '') => orderLikeGd2026([...items].sort((a, b) =>
   paperRank(a, batchId || a.batch_id) - paperRank(b, batchId || b.batch_id)
   || (a.material_id || 0) - (b.material_id || 0)
   || a.id - b.id
-);
+));
 
 router.get('/', (req, res) => {
   const { category, sub_category, batch_id, random, limit } = req.query;
@@ -111,7 +113,7 @@ router.get('/', (req, res) => {
     .all(...params, lim);
 
   let items = attachMaterials(rows);
-  if (daily) items = sortDailyPaper(items, batch_id);
+  items = daily ? sortDailyPaper(items, batch_id) : orderLikeGd2026(items);
   res.json({ items, total: items.length });
 });
 
@@ -231,12 +233,13 @@ router.get('/meta/batches', (req, res) => {
 // ─────────────────────────────────────────────
 // GET /api/questions/batch/:batchId/knowledge
 //   考点预热：这套题考了哪些三级知识点、各几题；每日复习卷带选点原因
-//   → { batch_id, total, points: [{ tag, title, count, reason }], plan }
+//   政治/常识题组另带 dossiers：命中的文件、会议、事件（可点开档案页）
+//   → { batch_id, total, points: [{ tag, title, count, reason }], plan, dossiers }
 // ─────────────────────────────────────────────
 router.get('/batch/:batchId/knowledge', (req, res) => {
   const result = batchKnowledge(db, req.params.batchId);
   if (!result) return res.status(404).json({ error: '题组不存在或还没有题目' });
-  res.set('Cache-Control', 'no-store').json(result);
+  res.set('Cache-Control', 'no-store').json({ ...result, dossiers: batchDossiers(db, req.params.batchId) });
 });
 
 // ─────────────────────────────────────────────
