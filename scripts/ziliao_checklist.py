@@ -42,6 +42,8 @@ growth槽可问营业收入/利润额等绝对指标的同比增长率，不可�
 四个选项的错误路径须可实际复现；禁止审核用“计算失误/取数错误”等泛话替缺乏依据的干扰项辩护。
 计算题解析须逐个写“X项：错误算式=结果”，程序会检查每个错误选项字母后紧跟算式；解析出现“计算失误/估算误差/粗心”即退回。
 数值选项按真题需要取整或保留小数，显示值须不同且答案唯一；不统一要求3%间距，不禁止整数百分比。
+错项与正确值的差距须≥2%，且四个选项按3位有效数字取整后互不相同；增长率绝对值小于8%时禁用“现期×(1−r)”错项（与÷(1+r)只差r²，考生无法区分）；相邻主体数值与正确主体相差不到5%时不得当分子错项。
+差额/差值增长率题不得用“两增速相减”作干扰项，选项间距须≥2个百分点。饼图干扰项至少有一个扇区与正确图相差4个百分点以上，不得靠对调两个相近扇区（如23.8%与22.5%）制造错项。
 图表主导篇多数题必须读取图表；图文混合篇按计划分工。解析明确取数位置，不得重复正文数字冒充读图。
 问“高/低多少个百分点”的题，任何干扰项都不得等于两增速的相对比值（如7.4%与5.0%时的48.0%、1.48倍），否则按相对比较也成立形成双答案。
 直接查找、文字理解和读图题按广东真题安排，同篇可有两题，全卷至多{DETAIL_MAX}题。
@@ -191,32 +193,194 @@ KIND_STEM_RULES = {
 }
 
 # 文字理解按蓝图分配的变式分派措辞：中心理解型和细节判断题各用各的词表。
+# 资料分析的文字理解槽是“定位题”：回原文找词找句，不是言语理解的主旨/意图/出处题。
 # 2026-11-06 修正：原来只按 kind 查一张细节判断词表，分配给 text-theme 的题写
 # 「围绕/聚焦/目标」全被误退，只能靠猜「主题」两个字才过。
+# 2026-11-07 修正：问法多样性在“定位”框架内做，不借用主旨概括、目的作用、材料出处等言语问法。
 TEXT_READING_STEM_RULES = {
     "text-theme": (
-        r"主题|主要介绍|主要说明|中心|围绕|聚焦|重点|议题|领域|方面|目标|旨在|意在|说明",
-        "文字理解题（中心理解）：须问材料的主题、中心、面向的领域或目标，不做计算"),
+        r"主题|主题词|口号|围绕|核心表述|关键词",
+        "文字理解题（主题词定位）：问资料中某个专项/行动的提法、口号或主题词，选项是原文里的词，不做概括"),
+    "text-action": (
+        r"做法|措施|举措|抓手|路径|机制",
+        "文字理解题（做法举措定位）：问资料中该项工作的具体做法或举措，选项逐条对应原文句子"),
+    "text-object": (
+        r"对象|面向|针对|覆盖|范围|群体",
+        "文字理解题（对象范围定位）：问该项工作面向的对象、覆盖范围或针对的问题，选项对应原文表述"),
+    "text-quote": (
+        r"表述|原文|资料中提到|提及|说法|符合",
+        "文字理解题（原文表述定位）：问资料中关于某项工作的表述，四个选项都与原文可比对，错项有明确出入"),
     "text-not-mentioned": (
-        r"未提及|未提到|没有提到|不包括|不属于|原因",
-        "文字理解题（细节判断）：须问资料未提及的内容或原因不包括哪项"),
+        r"未提及|未提到|没有提到|不包括|不属于",
+        "文字理解题（未提及排除）：问资料未提及或不属于的内容，解析逐项指出原文有无"),
 }
+TEXT_READING_FAMILIES = (
+    ("absent", re.compile(r"未提及|未提到|没有提到|不包括|不属于")),
+    ("quote", re.compile(r"表述|原文|资料中提到|提及|说法|符合")),
+    ("object", re.compile(r"对象|面向|针对|覆盖|范围|群体")),
+    ("action", re.compile(r"做法|措施|举措|抓手|路径|机制")),
+    ("theme", re.compile(r"主题|主题词|口号|围绕|核心表述|关键词")),
+)
+TEXT_READING_FAMILY_LABELS = {"theme": "主题词定位", "action": "做法举措定位", "object": "对象范围定位",
+                              "quote": "原文表述定位", "absent": "未提及排除", "other": "其他"}
+
+
+def text_reading_family(stem):
+    text = str(stem or "")
+    for name, pattern in TEXT_READING_FAMILIES:
+        if pattern.search(text):
+            return name
+    return "other"
+
+
 TEXT_READING_DEFAULT_STEM_RULE = (
-    r"未提及|未提到|没有提到|不包括|不属于|原因|主题|主要介绍|主要说明|中心|围绕|聚焦|重点|议题|领域|目标|旨在|意在|说明"
-    r"|表述|说法|符合|关于|主要包括",
-    "文字理解题须依据原文设问",
+    r"主题|主题词|口号|围绕|核心表述|关键词|做法|措施|举措|抓手|路径|机制|对象|面向|针对|覆盖|范围|群体"
+    r"|表述|原文|资料中提到|提及|说法|符合|未提及|未提到|没有提到|不包括|不属于",
+    "文字理解题须按“定位”设问（回原文找主题词、做法、对象、表述或未提及项），不做主旨概括、不问目的作用或材料出处",
 )
 
 
 def stem_rule_for(slot: dict) -> tuple[str, str] | None:
-    """按槽位实际分配的变式取题干措辞规则；未指定变式的旧批次取并集。"""
+    """按槽位实际分配的变式取题干措辞规则；未指定变式的旧批次取并集。
+
+    文字理解题取五类问法的并集：问法多样性由 paper_issues 的轮换规则管，
+    若这里仍按单一变式校验，轮换要求和措辞要求会互相锁死。
+    """
     kind = str((slot or {}).get("kind") or "")
     if kind == "text_reading":
-        return TEXT_READING_STEM_RULES.get(str((slot or {}).get("kaofa_variant") or ""),
-                                           TEXT_READING_DEFAULT_STEM_RULE)
+        return TEXT_READING_DEFAULT_STEM_RULE
     return KIND_STEM_RULES.get(kind)
 
 NON_ARITH_KINDS = {"count", "sort", "chart_match", "text_reading"}
+
+
+# 真题口径：18套广东/国考真题（2020—2026）的纯数值资料分析题里，四个选项最多需要3位有效数字即可分开，
+# 没有一道需要第4位；正确答案与最近邻选项的最小间距1.94%、中位14.4%。
+# 生成题常见的“现期×(1−r)”近似错项在|r|<8%时与÷(1+r)只差r²量级（r=1.6%时仅差2人），必落进禁区，故设为硬闸。
+OPTION_GAP_FLOOR = 0.019
+OPTION_GAP_HARD_FLOOR = 0.015
+# 区间/升降+阈值式选项靠“不到/超过”和方向词区分，同一数字重复出现是设计如此，不进精度闸门。
+RANGE_OPTION = re.compile(r"不到|以上|以下|超过|低于|高于|之间|[~～—]|[至]\s*\d")
+# “多X/少X”“高X/低X个百分点”是方向陷阱题，同一幅度出现两次是考点，不是精度缺陷。
+DIRECTION_OPTION = re.compile(r"多|少|上升|下降|增加|减少|提高|降低|增长|回落|负|高|低")
+# 广东省考真题口径：年均增长率要开方（或二项式扣减）估算，真题选项间距 3~5 个百分点，
+# 没有一道在 1~2 个百分点的缝隙里抠精度。2026-11-06 的 Q9748（24.5% vs 23.5%，只差1.0个百分点）
+# 就是反例：相对差 4.1% 越过了下面的相对闸门，但考生估不出来。
+# 普通两期增速是一步除法，1 个百分点靠截位直除就能分开，真题也这么出，所以本条只管年均。
+RATE_GAP_MIN_POINTS = 3.0
+ANNUAL_GROWTH_STEM = re.compile(r"年均")
+PERCENT_OPTION = re.compile(r"^[-+]?\d+(?:\.\d+)?\s*[%％]$")
+
+
+def _significant(value, digits=3):
+    if not value:
+        return 0.0
+    return float(f"%.{digits - 1}e" % value)
+
+
+def option_gap_issues(question, slot=None):
+    """选项可估算性：正确项与最近干扰项须拉开到截位直除能唯一命中的程度。"""
+    slot = slot or {}
+    if str(slot.get("option_format") or "exact") != "exact":
+        return []
+    if str(slot.get("kind") or "") in NON_ARITH_KINDS:
+        return []
+    options = question.get("options") or []
+    if len(options) != 4 or any(o.get("figure") or o.get("images") for o in options):
+        return []
+    if any(RANGE_OPTION.search(str(o.get("text") or "")) for o in options):
+        return []
+    if any(DIRECTION_OPTION.search(str(o.get("text") or "")) for o in options):
+        return []
+    answer = str(question.get("answer") or "")
+    values = _option_values(question)
+    if len(values) != 4 or answer not in values or not values[answer]:
+        return []
+    if len({_option_unit(o) for o in options}) != 1:
+        return []
+    if all(v == int(v) and 1900 <= v <= 2100 for v in values.values()):
+        return []  # 年份选项，按时间先后区分，不适用数值间距
+    correct = values[answer]
+    nearest_key, nearest = min(((k, v) for k, v in values.items() if k != answer),
+                               key=lambda kv: abs(kv[1] - correct) / max(abs(kv[1]), abs(correct)))
+    gap = abs(nearest - correct) / max(abs(nearest), abs(correct))
+    texts = [str(o.get("text") or "").strip() for o in options]
+    stem = str(question.get("stem") or question.get("content") or "")
+    if all(PERCENT_OPTION.match(text) for text in texts) and (
+            ANNUAL_GROWTH_STEM.search(stem) or str(slot.get("kind") or "") == "annual_growth"):
+        points = abs(nearest - correct)
+        if points < RATE_GAP_MIN_POINTS:
+            return [f"选项{nearest_key}「{nearest:g}%」与正确答案{answer}「{correct:g}%」只差{points:.1f}个百分点；"
+                    f"年均增长率靠开方估算，广东省考真题选项间距 3~5 个百分点，须把该错法挪到"
+                    f"≥{RATE_GAP_MIN_POINTS:g}个百分点外（换年份、换主体、换错法），不要在 1 个百分点里抠精度"]
+    if gap < OPTION_GAP_HARD_FLOOR:
+        return [f"选项{nearest_key}「{nearest:g}」与正确答案{answer}「{correct:g}」只差{gap:.2%}，截位直除无法区分；"
+                f"换用差距≥{OPTION_GAP_FLOOR:.1%}的错法（换主体、换年份、方向颠倒），并同步改解析算式"]
+    if len({_significant(v) for v in values.values()}) < 4:
+        return ["四个选项按3位有效数字取整后仍有重复，须算到第4位有效数字才能作答；"
+                "真题没有一道需要第4位，须拉开选项间距或换错法"]
+    return []
+
+
+# 饼图选项：各扇区占比是唯一可辨信息，正确图与任一干扰图至少要有一个扇区相差4个百分点（约14°）。
+PIE_MIN_SLICE_GAP = 0.04
+# 差额/差值增长率是“大数相减再除”，截位三位就能让结果偏1个百分点以上，选项间距须按绝对百分点拉开。
+DIFFERENCE_STEM = re.compile(r"差额|差值|之差")
+DIFFERENCE_GAP_MIN = 2.0
+
+
+def chart_option_issues(question):
+    """图表匹配题的选项图须凭形状可区分（饼图按扇区占比、其他按数据点）。"""
+    options = question.get("options") or []
+    if len(options) != 4 or not all(o.get("figure") for o in options):
+        return []
+    figure = options[0]["figure"] or {}
+    if figure.get("kind") != "pie":
+        return []
+
+    def shares(item):
+        values = [abs(float(v)) for v in (item.get("values") or [])]
+        total = sum(values)
+        return [v / total for v in values] if total else []
+
+    answer = str(question.get("answer") or "")
+    correct = next((o for o in options if str(o.get("key")) == answer), None)
+    if correct is None:
+        return []
+    base = shares(correct["figure"])
+    issues = []
+    for option in options:
+        if str(option.get("key")) == answer:
+            continue
+        other = shares(option["figure"])
+        if not base or len(other) != len(base):
+            continue
+        worst = max(abs(a - b) for a, b in zip(base, other))
+        if worst < PIE_MIN_SLICE_GAP:
+            issues.append(f"{option.get('key')}项饼图与正确项的最大扇区差只有{worst * 100:.1f}个百分点，"
+                          f"肉眼分不出来；干扰图须至少有一个扇区相差{PIE_MIN_SLICE_GAP * 100:.0f}个百分点以上")
+    return issues
+
+
+def difference_growth_issues(question):
+    """差额增长率题的选项要按绝对百分点拉开，否则取数精度一抖就换答案。"""
+    stem = str(question.get("stem") or "")
+    if not DIFFERENCE_STEM.search(stem) or not re.search(r"增长|增速|增幅", stem):
+        return []
+    options = question.get("options") or []
+    if len(options) != 4 or any(o.get("figure") or o.get("images") for o in options):
+        return []
+    if not all(("%" in str(o.get("text") or "")) or ("百分点" in str(o.get("text") or "")) for o in options):
+        return []
+    answer = str(question.get("answer") or "")
+    values = _option_values(question)
+    if len(values) != 4 or answer not in values:
+        return []
+    nearest = min(abs(v - values[answer]) for k, v in values.items() if k != answer)
+    if nearest < DIFFERENCE_GAP_MIN:
+        return [f"差额增长率对取数精度极敏感（截位三位就会偏1个百分点以上），本题最近选项只差{nearest:g}个百分点；"
+                f"选项间距须≥{DIFFERENCE_GAP_MIN:g}个百分点，且不得用“两增速相减”作干扰项"]
+    return []
 
 
 def point_ratio_issues(question, kind=""):
@@ -329,6 +493,9 @@ def question_style_issues(question, calculation=None, slot=None):
                 if v1 == v2:
                     issues.append(f"选项{k1}与{k2}显示数值相同，须保证选项可区分")
                     break
+    issues.extend(option_gap_issues(question, slot))
+    issues.extend(chart_option_issues(question))
+    issues.extend(difference_growth_issues(question))
     issues.extend(_legacy_style_issues(question, slot))
     return issues
 
@@ -427,6 +594,17 @@ def paper_issues(materials, questions, slots=None):
         errors.append(f"{'、'.join(map(str, lookups))}: 细节查找/读数/读图排序全卷至多{DETAIL_MAX}题，当前{len(lookups)}题；改为需计算的题型")
     if len(set(trap_papers)) > 2:
         errors.append(f"{'、'.join(sorted(set(trap_papers)))}: 综合分析有{len(set(trap_papers))}篇依赖百分点/累计/缺数据文字陷阱，全卷至多两篇")
+    reading = {}
+    for question in questions:
+        slot = slot_by_id.get(question.get("external_id"), {})
+        if str(slot.get("kind") or "") != "text_reading":
+            continue
+        reading.setdefault(text_reading_family(question.get("stem")), []).append(question.get("external_id"))
+    for family, ids in reading.items():
+        if len(ids) > 1:
+            errors.append(f"{'、'.join(map(str, ids))}: 文字理解题有{len(ids)}题都在问"
+                          f"「{TEXT_READING_FAMILY_LABELS.get(family, family)}」，一套卷内须轮换问法"
+                          "（主题词定位/做法举措定位/对象范围定位/原文表述定位/未提及排除），不得几篇都问“围绕的主题是”")
     return errors
 
 

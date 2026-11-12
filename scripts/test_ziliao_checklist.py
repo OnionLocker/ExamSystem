@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Regression cases reported in the user's audit; no network or model calls."""
+import re
 from copy import deepcopy
 from ziliao_checklist import (rounding_issues, question_style_issues, explanation_math_issues,
-                              material_text_issues, paper_issues, cumulative_trap, paper_repair_targets)
+                              material_text_issues, paper_issues, cumulative_trap, paper_repair_targets,
+                              option_gap_issues, _significant, chart_option_issues, stem_rule_for,
+                              difference_growth_issues)
 
 
 def main():
@@ -144,7 +147,86 @@ def main():
     assert list(paper_repair_targets(paper)) == ['x-M03-Q5']
     from ziliao_tracks import DETAIL_MAX, GD_QUOTA
     assert DETAIL_MAX == GD_QUOTA['detail'][1] == 6
-    print("PASS: percentage-point distractor equal to relative ratio, shared paper-wide lookup/sort limit")
+
+    # 选项可估算性：9600（现期×(1−r)，r=1.6%，差2人）与9645（同一错项，r=6.2%，差0.38%）必须挂
+    def opts(*texts, answer="B"):
+        return {"family": "base_value", "answer": answer,
+                "options": [{"key": k, "text": t} for k, t in zip("ABCD", texts)]}
+
+    tight_9600 = opts("8036人", "8038人", "8167人", "8298人")
+    assert any("截位直除无法区分" in s for s in option_gap_issues(tight_9600, {"kind": "base_value"}))
+    assert any("截位直除无法区分" in s for s in question_style_issues(tight_9600, slot={"kind": "base_value"}))
+    tight_9645 = opts("20822万人次", "20902万人次", "22198万人次", "23574万人次")
+    assert any("0.38%" in s for s in option_gap_issues(tight_9645, {"kind": "base_value"}))
+    # 9682 的最近邻是答案→5.88%，只是两个错项互相1.56%，不算缺陷
+    assert not option_gap_issues(opts("6.5%", "12.6%", "12.8%", "13.6%", answer="D"), {"kind": "base_share"})
+    # 9637 的2.01%在真题口径内（真题最小1.94%）
+    assert not option_gap_issues(opts("4002.3", "3914.8", "4084.6", "4238.5", answer="A"), {"kind": "base_value"})
+    # 区间/升降式、计数/排序/文字题不适用
+    assert not option_gap_issues(tight_9600, {"kind": "base_value", "option_format": "interval"})
+    assert not option_gap_issues(opts("1", "2", "3", "4", answer="C"), {"kind": "count"})
+    # “多X/少X”方向陷阱题同幅度出现两次是考点，不能判成精度缺陷
+    assert not option_gap_issues(opts("多1245亿元", "少1245亿元", "多1483亿元", "少1483亿元", answer="D"),
+                                 {"kind": "percentage_point"})
+    # 3位有效数字取整是把“28.61/28.64”判为不可分的原因
+    assert len({_significant(28.61), _significant(28.64)}) == 1
+    assert len({_significant(28.79), _significant(28.94)}) == 2
+    # 年均增长率按绝对百分点拉开：Q9748 的 24.5% vs 23.5% 只差1.0个百分点，
+    # 相对差4.1%过得了相对闸门，但开方估算分不出来；真题年均率类间距3~5个百分点。
+    def rate_opts(*texts, answer="C", stem="2019—2023年，江门市省级专精特新中小企业数量的年均增长率约为："):
+        return {"stem": stem, "answer": answer,
+                "options": [{"key": k, "text": t} for k, t in zip("ABCD", texts)]}
+
+    tight_rate = rate_opts("52.0%", "35.2%", "24.5%", "23.5%")
+    assert any("个百分点" in s for s in option_gap_issues(tight_rate, {"kind": "annual_growth"}))
+    assert any("个百分点" in s for s in question_style_issues(tight_rate, slot={"kind": "annual_growth"}))
+    # 2.0个百分点仍低于真题口径，3.5个百分点才放行
+    assert option_gap_issues(rate_opts("52.0%", "35.2%", "24.5%", "26.5%"), {"kind": "annual_growth"})
+    assert not option_gap_issues(rate_opts("52.0%", "35.2%", "24.5%", "28.0%"), {"kind": "annual_growth"})
+    # 普通两期增速是一步除法，1.2个百分点靠截位直除能分开，不进这条闸门
+    assert not option_gap_issues(rate_opts("4.2%", "6.7%", "7.9%", "9.4%", answer="B",
+                                           stem="2025年深圳港集装箱吞吐量同比增长约多少？"), {"kind": "growth_rate"})
+    # 比重类不按百分点卡：23.8% 与 22.5% 这类间距在真题里存在
+    assert not option_gap_issues(rate_opts("23.8%", "22.5%", "27.1%", "31.4%", answer="A",
+                                           stem="2024年甲占全省的比重约为："), {"kind": "share"})
+    # 百分点类选项自带单位，不进率类闸门
+    assert not option_gap_issues(rate_opts("1.2个百分点", "0.4个百分点", "2.6个百分点", "3.1个百分点", answer="A",
+                                           stem="比重比上年提高约："), {"kind": "percentage_point"})
+    # 差额增长率：两增速相减(7.3-5.8=1.5)与正解1.4只差0.1个百分点，必须挂
+    diff = {"stem": "两类活动场次的差额比上年增长约（ ）", "answer": "A",
+            "options": [{"key": k, "text": t} for k, t in zip("ABCD", ["1.4%", "1.5%", "8.7%", "27.3%"])]}
+    assert any("差额增长率" in s for s in difference_growth_issues(diff))
+    ok_diff = {**diff, "options": [{"key": k, "text": t} for k, t in zip("ABCD", ["1.4%", "12.4%", "8.7%", "27.3%"])]}
+    assert not difference_growth_issues(ok_diff)
+    # 饼图干扰项：对调两个相近扇区(23.8%与22.5%)必须挂，换成14.3个百分点差才放行
+    def pie(vals):
+        return {"kind": "pie", "categories": ["市", "区", "企", "票"], "values": vals}
+    close = {"answer": "C", "options": [
+        {"key": "A", "figure": pie([2486.2, 1268.2, 1338.3, 537.6])},
+        {"key": "B", "figure": pie([1338.3, 2486.2, 1268.2, 537.6])},
+        {"key": "C", "figure": pie([2486.2, 1338.3, 1268.2, 537.6])},
+        {"key": "D", "figure": pie([1500, 1200, 1100, 1830])}]}
+    assert any("扇区差" in s for s in chart_option_issues(close))
+    fixed = {**close, "options": [{"key": "A", "figure": pie([2486.2, 537.6, 1268.2, 1338.3])},
+                                  *close["options"][1:]]}
+    assert not chart_option_issues(fixed)
+    # 文字理解题在“定位”框架内轮换问法：三篇都问“围绕的主题是”必须退
+    slots = [{"kind": "growth"} for _ in range(20)]
+    for index in (0, 5, 10):
+        slots[index] = {"kind": "text_reading"}
+    reading = [q(m, n, "detail", "同比增长约多少", "(12.4-11.2)/11.2≈10.7%") for m in range(1, 5) for n in range(1, 6)]
+    reading[0] = q(1, 1, "detail", "“百万英才汇南粤”行动计划围绕的主题是", "原文第二段。")
+    reading[5] = q(2, 1, "detail", "该行动围绕的主题词是", "原文第二段。")
+    reading[10] = q(3, 1, "detail", "该行动围绕的核心表述是", "原文第三段。")
+    assert any("轮换问法" in s for s in paper_issues([], reading, slots))
+    reading[10] = q(3, 1, "detail", "资料提到的三项具体做法是", "原文第三段。")
+    assert any("轮换问法" in s for s in paper_issues([], reading, slots))   # 仍有2题同族
+    reading[5] = q(2, 1, "detail", "该项工作面向的对象是", "原文第二段。")
+    assert not any("轮换问法" in s for s in paper_issues([], reading, slots))
+    # 主旨概括属于言语问法，资料分析的文字题不许这么写
+    assert not re.search(stem_rule_for({"kind": "text_reading"})[0], "这段文字主要说明什么")
+    assert re.search(stem_rule_for({"kind": "text_reading"})[0], "资料未提及的是")
+    print("PASS: percentage-point distractor equal to relative ratio, shared paper-wide lookup/sort limit, option gap gate, chart and difference gates, text-reading rotation")
 
 
 if __name__ == "__main__":
