@@ -129,6 +129,12 @@ def main() -> int:
                 # 闸门不按题长判退（工程多方案允许短），这里只提示按 90~110 字补情境。
                 warnings.append(f'第{index}题题干 {length} 字，低于 {STEM_FLOOR} 字，建议补到 90~110 字')
 
+        if '最值' in str(slot.get('tag') or ''):
+            answer = str(question.get('answer') or '')
+            picked = next((o for o in question.get('options') or [] if str(o.get('key')) == answer), {})
+            found = re.search(r'-?\d+(?:\.\d+)?', str(picked.get('text') or '').replace(',', ''))
+            if found and float(found.group()) == 0:
+                blockers.append(f'第{index}题最值题答案为 0（下限为零的构造只作讲评），换一个能取正值的边界')
         if '概率' in str(slot.get('tag') or '') and '%' in json.dumps(question.get('options'), ensure_ascii=False):
             blockers.append(f'第{index}题概率选项用了百分数，改成最简分数')
         if '星期日期' in str(slot.get('tag') or '') and not re.search(r'20\d{2}年', stem):

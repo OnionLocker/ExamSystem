@@ -228,8 +228,10 @@ python3 scripts/quantity_quota_report.py --plan data/manual-dsh/<batch>/plan.jso
    （`theme_meta`、`variant_match.quote`、`necessity_checks` 归一、`removable_text`），
    并把数推项数、概率百分数、星期日期缺年份、题干长度一次列全。加 `--write` 才落盘。
    实测两套各只剩 1~2 条“建议补字数”，不再需要一轮一轮试错。
-2. **最值题答案不得为 0**（`extreme_zero_issues`，硬闸）：下限为零的构造题只作讲评，
-   不进出题池。n01 第 11 题（答案 0）是规则生效前入库的，保留不动，重出该批时替换。
+2. **最值题答案不得为 0**：下限为零的构造题只作讲评，不进出题池。这条放在**考官提示词**
+   （判 REJECT）和 `dsh_review_harden.py`（列 blocker）里，**不做代码硬闸**——
+   硬闸会追溯失效，把已入库的 n01 批次 verify 变红，违反“旧批次不追溯”的稳定原则。
+   n01 第 11 题（答案 0）保留不动，重出该批时替换。
 3. **题干长度目标改为 90~110 字**（写作与考官提示词都改了，硬上限仍是 140）；
    闸门不按题长判退——工程多方案允许短，避免把真题风格题误杀。
 4. 已知妥协：`theme_meta` 的 scene 仍按题干自动生成，没有严格对齐 plan 的 theme_plan 场景；

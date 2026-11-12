@@ -374,17 +374,6 @@ class QuantityCalibration(unittest.TestCase):
         self.assertTrue(hits and '同母题' in hits[0])
         self.assertFalse(repeat_issues([{'stem': b, 'tag': leaf}], []))
 
-    def test_extremum_answer_zero_is_rejected(self):
-        """最值题答案不能是 0：下限为零的构造题只作讲评（2026-11-12 n01 第 11 题）。"""
-        from quiz_quantity import extreme_zero_issues
-        slot = {'tag': '数量关系-数学运算-最值问题-@extreme-reverse-construct'}
-        zero = {'answer': 'A', 'options': [{'key': 'A', 'text': '0'}, {'key': 'B', 'text': '4'},
-                                           {'key': 'C', 'text': '12'}, {'key': 'D', 'text': '20'}]}
-        positive = {'answer': 'B', 'options': [{'key': 'A', 'text': '0'}, {'key': 'B', 'text': '4'},
-                                               {'key': 'C', 'text': '12'}, {'key': 'D', 'text': '20'}]}
-        self.assertTrue(extreme_zero_issues(zero, slot))
-        self.assertFalse(extreme_zero_issues(positive, slot))
-        self.assertFalse(extreme_zero_issues(zero, {'tag': '数量关系-数学运算-工程问题-@basic-special-value'}))
 
 if __name__ == '__main__':
     unittest.main()

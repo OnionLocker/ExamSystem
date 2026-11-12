@@ -278,28 +278,6 @@ def _burden_cap_issues(check, reference):
     return issues
 
 
-def _answer_value(question):
-    key = str(question.get('answer') or '')
-    for option in question.get('options') or []:
-        if str(option.get('key')) == key:
-            found = re.search(r'-?\d+(?:\.\d+)?', str(option.get('text') or '').replace(',', ''))
-            return float(found.group()) if found else None
-    return None
-
-
-def extreme_zero_issues(question, slot):
-    """最值题答案不能是 0：下限为零的构造题只作讲评，不进出题池。
-
-    2026-11-12 n01 第 11 题（50 人三项未达标 24/21/17，问三项均达标至少几人，答案 0）
-    是这一类：算式上成立，但考场没有训练价值，属于抬杠式边界。
-    """
-    if '最值' not in str((slot or {}).get('tag') or ''):
-        return []
-    if _answer_value(question) == 0:
-        return ['最值题答案不能是 0：下限为零的构造题只作讲评，不进出题池；换成能取到正值的边界']
-    return []
-
-
 def quantity_review_issues(question, examiner, slot, policy=CALIBRATION_POLICY, *, short_stem=False):
     reference = reference_for(slot)
     no_reference = (slot or {}).get('reference_scope') == 'none'
@@ -309,7 +287,6 @@ def quantity_review_issues(question, examiner, slot, policy=CALIBRATION_POLICY, 
     if not isinstance(check, dict):
         return ['考官缺少 quantity_check 真题风格与难度校准证据']
     issues = quantity_stem_issues(question) if short_stem else []
-    issues.extend(extreme_zero_issues(question, slot))
     if policy == TRAINING_POLICY:
         if slot.get('difficulty') == 'hard':
             if not reference or reference['difficulty'] != 'hard':
@@ -352,6 +329,7 @@ structure_ok:布尔值, structure_reason:条件组织是否与参照考法相当
 difficulty_comparison 改为说明本题相对知识点页的解题动作、以及广东常规 easy/mid 难度的增减，
 structure_reason 仍须写清条件组织是否超出该动作。
 gd-quantity-two-tier-v1另须给training_value（本题训练的核心动作）、added_burden（相对参照新增的未知量、约束、分类或追踪负担；没有也须说明）、burden_ok布尔值。
+最值题答案不得为0：未达标人次超过总数时“三项全达标至少0人”这类下限为零的构造只作讲评，判REJECT。
 hard槽另须给 insight（一句话说破本题结构，说不破就是没有转换点）、steps（说破后的动作数）、classes（必须互斥分类的类数，不分类写1）、extra_unknowns（相对参照新增的未知量数，没有写0）。参照表登记了 steps_after_insight/classes 时，新题的动作数不得超过参照+1、分类数不得超过参照（最多2类）；超了按“靠枚举抬档”退回，不因答案正确放行。
 先独立找出最短合理考场解法，再与参照题的解法比较。识别模型后仍需冗长枚举、反求额外参数、多轮折返或追踪例外，而这些不服务于核心考法时，burden_ok=false并退回，不以答案唯一正确放行。
 先尝试删去目的、背景句和装饰修饰，再检查是否影响理解、求解或唯一性；确无可删才给空数组。
