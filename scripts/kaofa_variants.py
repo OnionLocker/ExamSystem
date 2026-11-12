@@ -228,7 +228,13 @@ def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: 
         for _ in range(int(slot["count"])):
             variant = pick(tag, pool, used, taken, rng, boost, tier, prefer)
             taken[variant["id"]] += 1
-            brief = variant_brief(variant) + (f"另需满足用户要求：{user_brief}" if user_brief else "")
+            extra = user_brief
+            if extra and slot.get("auto_brief"):
+                # 脚本生成的 brief 里“只考：{参照规律}”不是用户要求，钉住变式后必须让位给变式，
+                # 否则写题人照它写会跟冻结变式互相矛盾（11-12 子 agent 已报过三处）。
+                extra = re.sub(r"^只考：[^。]*。", "", extra).strip()
+            suffix = (f"{'同槽位要求' if slot.get('auto_brief') else '用户要求'}：{extra}") if extra else ""
+            brief = variant_brief(variant) + suffix
             result.append({**base, "count": 1, "kaofa_variant": variant["id"],
                            "kaofa_variant_name": variant["name"], "brief": brief})
     return result
@@ -487,6 +493,10 @@ def repeat_issues(questions: list[dict], recent: list[dict], window: int = REPEA
     issues = []
     for index, question in enumerate(questions, start=1):
         key = repeat_key(question.get("stem") or question.get("content"), question.get("tag"))
+        if not key[1]:
+            # 纯小数/纯数列没有“参数画像”，骨架相似度无法机械区分；数推按变式轮换管，
+            # 这里不做跨套拦截，避免把同一末级的不同规律误判成同一道题。
+            continue
         for old in recent:
             if repeat_key(old.get("stem") or old.get("content"), old.get("tag")) != key:
                 continue
