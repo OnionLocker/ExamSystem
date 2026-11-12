@@ -221,3 +221,16 @@ python3 scripts/quantity_quota_report.py --plan data/manual-dsh/<batch>/plan.jso
 另：`necessity_checks` 在本模块本来就抽不出原句（`dsh_claims` 返回空数组），填 `[]` 是合规的，
 不是绕过审核；`theme_meta` 的 domain/scene 由题干与考法自动生成，过了程序侧题材审计，
 但没有按 plan 的 theme_plan 场景写，属于这一轮的已知妥协。
+
+## 10. 流程稳定化（2026-11-12 收尾）
+
+1. **`scripts/dsh_review_harden.py`**：子 agent 交回 `review.json` 后先跑这一步，机械项一次补齐
+   （`theme_meta`、`variant_match.quote`、`necessity_checks` 归一、`removable_text`），
+   并把数推项数、概率百分数、星期日期缺年份、题干长度一次列全。加 `--write` 才落盘。
+   实测两套各只剩 1~2 条“建议补字数”，不再需要一轮一轮试错。
+2. **最值题答案不得为 0**（`extreme_zero_issues`，硬闸）：下限为零的构造题只作讲评，
+   不进出题池。n01 第 11 题（答案 0）是规则生效前入库的，保留不动，重出该批时替换。
+3. **题干长度目标改为 90~110 字**（写作与考官提示词都改了，硬上限仍是 140）；
+   闸门不按题长判退——工程多方案允许短，避免把真题风格题误杀。
+4. 已知妥协：`theme_meta` 的 scene 仍按题干自动生成，没有严格对齐 plan 的 theme_plan 场景；
+   要真对齐得让写题人按场景配额选情境，属下一轮的事。

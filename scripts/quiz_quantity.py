@@ -278,6 +278,28 @@ def _burden_cap_issues(check, reference):
     return issues
 
 
+def _answer_value(question):
+    key = str(question.get('answer') or '')
+    for option in question.get('options') or []:
+        if str(option.get('key')) == key:
+            found = re.search(r'-?\d+(?:\.\d+)?', str(option.get('text') or '').replace(',', ''))
+            return float(found.group()) if found else None
+    return None
+
+
+def extreme_zero_issues(question, slot):
+    """最值题答案不能是 0：下限为零的构造题只作讲评，不进出题池。
+
+    2026-11-12 n01 第 11 题（50 人三项未达标 24/21/17，问三项均达标至少几人，答案 0）
+    是这一类：算式上成立，但考场没有训练价值，属于抬杠式边界。
+    """
+    if '最值' not in str((slot or {}).get('tag') or ''):
+        return []
+    if _answer_value(question) == 0:
+        return ['最值题答案不能是 0：下限为零的构造题只作讲评，不进出题池；换成能取到正值的边界']
+    return []
+
+
 def quantity_review_issues(question, examiner, slot, policy=CALIBRATION_POLICY, *, short_stem=False):
     reference = reference_for(slot)
     no_reference = (slot or {}).get('reference_scope') == 'none'
@@ -287,6 +309,7 @@ def quantity_review_issues(question, examiner, slot, policy=CALIBRATION_POLICY, 
     if not isinstance(check, dict):
         return ['考官缺少 quantity_check 真题风格与难度校准证据']
     issues = quantity_stem_issues(question) if short_stem else []
+    issues.extend(extreme_zero_issues(question, slot))
     if policy == TRAINING_POLICY:
         if slot.get('difficulty') == 'hard':
             if not reference or reference['difficulty'] != 'hard':
@@ -334,7 +357,7 @@ hard槽另须给 insight（一句话说破本题结构，说不破就是没有�
 先尝试删去目的、背景句和装饰修饰，再检查是否影响理解、求解或唯一性；确无可删才给空数组。
 保留自然、完整的对象名称（如声屏障、机务组、建筑方案），不把任何可抽象成甲乙的名词都判冗余；不得因此要求补背景故事。
 有可删文字必须REJECT；多套假设再问实际方案等结构，须按最短合理解法判断实际负担是否符合广东参照，不按方案数或阶段数一刀切。篇幅合规、难度相当且有训练价值时可以采用。
-新训练数学运算题干通常不超过120字，硬上限140字（不含空白、公式命令和选项）；超过就重设计，不能删去必要条件硬压字数。
+新训练数学运算题干以 90~110 字为目标（真题中位 95 字），硬上限 140 字（不含空白、公式命令和选项）；低于 60 字视为压掉情境，须补必要信息；超过上限就重设计，不能删去必要条件硬压字数。
 以最短正确解法（含代入、排除、比例、整体关系）评档，不按原解析行数、算术次数、术语或题长升级难度。
 基础/中等/较难是教研判断，不是官方评级；参考档位是编排目标，允许如实评为其他档，不能为凑配额加条件。
 不得照抄参照原题、原数列或只换同一场景的数字。"""
@@ -345,7 +368,7 @@ STEM_STYLE = """数量题恢复广东省考真题风格：开门见山，首句�
 数学运算保留自然、完整的对象名称，不追求逐字缩写；只保留识别对象、建立数学模型和消除歧义所需的信息；删除后不影响理解、条件或答案的背景句、修饰语必须删掉。
 不写政策导语、行业介绍、工作意义、目的口号或背景故事；不得先铺一段背景再给数量条件，也不为题材多样性扩写业务流程。
 例如直接写“某档案室需整理300份档案……”，不先介绍档案数字化的意义或专项行动背景。
-常规数学运算题干以120字以内为目标，硬上限140字（不含空白、公式命令和选项），没有字数下限；必要条件装不下就重设计，不能省略机制、边界等必要信息，也不能移入选项、图片或附加材料绕过限制。
+常规数学运算题干以 90~110 字为目标（广东真题中位 95 字），硬上限 140 字（不含空白、公式命令和选项）；低于 60 字先补必要情境，不得用无关背景凑字；必要条件装不下就重设计，不能省略机制、边界等必要信息，也不能移入选项、图片或附加材料绕过限制。
 工程题允许多方案、多阶段或反求效率；不按结构本身判退，在篇幅合规的前提下，按最短合理解法核对广东省考常规难度与训练价值。
 随机机制、时间边界、单位和会影响答案的规则必须保留；不能为缩短题干省略条件，也不提前揭示考生应推导的关系。
 数字推理仍只给数列及必要填空提示。"""
