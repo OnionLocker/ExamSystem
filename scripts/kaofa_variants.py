@@ -202,7 +202,9 @@ def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: 
         variants = variants_for(slot["tag"], catalog)
         user_brief = str(slot.get("brief") or "").strip()
         wanted = slot.get("kaofa_variant")
-        if not variants or (LOCKING_BRIEF.search(user_brief) and not wanted):
+        # auto_brief 是脚本按参照生成的 brief，里面的“只考/固定”不是用户要求，
+        # 不能因此跳过变式轮转（11-11 十三套槽位没钉变式，记账为空，同一骨架连出）。
+        if not variants or (LOCKING_BRIEF.search(user_brief) and not wanted and not slot.get('auto_brief')):
             result.append(slot)
             continue
         tag = str(slot["tag"])
@@ -452,6 +454,49 @@ def _bigrams(text: str) -> set:
 def similar(a: str, b: str) -> float:
     x, y = _bigrams(a), _bigrams(b)
     return len(x & y) / len(x | y) if x and y else 0.0
+
+
+# 同母题限频：同一末级 + 同一参数画像 + 同一设问，最近 N 套内只允许出现一次。
+# 11-11 的 10669/10683（7题、3人各抽3题）与 10729/10772（6样点、4人各抽2个）就是同画像换名词。
+REPEAT_WINDOW_SETS = 4
+SMALL_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
+def repeat_key(stem: str, tag: str = "") -> tuple:
+    """参数画像指纹：末级 + 题干里的小整数集合 + 设问类型。"""
+    text = re.sub(r"(?:恰有|恰好|有且仅有|仅有)\s*\d+\s*(?:个|种|题|道|项|类|人|名)?", "", str(stem or ""))
+    numbers = set()
+    for token in SMALL_NUMBER.findall(text):
+        value = float(token)
+        if value <= 30 and value == int(value):
+            numbers.add(int(value))
+    leaf = str(tag).split("-@")[-1] if "-@" in str(tag) else str(tag)
+    if "概率" in text:
+        ask = "prob"
+    elif "多少种" in text or ("共有" in text and "种" in text):
+        ask = "count"
+    elif "至少" in text or "最多" in text or "不超过" in text:
+        ask = "bound"
+    else:
+        ask = "value"
+    return leaf, tuple(sorted(numbers)), ask
+
+
+def repeat_issues(questions: list[dict], recent: list[dict], window: int = REPEAT_WINDOW_SETS) -> list[str]:
+    """questions/recent: [{tag, stem, batch_id, index}]；返回同母题重复的说明。"""
+    issues = []
+    for index, question in enumerate(questions, start=1):
+        key = repeat_key(question.get("stem") or question.get("content"), question.get("tag"))
+        for old in recent:
+            if repeat_key(old.get("stem") or old.get("content"), old.get("tag")) != key:
+                continue
+            where = old.get("batch_id") or "近期批次"
+            if old.get("index"):
+                where = f"{where} 第{old['index']}题"
+            issues.append(f"第{index}题与{where}同母题（末级 {key[0]}、参数 {key[1]}、设问 {key[2]}）："
+                          f"最近{window}套内同一骨架只能出现一次，请换结构不是换名词")
+            break
+    return issues
 
 
 def entry_issues(entry: dict) -> list[str]:

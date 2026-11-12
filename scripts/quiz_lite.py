@@ -71,6 +71,19 @@ MODEL_AUDIT_DIR = ContextVar('quiz_model_audit_dir', default=None)
 # 不收模型自己写的 difficulty——它会直接把 "easy" 这种字符串塞进来。
 TIER_TO_LEVEL = {"easy": 2, "mid": 3, "hard": 4}
 
+
+def record_level(slot_tier: str, blind_tier: str | None, examiner_tier: str | None) -> int | None:
+    """数量落库档位：easy/mid 取两位较低，hard 取两位较高。
+
+    2026-11-05 两档验收批次计划 8 easy : 7 mid，实际落库 13 easy : 2 mid——一律取 min 时，
+    只要一位审核判 easy 就吞掉整个 mid 槽，hard 槽更会永远降级成 mid。低档取低防凑难度，
+    高档取高防压轴被降级，两侧都按真题分布校准（三年 45 题 easy20/mid20/hard5）。
+    """
+    levels = [TIER_TO_LEVEL[t] for t in (blind_tier, examiner_tier) if t in TIER_TO_LEVEL]
+    if not levels:
+        return None
+    return max(levels) if slot_tier == 'hard' else min(levels)
+
 DIFFICULTY_RULES = """统一难度与解析标准（出题与独立审核使用同一口径）：
 - easy：直接识别目标模型，完成该模型的常规步骤即可求解。
 - mid：在基础模型之外，至少有一个会改变可行范围的额外独立条件，或一次非例行的表示转化。
@@ -474,7 +487,9 @@ def local_issues(question: dict) -> list[str]:
     """不花模型调用就能查的结构问题，送审前先筛掉。"""
     issues = []
     from quiz_quantity import analysis_math_issues, sequence_stem_issues, quantity_stem_issues
+    from seq_rules import sequence_style_issues
     issues.extend(sequence_stem_issues(question))
+    issues.extend(sequence_style_issues(question))
     issues.extend(quantity_stem_issues(question))
     issues.extend(analysis_math_issues(question))
     options = question.get("options") or []
@@ -668,7 +683,9 @@ def stamp(run: dict, raw: dict, index: int, slot: dict, source: str) -> dict:
     row["sub_category"] = None if run["module"] in {"言语理解与表达", "资料分析", *SOURCE_MODULES} else infer_subcategory(tag, run["module"])
     row["tags"] = [tag]
     if run.get('exam_difficulty_policy') == TRAINING_POLICY:
-        row['source_evidence'] = {'gd_quantity_reference_id': reference_for(slot)['id']}
+        # 延伸考法（reference_scope=none）没有同考点真题参照，这里留空串，不阻断签收。
+        reference = reference_for(slot)
+        row['source_evidence'] = {'gd_quantity_reference_id': (reference or {}).get('id') or ''}
     if isinstance(raw.get("theme_meta"), dict):
         row["theme_meta"] = themes.normalize_meta(raw["theme_meta"])
     if slot.get("source_id"):
@@ -1192,6 +1209,80 @@ def align_claim_checks(checks, claims: list[str]) -> tuple[list[dict], list[str]
     return [picked[i] for i in sorted(picked)], problems
 
 
+QUANTITY_QUOTA_RULE = {'easy_max': 7, 'mid_min': 6, 'hard_min': 2}
+
+
+def quantity_quota_issues(run: dict, questions: list[dict]) -> list[str]:
+    """15 题数量卷的整卷落档守卫（B-12，2026-11-11 起默认开启）。
+
+    申报档位对落库没有约束力：mid 槽两位审核都判 easy 就直接落 easy，整卷 easy 会从 40% 漂到 60%+。
+    2026-11-11 十一套实测：无守卫 61.7% easy、整卷守卫 46.7%、逐槽守卫 40%。
+    这里按落库档位统计整卷，超配额直接阻断预检与入库，逼回改题；不允许靠加条件抬档或改 plan 降档。
+    """
+    if run.get('module') != '数量关系' or run.get('exam_difficulty_policy') != TRAINING_POLICY:
+        return []
+    if len(questions) != 15:
+        return []
+    names = {2: 'easy', 3: 'mid', 4: 'hard'}
+    land = {'easy': 0, 'mid': 0, 'hard': 0}
+    for q in questions:
+        land[names.get(q.get('difficulty'), 'mid')] += 1
+    rule = QUANTITY_QUOTA_RULE
+    issues = []
+    if land['easy'] > rule['easy_max']:
+        issues.append(f"easy {land['easy']} 题超过上限 {rule['easy_max']}")
+    if land['mid'] < rule['mid_min']:
+        issues.append(f"mid {land['mid']} 题少于下限 {rule['mid_min']}")
+    if land['hard'] < rule['hard_min']:
+        issues.append(f"hard {land['hard']} 题少于下限 {rule['hard_min']}")
+    if not issues:
+        return []
+    return [f"数量卷整卷难度配额不达标（落档 easy {land['easy']} / mid {land['mid']} / hard {land['hard']}，"
+            f"要求 easy≤7、mid≥6、hard≥2）：" + "；".join(issues)
+            + "。请重写被点名的题——只加“必须用上的第二层结构”（关键量二次使用、双约束耦合、"
+              "分类讨论、反求、边界陷阱），不要拆步/加无关条件/加长题干抬档，也不要改 plan 降档。"]
+
+
+def recent_quantity_stems(db, batches: int = 4) -> list[dict]:
+    """最近 N 套已入库数量题的题干，供同母题限频使用。只读题库，不碰作答数据。"""
+    path = Path(db).resolve()
+    if not path.is_file():
+        return []
+    rows: list[dict] = []
+    conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
+    try:
+        batch_ids = [r[0] for r in conn.execute(
+            "SELECT batch_id FROM questions WHERE category='数量关系' AND batch_id IS NOT NULL "
+            "GROUP BY batch_id ORDER BY MAX(id) DESC LIMIT ?", (batches,))]
+        for batch in batch_ids:
+            cursor = conn.execute(
+                "SELECT content, tags FROM questions WHERE batch_id=? AND category='数量关系' ORDER BY id",
+                (batch,))
+            for index, (content, tags) in enumerate(cursor, 1):
+                try:
+                    parsed = json.loads(tags or '[]')
+                except ValueError:
+                    parsed = []
+                rows.append({'batch_id': batch, 'index': index, 'stem': content,
+                             'tag': (parsed or [''])[0]})
+    finally:
+        conn.close()
+    return rows
+
+
+def quantity_repeat_issues(run: dict, questions: list[dict], db) -> list[str]:
+    """同母题限频：同一末级+同一参数画像+同一设问，最近 4 套内只允许一次。"""
+    if run.get('module') != '数量关系':
+        return []
+    from kaofa_variants import repeat_issues
+    tagged = []
+    for question in questions:
+        tags = question.get('tags') or []
+        tagged.append({'stem': question.get('stem') or question.get('content'),
+                       'tag': tags[0] if tags else ''})
+    return repeat_issues(tagged, recent_quantity_stems(db))
+
+
 def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -> tuple[list[dict], dict, list[dict]]:
     """DSH 出题模式：读入 DSH 生成的题目与子 agent 审核证据，不经服务器模型。
 
@@ -1392,7 +1483,16 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
         # auto 难度落库：言语/判断/政治常识按两位审核较低评级（与 build_batch 一致），其余按考官实际评级
         _tier = tier_of(run, slot)
         # 与 build_batch 同一口径：言语/判断/政治常识一律按两位较低评级记录，否则 v2 放行的 easy 会与闸门记账冲突。
-        if (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
+        if run['module'] == '数量关系' and run.get('exam_difficulty_policy') == TRAINING_POLICY:
+            _level = record_level(tier_of(run, slot), (blind_item or {}).get('actual_difficulty'),
+                                  (examiner_item or {}).get('actual_difficulty'))
+            if _level is None:
+                issues.append(f"第 {index + 1} 题盲解官或考官未给出有效实际难度")
+                feedback[index] = issues
+                rejected.append({"question_id": qid, "issues": issues})
+                continue
+            question['difficulty'] = _level
+        elif (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
                 or run['module'] in {'言语理解与表达', '判断推理', *SOURCE_MODULES}):
             question['difficulty'] = min(TIER_TO_LEVEL[role['actual_difficulty']]
                                          for role in (blind_item, examiner_item))
@@ -1556,6 +1656,12 @@ def restore_attempts(run: dict, directory: Path, source: str):
                 if (run['module'] == '数量关系' and tier_of(run, per_item[index]) == 'auto'
                         and run.get('exam_difficulty_policy') not in REFERENCE_POLICIES):
                     question['difficulty'] = TIER_TO_LEVEL[item['examiner']['actual_difficulty']]
+                elif (run['module'] == '数量关系'
+                      and run.get('exam_difficulty_policy') == TRAINING_POLICY):
+                    question['difficulty'] = record_level(
+                        tier_of(run, per_item[index]),
+                        item['blind'].get('actual_difficulty'),
+                        item['examiner'].get('actual_difficulty')) or TIER_TO_LEVEL['mid']
                 else:
                     question['difficulty'] = min(TIER_TO_LEVEL[item[role]['actual_difficulty']]
                                                  for role in ('blind', 'examiner'))
@@ -1832,7 +1938,12 @@ def build_batch(run: dict, rounds: int, source: str, audit_dir: Path | None = No
             qid = str(question["external_id"])
             if round_results[qid]["verdict"] == "PASS":
                 index = int(qid.rsplit("_", 1)[1]) - 1
-                if (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
+                if run['module'] == '数量关系' and run.get('exam_difficulty_policy') == TRAINING_POLICY:
+                    question['difficulty'] = record_level(
+                        tier_of(run, per_item[index]),
+                        round_results[qid]['blind'].get('actual_difficulty'),
+                        round_results[qid]['examiner'].get('actual_difficulty')) or TIER_TO_LEVEL['mid']
+                elif (run.get('exam_difficulty_policy') in REFERENCE_POLICIES
                         or run['module'] in {'言语理解与表达', '判断推理', *SOURCE_MODULES}):
                     question['difficulty'] = min(TIER_TO_LEVEL[round_results[qid][role]['actual_difficulty']]
                                                  for role in ('blind', 'examiner'))
@@ -2043,6 +2154,31 @@ def write_batch(run: dict, batch_dir: Path, questions: list[dict], source: str) 
         manifest['generation']['exam_difficulty_policy'] = run['exam_difficulty_policy']
     if run.get('quantity_stem_policy'):
         manifest['generation']['quantity_stem_policy'] = run['quantity_stem_policy']
+    if run['module'] == '数量关系' and questions:
+        # 配比卷按真题位次排题：数字推理在最前，数学运算按真题平均出场顺序；
+        # 专项训练单一考点，排序后仍是原顺序。
+        from shuliang_order import order_questions, reorder_source
+        questions = order_questions(questions)
+        source_title = reorder_source(str(questions[0].get('source') or ''), questions)
+        if source_title:
+            questions = [{**question, 'source': source_title} for question in questions]
+        constraints = ((manifest.get('generation') or {}).get('batch_constraints') or {})
+        slots = constraints.get('slot_plan') or []
+        if slots:
+            # 题序变了，slot_plan 必须同序，否则闸门按位置核对主标签会失败
+            pool = {}
+            for slot in slots:
+                pool.setdefault(str(slot.get('tag')), []).extend([slot] * int(slot.get('count') or 1))
+            ordered, seen = [], {}
+            for question in questions:
+                tag = str((question.get('tags') or [''])[0])
+                bucket = pool.get(tag) or []
+                position = seen.get(tag, 0)
+                if position < len(bucket):
+                    ordered.append({**bucket[position], 'count': 1})
+                    seen[tag] = position + 1
+            if len(ordered) == len(questions):
+                constraints['slot_plan'] = ordered
     (batch_dir / "questions.json").write_text(
         json.dumps(questions, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -2177,6 +2313,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--db", type=Path, default=DB)
     parser.add_argument("--no-import", action="store_true", help="只出题签收据，不写库")
     parser.add_argument("--plan-only", action="store_true", help="只输出考点、配额和难度，不出题、不注册、不入库")
+    parser.add_argument('--plan-file', type=Path,
+                        help='DSH：沿用冻结的 plan.json（--plan-only 的输出），不再重算变式与题材分配；'
+                             '与 --dsh-claims / --dsh-check / --dsh-import 同用，保证多次调用看到同一份计划')
     parser.add_argument("--balance-options", "--balance-verbal", dest="balance_verbal", type=Path,
                         help="派审前把文字单选正确项字母摊开，打印题目 JSON，不入库")
     parser.add_argument('--sources', help='政治/常识权威资料 ID，逗号分隔；默认按标签匹配')
@@ -2299,13 +2438,22 @@ def main() -> int:
                     {'difficulty': args.difficulty, 'exam_difficulty_policy': GD_EXAM_POLICY}, slot)
             if module == '数量关系':
                 slots = training_slots(slots)
-            from kaofa_variants import assign_variants
-            # B-2：变式分配种子与 batch_id 解耦——改用请求自身（module + 蓝图/标签配额）做稳定种子。
-            # 这样换 batch_id（清理目录残留、失败重导）不再重排变式；同一请求重导时各题 kaofa_variant_name 保持一致。
-            _variant_seed = json.dumps({"module": module, "slots": slots, "difficulty": args.difficulty},
-                                       sort_keys=True, ensure_ascii=False)
-            _variant_seed = hashlib.sha1(_variant_seed.encode('utf-8')).hexdigest()
-            slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty)
+            frozen_plan = None
+            if args.plan_file:
+                frozen_plan = json.loads(args.plan_file.read_text(encoding='utf-8'))
+                if frozen_plan.get('module') and frozen_plan['module'] != module:
+                    raise ValueError(f"--plan-file 的模块与 --module 不一致：{frozen_plan['module']} != {module}")
+                if frozen_plan.get('batch_id') and frozen_plan['batch_id'] != args.batch_id:
+                    raise ValueError(f"--plan-file 的 batch_id 与 --batch-id 不一致：{frozen_plan['batch_id']} != {args.batch_id}")
+                slots = frozen_plan['slots']
+            else:
+                from kaofa_variants import assign_variants
+                # B-2：变式分配种子与 batch_id 解耦——改用请求自身（module + 蓝图/标签配额）做稳定种子。
+                # 这样换 batch_id（清理目录残留、失败重导）不再重排变式；同一请求重导时各题 kaofa_variant_name 保持一致。
+                _variant_seed = json.dumps({"module": module, "slots": slots, "difficulty": args.difficulty},
+                                           sort_keys=True, ensure_ascii=False)
+                _variant_seed = hashlib.sha1(_variant_seed.encode('utf-8')).hexdigest()
+                slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty)
             total = sum(int(slot["count"]) for slot in slots)
             if args.difficulty == 'auto' and module not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES}:
                 raise ValueError('auto 难度目前仅用于数量关系、言语理解与表达、文字判断、政治理论和常识判断')
@@ -2338,9 +2486,15 @@ def main() -> int:
             if module == '判断推理':
                 from quiz_reasoning import logic_context_seeds
                 context_seeds = logic_context_seeds()
-            theme_data = themes.build_plan(
-                module, slots, topic=args.theme, seed=str(args.batch_id), rules=theme_rules, seeds=context_seeds,
-            )
+            if frozen_plan is not None:
+                theme_data = {"plan": frozen_plan.get("theme_plan") or [],
+                              "quota": frozen_plan.get("theme_quota") or {},
+                              "topic": frozen_plan.get("theme_topic"),
+                              "dedicated": bool(frozen_plan.get("theme_dedicated"))}
+            else:
+                theme_data = themes.build_plan(
+                    module, slots, topic=args.theme, seed=str(args.batch_id), rules=theme_rules, seeds=context_seeds,
+                )
             batch_dir = args.output_dir / today.isoformat() / args.batch_id
             run = {
                 "module": module,
@@ -2499,6 +2653,9 @@ def main() -> int:
             with tempfile.TemporaryDirectory(prefix="dsh-check-") as tmp:
                 check_dir = Path(tmp) / args.batch_id
                 questions, results, log = build_dsh_review(run, args.dsh_check, source)
+                quota = quantity_quota_issues(run, questions) + quantity_repeat_issues(run, questions, args.db)
+                if quota:
+                    raise ValueError(quota[0])
                 write_batch(run, check_dir, questions, source)
                 sign(check_dir, run, results, log, model_label=run.get('dsh_auditor'))
                 verify(check_dir)
@@ -2524,6 +2681,9 @@ def main() -> int:
         try:
             if args.dsh_import:
                 questions, results, log = build_dsh_review(run, args.dsh_import, source, progress=tick)
+                quota = quantity_quota_issues(run, questions) + quantity_repeat_issues(run, questions, args.db)
+                if quota:
+                    raise ValueError(quota[0])
             else:
                 questions, results, log = build_batch(run, max(1, args.rounds), source, batch_dir,
                                                     progress=tick, resume=bool(args.resume))
@@ -2605,6 +2765,9 @@ def main() -> int:
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001
+        if os.environ.get('QUIZ_LITE_DEBUG'):
+            import traceback
+            traceback.print_exc()
         if tracked and not finished:
             from generation_progress import report
             report(args.batch_id, status="failed", stage="失败", error=str(exc), detail=str(exc)[:160])

@@ -1,6 +1,7 @@
 """数量文字题的命题与复算要求；目录、配额、补题和入库复用 quiz_lite。"""
 import ast
 import json
+import zlib
 import re
 from fractions import Fraction
 from functools import lru_cache
@@ -68,6 +69,13 @@ def REFERENCE_ROWS():
 
 
 def reference_for(slot):
+    # 2026-11-11（B-15）：跨考法硬档锚。hard 槽找不到同考法较难原题时，_hard_slot 会钉一个
+    # 同大类的较难真题作“难度下限”，这里按 hard_anchor 直接取回，不参与动作比对。
+    pinned = str((slot or {}).get('hard_anchor') or '')
+    if pinned:
+        row = next((r for r in REFERENCE_ROWS() if r['id'] == pinned), None)
+        if row:
+            return {**row, **(row.get('reference_data') or {}), 'reference_scope': 'hard-cross'}
     tag = str(slot.get('tag') or '')
     match = re.search(r'广东(20\d{2}-\d+)', str(slot.get('brief') or ''))
     exact = [r for r in REFERENCE_ROWS() if r['tag'] == tag]
@@ -106,11 +114,78 @@ def reference_questions():
     return rows
 
 
+def hard_reference(slot):
+    """较难槽位锚在较难真题上；同考法没有较难原题时，退到同大类作难度下限（B-15）。
+
+    2026-11-11：原先要求锚题与槽位同 tag，全库较难真题只有 5 道，导致 15 题卷的 2 道压轴
+    永远集中在这 5 个考法上——多套并行时压轴必然同构。改成同大类回退后仍保留“较难真题下限”，
+    只是不再要求同考法；跨考法时 brief 不给参照的动作描述（见 _hard_slot）。
+    """
+    rows, scope = reference_rows(slot['tag'], tiers={'hard'})
+    reference = reference_for(slot)
+    if reference and reference['difficulty'] == 'hard':
+        return reference, scope
+    row = next((r for r in rows if r['difficulty'] == 'hard'), None)
+    if row:
+        return row, 'hard'
+    tag = str(slot.get('tag') or '')
+    kind = NUMBER_SEQUENCE_PREFIX if is_number_sequence_tag(tag) else '数量关系-数学运算-'
+    pool = [r for r in REFERENCE_ROWS()
+            if r['difficulty'] == 'hard' and str(r['tag']).startswith(kind)]
+    # 按 tag 稳定散开，避免所有跨考法硬档都锚到同一道（实测三条都锚到 2025-39）。
+    cross = pool[zlib.crc32(tag.encode('utf-8')) % len(pool)] if pool else None
+    return (cross, 'hard-cross') if cross else (None, 'none')
+
+
+def _hard_slot(slot):
+    """压轴槽：难度下限由较难真题锚定，不允许退化成“数字更大的中档题”。
+
+    钉了考法变式时，参照只用来卡难度下限，不再追加“只考：{参照 brief}”——
+    否则变式要求与参照的默认动作会在同一句 brief 里互相矛盾（2026-11-10 B 套第 10 题
+    按“两类均出现”钉变式，却被参照的“恰有一题未被覆盖”覆盖，考官按变式判 REJECT）。
+    """
+    reference, scope = hard_reference(slot)
+    if not reference:
+        raise ValueError(f'较难槽位没有可锚的较难真题参照，请改选其他考法：{slot["tag"]}')
+    scope = reference.get('reference_scope') or scope
+    # 2026-11-12 用户确认：广东的难来自“一个说破即归零的结构”，不是分类次数。
+    # 原句“分类讨论次数不得少于参照”会把写题人往枚举上加码（4人覆盖题即由此而来）。
+    steps, classes = reference.get('steps_after_insight'), reference.get('classes')
+    cap = (f"说破后的动作数不得超过参照的{steps}步、分类数不得超过{classes}类"
+           if steps and classes else "说破后的动作数与分类数不得超过参照")
+    floor = (f"较难真题参照：广东{reference['id']}（{reference['title']}）；"
+             "难度须来自一个说破即归零的结构（赋值点、二分判据、唯一结构或展开），"
+             f"{cap}；不得靠增加对象、增加条件、增加分类或加大数字充难度；"
+             "至少有一个跨段约束（总工期、交接点、总量守恒）必须与另一段的条件联立，"
+             "缺联立即为 mid；不能用大数、术语或冗长计算充难度。")
+    if scope in {'hard-cross', 'hard-sibling', 'sibling', 'family'}:
+        # 2026-11-11（B-15）：跨考法/同考点他变式的参照只能提供难度下限，不能提供解题动作。
+        # 实测 t01 第 15 题：钉的是 @series，参照退到 @classical 后把“多人各抽若干题”写进 brief，
+        # 写题人照着写出覆盖题被判考点不符，改纯赛制又被判 brief 不符，白烧三轮。
+        brief = (floor + "；考法动作按本槽位的末级定义执行，"
+                 "不套用参照题的解题动作，不做同场景换数字。")
+        return {**slot, 'reference_scope': scope, 'hard_anchor': reference['id'],
+                'brief': brief, 'auto_brief': True}
+    if slot.get('kaofa_variant'):
+        brief = floor
+    else:
+        # 原写法是“只考：{参照 brief}”，等于把参照那一道的具体母题钉成考法，
+        # 11-11 五套的概率 hard 槽因此全部落在“人各抽k、恰1个未覆盖”同一骨架上。
+        # 参照只卡难度上限，动作交给末级定义与变式。
+        brief = (f"考法按本槽位末级执行（{slot.get('scope_title') or slot['tag']}）；"
+                 f"参照只卡难度上限，不照搬其情境与解法。{floor}")
+    return {**slot, 'reference_scope': scope, 'brief': brief, 'auto_brief': True}
+
+
 def training_slots(slots):
     result = []
     for slot in slots:
-        if slot.get('difficulty') == 'hard':
-            raise ValueError('新数量训练仅支持基础与常规中等，不安排困难槽位')
+        tier = slot.get('difficulty')
+        if tier not in {'easy', 'mid', 'hard'}:
+            raise ValueError(f'数量槽位档位须为 easy/mid/hard，实际 {tier!r}')
+        if tier == 'hard':
+            result.append(_hard_slot(slot))
+            continue
         rows, scope = reference_rows(slot['tag'], tiers={'easy', 'mid'})
         reference = reference_for(slot)
         if reference and reference['difficulty'] == 'hard' and re.search(r'广东20\d{2}-\d+', str(slot.get('brief') or '')):
@@ -122,9 +197,20 @@ def training_slots(slots):
                 if family:
                     reference, scope = family, 'family'
         if not reference:
-            raise ValueError(f"该考法缺少基础/常规中等真题参照：{slot['tag']}；请改选有参照的考法")
+            # 2026-11-08 用户确认：没有同考点真题参照不该让整批规划失败。
+            # 延伸考法（EXTENSIONS）定义上就是近三年未考的考法，本来就不可能配到同考点真题；
+            # 这类槽位按知识点页的解题动作与广东常规 easy/mid 难度命题，
+            # 审核侧跳过参照比对（见 quantity_review_issues 的 reference_scope == 'none'）。
+            result.append({**slot, 'brief': str(slot.get('brief') or ''), 'reference_scope': 'none'})
+            continue
         scope = reference.get('reference_scope') or scope
         brief = str(slot.get('brief') or '')
+        if slot.get('kaofa_variant') and brief.startswith('只考：'):
+            # 蓝图 brief 由 reference_slots 生成，写的是参照题的默认动作；钉了变式时它会反过来
+            # 把变式架空（2026-11-10 B 套第 8/10 题：变式=同向追及、参照=折返相遇，题干照参照写被考官打回）。
+            # 这类 brief 只保留“难度与结构参照”，动作交给 kaofa_variants 拼的变式句。
+            brief = (f"真题难度与结构参照：广东{reference['id']}（{reference['title']}）；"
+                     "仍按上面的考法变式命题，不照搬参照的解题动作，不做同场景换数字。")
         if not re.search(r'广东20\d{2}-\d+', brief):
             if scope == 'family':
                 # 数字推理的新考法近三年没有真题：只借同类题锚难度与结构，不能写成考法依据，
@@ -140,29 +226,83 @@ def training_slots(slots):
                           f"本题仍按上面的考法变式命题")
                 brief = prefix + '。' + brief
             else:
-                prefix = f"只考：{reference['brief']}。真题考法依据：广东{reference['id']}（{reference['title']}）"
+                if slot.get('kaofa_variant'):
+                    # 钉了考法变式时，参照只锚难度与结构；再写“只考：{参照 brief}”会把
+                    # 参照的解题动作顶到变式上，写出来的题变成参照题换数字（2026-11-10
+                    # B 套第 8 题：变式=同向追及速度差，参照=折返相遇，题干照参照写被考官打回）。
+                    prefix = (f"真题难度与结构参照：广东{reference['id']}（{reference['title']}）；"
+                              f"仍按上面的考法变式命题，不照搬参照的解题动作")
+                elif is_number_sequence_tag(slot['tag']):
+                    # 数推的“规律”就是考法本身，必须钉住，否则写出来的数列不成立。
+                    prefix = f"只考：{reference['brief']}。真题考法依据：广东{reference['id']}（{reference['title']}）"
+                else:
+                    # 数学运算不钉参照那一道的具体母题：11-11 五套的概率 hard 槽全部照着
+                    # “只考：人各抽k、恰1个未覆盖”写，才会连出同一骨架。参照只卡难度上限。
+                    prefix = (f"真题考法依据：广东{reference['id']}（{reference['title']}）；"
+                              "按本槽位末级定义命题，参照只卡难度上限（结构数、分类数、动作数），"
+                              "不照搬其情境与解法")
                 brief = prefix + '。' + brief
-        result.append({**slot, 'brief': brief, 'reference_scope': scope})
+        result.append({**slot, 'brief': brief, 'reference_scope': scope, 'auto_brief': True})
     return result
+
+
+def _as_int(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _burden_cap_issues(check, reference):
+    """广东口径：压轴的难度来自一个“说破即归零”的结构，不是枚举规模。
+
+    参照表登记 insight / steps_after_insight / classes 后，新题不得在动作数和分类数上超车；
+    参照没有负担数据时只要求把三项写清楚，交给审核判断。
+    """
+    issues = []
+    if not str(check.get('insight') or '').strip():
+        issues.append('quantity_check 缺少 insight：用一句话说破本题的结构（说不破就不是广东压轴）')
+    steps, classes = _as_int(check.get('steps')), _as_int(check.get('classes'))
+    extra = _as_int(check.get('extra_unknowns'))
+    for name, value in (('steps', steps), ('classes', classes), ('extra_unknowns', extra)):
+        if value is None:
+            issues.append(f'quantity_check 缺少 {name}（整数）')
+    ref = reference or {}
+    ref_steps, ref_classes = ref.get('steps_after_insight'), ref.get('classes')
+    if steps is not None and ref_steps and steps > ref_steps + 1:
+        issues.append(f'说破后的动作数 {steps} 步多于参照{ref_steps}步+1：靠加枚举抬档，须换回一个转换点')
+    if classes is not None and ref_classes and classes > max(ref_classes, 2):
+        issues.append(f'分类数 {classes} 类超过上限{max(ref_classes, 2)}类：'
+                      '广东压轴至多两类，且必须是结构强制的二分，不得靠多分类增难')
+    elif classes is not None and not ref_classes and classes > 2:
+        issues.append(f'分类数 {classes} 类超过上限2类：广东压轴至多两类')
+    if extra is not None and extra > 0:
+        issues.append('新增了参照没有的未知量：回到参照口径，不加未知量抬档')
+    return issues
 
 
 def quantity_review_issues(question, examiner, slot, policy=CALIBRATION_POLICY, *, short_stem=False):
     reference = reference_for(slot)
-    if not reference:
+    no_reference = (slot or {}).get('reference_scope') == 'none'
+    if not reference and not no_reference:
         return ['数量校准缺少同考法真题参照']
     check = examiner.get('quantity_check')
     if not isinstance(check, dict):
         return ['考官缺少 quantity_check 真题风格与难度校准证据']
     issues = quantity_stem_issues(question) if short_stem else []
     if policy == TRAINING_POLICY:
-        if slot.get('difficulty') == 'hard' or reference['difficulty'] == 'hard':
-            issues.append('日常训练不得使用困难槽位或较难真题作为生成参照')
+        if slot.get('difficulty') == 'hard':
+            if not reference or reference['difficulty'] != 'hard':
+                # 2026-11-11（B-15）：跨考法硬档锚，reference 由 hard_anchor 取回，仍须是较难真题。
+                if (slot or {}).get('reference_scope') != 'hard-cross':
+                    issues.append('较难槽位缺少较难真题参照')
+        elif reference and reference['difficulty'] == 'hard':
+            issues.append('基础/常规槽位不得绑定较难真题参照')
         for field in ('training_value', 'added_burden'):
             if not isinstance(check.get(field), str) or not check[field].strip():
                 issues.append(f'quantity_check 缺少 {field}')
         if check.get('burden_ok') is not True:
             issues.append('解题负担超出常规真题或存在无训练价值的附加限制')
-    if check.get('reference_id') != reference['id']:
+        if slot.get('difficulty') == 'hard':
+            issues.extend(_burden_cap_issues(check, reference))
+    if reference and check.get('reference_id') != reference['id']:
         issues.append('quantity_check.reference_id 与本题同考法真题参照不一致')
     for field in ('shortest_solution', 'difficulty_comparison', 'structure_reason'):
         if not isinstance(check.get(field), str) or not check[field].strip():
@@ -185,7 +325,11 @@ REVIEW_CHECK = """本题附gd_reference时，考官必须给quantity_check：
 {reference_id:参照题id, shortest_solution:本题最短充分解法,
 difficulty_comparison:相对参照题增加或减少的必要思考, removable_text:[可删除的题干原文],
 structure_ok:布尔值, structure_reason:条件组织是否与参照考法相当的具体理由}。
+延伸考法或没有 gd_reference 的槽位（reference_scope=none）同样要给 quantity_check：reference_id 留空，
+difficulty_comparison 改为说明本题相对知识点页的解题动作、以及广东常规 easy/mid 难度的增减，
+structure_reason 仍须写清条件组织是否超出该动作。
 gd-quantity-two-tier-v1另须给training_value（本题训练的核心动作）、added_burden（相对参照新增的未知量、约束、分类或追踪负担；没有也须说明）、burden_ok布尔值。
+hard槽另须给 insight（一句话说破本题结构，说不破就是没有转换点）、steps（说破后的动作数）、classes（必须互斥分类的类数，不分类写1）、extra_unknowns（相对参照新增的未知量数，没有写0）。参照表登记了 steps_after_insight/classes 时，新题的动作数不得超过参照+1、分类数不得超过参照（最多2类）；超了按“靠枚举抬档”退回，不因答案正确放行。
 先独立找出最短合理考场解法，再与参照题的解法比较。识别模型后仍需冗长枚举、反求额外参数、多轮折返或追踪例外，而这些不服务于核心考法时，burden_ok=false并退回，不以答案唯一正确放行。
 先尝试删去目的、背景句和装饰修饰，再检查是否影响理解、求解或唯一性；确无可删才给空数组。
 保留自然、完整的对象名称（如声屏障、机务组、建筑方案），不把任何可抽象成甲乙的名词都判冗余；不得因此要求补背景故事。
@@ -371,6 +515,10 @@ def analysis_math_issues(question):
         value = _evaluate(segment)
         if value is None:
             continue
+        # 算式本身可能被 $ 切成几截（如「8+1+$\frac{1}{2}$=9.5」）：前面还挂着运算符时，
+        # 这个 $…$ 不是完整算式，后面的结论不属于它，否则会把 0.5 和 9.5 硬比成错。
+        if analysis[:match.start()].rstrip().endswith(('+', '-', '*', '/', '×', '÷', '−', '－')):
+            continue
         claim = _claim_after(analysis, match.end())
         source = '正文'
         if claim is None:
@@ -399,10 +547,11 @@ WRITER_SCHEMA = {
     }}},
 }
 
-DIFFICULTY = """数量日常训练仅安排easy基础与mid常规中等，以近三年广东同考法真题及其最短合理解法为标尺。
+DIFFICULTY = """数量日常训练按近三年广东真题的 easy/mid/hard 分布排档，以同考法真题及其最短合理解法为标尺。
 easy：识别关系后直接计算，直接、好算也是合格训练；mid：需要必要的条件整理、关系转换或少量分类，主要关系确定后能顺畅收尾。
-hard仍用于识别并退回超出日常训练上限的题，不把它改标mid；不能按题长、术语、解析行数或算术次数机械评档。
-gd-quantity-two-tier-v1中easy目标须实际easy，mid目标允许实际easy或mid，须如实记录；偏基础不因档位不足而加条件，任何一位审核认为hard都不得通过。
+hard：压轴档，须有两个相互制约的有效条件、必须分段讨论或完成两次非例行转化；以较难真题参照为难度下限，不能用大数、术语或冗长计算充难度，也不能为凑档位偷换到相邻子点。
+不能按题长、术语、解析行数或算术次数机械评档。
+gd-quantity-two-tier-v1中easy目标须实际easy，mid目标允许实际easy或mid，hard目标允许实际mid或hard，须如实记录；任何一位审核认为hard的题不得进入easy/mid槽位，实际档位按较难槽位取高、基础与常规槽位取低记录。偏基础不因档位不足而加条件。
 历史策略按其冻结规则校验，不修改历史题目的评级。答案唯一、条件完整、解析正确和考点命中仍须严格核查。"""
 
 MATH = """先按题干全部条件独立求解，再核对选项。只允许使用题干给出的数据和通常的数学定义。

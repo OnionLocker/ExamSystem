@@ -124,9 +124,17 @@ class QuantityCalibration(unittest.TestCase):
                 self.fixture.check()
             self.check[field] = old
 
-    def test_training_refuses_hard_targets_and_hard_only_references(self):
-        with self.assertRaisesRegex(ValueError, '困难槽位'):
-            training_slots([self.slot])
+    def test_training_anchors_hard_targets_and_refuses_hard_reference_on_mid_slots(self):
+        # 2026-11-10：hard 通道恢复。压轴槽必须锚在较难真题上；基础/常规槽仍不得挂较难参照。
+        slot = {'tag': '数量关系-数学运算-工程问题-@multischeme-equation',
+                'count': 1, 'difficulty': 'hard', 'brief': ''}
+        [built] = training_slots([slot])
+        self.assertIn(built['reference_scope'], {'exact', 'hard'})
+        self.assertIn('广东2025-39', built['brief'])
+        # 2026-11-12：难度按“说破即归零的结构”卡，不再要求分类次数不少于参照。
+        self.assertIn('说破后的动作数不得超过参照', built['brief'])
+        self.assertIn('不得靠增加对象、增加条件、增加分类或加大数字充难度', built['brief'])
+        self.assertNotIn('不得少于参照', built['brief'])
         with self.assertRaisesRegex(ValueError, '较难真题参照'):
             training_slots([{'tag': '数量关系-数学运算-排列组合问题-@grouping-order-reduction',
                              'count': 1, 'difficulty': 'mid', 'brief': '只考：广东2025-42'}])
@@ -157,12 +165,32 @@ class QuantityCalibration(unittest.TestCase):
         self.assertNotEqual(reference['tag'].split('-@')[0], '数量关系-数字推理-多级数列')
         self.assertNotIn('grid-relations', reference['tag'])  # 数阵要配图，结构不可比，不作锚
 
-    def test_family_anchor_stays_inside_number_sequence(self):
-        # 放宽只给数字推理；数学运算没有参照仍然报错，避免用别家考法凑难度。
+    def test_math_operation_without_any_reference_is_planned_without_an_anchor(self):
+        # 2026-11-08 用户确认：没有同考点真题参照不该让整批规划失败。
+        # 延伸考法（近三年未考）本来就没有参照，按知识点页动作与常规难度命题。
         slot = {'tag': '数量关系-数学运算-溶液问题-@cross-mixing',
-                'count': 1, 'difficulty': 'mid', 'brief': ''}
-        with self.assertRaisesRegex(ValueError, '缺少基础/常规中等真题参照'):
-            training_slots([slot])
+                'count': 1, 'difficulty': 'mid',
+                'brief': '延伸考法：只考「溶质不变与浓度反推」。参照：知识点页：30%糖水80克，加水至120克。'}
+        [built] = training_slots([slot])
+        self.assertEqual(built['reference_scope'], 'none')
+        self.assertEqual(built['brief'], slot['brief'])  # 不改写作者已给出的知识点页参照
+        self.assertIsNone(reference_for(built))
+        # 审核侧不再因为缺参照直接退回；其余证据字段仍照常要求。
+        issues = quantity_review_issues({'stem': '甲' * 30, 'options': []},
+                                        {'quantity_check': {'reference_id': '', 'shortest_solution': 'x',
+                                                            'difficulty_comparison': 'y', 'structure_ok': True,
+                                                            'structure_reason': 'z', 'removable_text': [],
+                                                            'training_value': 'v', 'added_burden': 'w',
+                                                            'burden_ok': True}},
+                                        built, TRAINING_POLICY)
+        self.assertNotIn('数量校准缺少同考法真题参照', issues)
+        self.assertEqual(issues, [])
+
+    def test_missing_reference_still_fails_for_slots_that_never_declared_none(self):
+        # 冻结旧批次没有 reference_scope 字段：缺参照仍然报错，不静默放行。
+        issues = quantity_review_issues({'stem': '甲' * 30, 'options': []}, {'quantity_check': {}},
+                                        {'tag': '数量关系-数学运算-溶液问题-@cross-mixing'}, TRAINING_POLICY)
+        self.assertEqual(issues, ['数量校准缺少同考法真题参照'])
 
     def test_analysis_arithmetic_that_does_not_match_its_claim_is_caught_locally(self):
         import re as _re
@@ -178,6 +206,18 @@ class QuantityCalibration(unittest.TestCase):
                 self.assertTrue(any(expected in issue for issue in analysis_math_issues(q)),
                                 analysis_math_issues(q))
                 self.assertTrue(any(_re.search('算式|方程', issue) for issue in quiz_lite.local_issues(q)))
+
+    def test_expression_split_by_math_markup_is_not_reported_as_a_mismatch(self):
+        # 「合计8+1+$\frac{1}{2}$=9.5」里的 $…$ 只是算式的一截，
+        # 不能把 0.5 当成完整算式去和结论 9.5 硬比（2026-11-08 实测假警报）。
+        q = {'category': '数量关系', 'tags': ['数量关系-数学运算-工程问题'],
+             'stem': '甲机单独耕完需8小时，乙机需12小时，交替耕地共需多少小时？',
+             'analysis': '第9小时轮到甲，完成3，余1；乙每小时2，再做$\\frac{1}{2}$小时。'
+                         '合计8+1+$\\frac{1}{2}$=9.5小时，余量不能除以周期效率和5。'}
+        self.assertEqual(analysis_math_issues(q), [])
+        # 同样的片段单独成句时仍然要抓出错误结论。
+        wrong = {**q, 'analysis': '直接计算 $\\frac{1}{2}$，得 9.5。'}
+        self.assertTrue(analysis_math_issues(wrong))
 
     def test_analysis_arithmetic_check_keeps_normal_number_work(self):
         clean = [
@@ -293,6 +333,46 @@ class QuantityCalibration(unittest.TestCase):
         self.fixture.evidence.pop('exam_difficulty_policy')
         with self.assertRaises(ValueError):
             self.fixture.check()
+
+    def test_hard_burden_caps_reject_enumeration_inflation(self):
+        """2026-11-12：压轴不得靠加分类/加未知量/加枚举抬档；参照=2025-45（3步、1类）。"""
+        slot = {'tag': '数量关系-数学运算-概率问题-@classical', 'count': 1,
+                'difficulty': 'hard', 'reference_scope': 'exact'}
+        reference = reference_for(slot)
+        base = {'reference_id': reference['id'], 'shortest_solution': '分步计数',
+                'difficulty_comparison': '与参照相当', 'structure_ok': True,
+                'structure_reason': '只给抽样机制', 'removable_text': [],
+                'burden_ok': True, 'training_value': '唯一结构计数', 'added_burden': '无',
+                'insight': '8次抽取盖5个对象必有两处重复', 'steps': 3,
+                'classes': 1, 'extra_unknowns': 0}
+        question = {'stem': '某题', 'options': [], 'content': '某题'}
+
+        def issues(**changes):
+            check = {**base, **changes}
+            return quantity_review_issues(question, {'quantity_check': check}, slot, TRAINING_POLICY)
+
+        self.assertFalse(issues())
+        self.assertTrue(any('分类数' in s for s in issues(classes=3)))
+        self.assertTrue(any('动作数' in s for s in issues(steps=5)))
+        self.assertTrue(any('未知量' in s for s in issues(extra_unknowns=1)))
+        self.assertTrue(any('insight' in s for s in issues(insight='')))
+        self.assertTrue(any('steps' in s for s in issues(steps=None)))
+
+    def test_repeat_key_catches_same_skeleton_across_sets(self):
+        """同末级+同参数画像+同设问 = 同母题；11-11 的 10669/10683 与 10729/10772 即此情形。"""
+        from kaofa_variants import repeat_key, repeat_issues
+        a = '某农技题库共 7 道题。3 名农技员各自独立地从题库中随机抽取 3 道不同的题作答，问恰有 1 道题没有被抽到的概率是（ ）'
+        b = '3 名外派人员参加面试，每人在 7 道考题中随机抽取 3 道不同的题作答，求恰有 1 道题未被抽到的概率'
+        c = '4 名调查员各自从 6 个候补监测样点中随机选择 2 个不同样点，恰有 1 个样点没有被任何选到的概率'
+        d = '某仿生实验室有 6 种荷叶表面结构样本，4 名研究者每人随机抽取 2 种样本观测，恰有 1 种样本没有被任何研究者抽到的概率'
+        leaf = '数量关系-数学运算-概率问题-@classical'
+        self.assertEqual(repeat_key(a, leaf), repeat_key(b, leaf))
+        self.assertEqual(repeat_key(c, leaf), repeat_key(d, leaf))
+        self.assertNotEqual(repeat_key(a, leaf), repeat_key(c, leaf))
+        hits = repeat_issues([{'stem': b, 'tag': leaf}],
+                             [{'stem': a, 'tag': leaf, 'batch_id': 'B1', 'index': 12}])
+        self.assertTrue(hits and '同母题' in hits[0])
+        self.assertFalse(repeat_issues([{'stem': b, 'tag': leaf}], []))
 
 if __name__ == '__main__':
     unittest.main()
