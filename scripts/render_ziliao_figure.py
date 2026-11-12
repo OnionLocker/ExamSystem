@@ -16,6 +16,10 @@ INK = (0, 0, 0)
 LINE = (0, 0, 0)
 BG = (255, 255, 255)
 BAR_FILLS = [(25, 25, 25), (90, 90, 90), (155, 155, 155), (220, 220, 220), (55, 55, 55), (125, 125, 125)]
+# 折线图黑白印刷：线一律黑墨，系列只靠点型区分。点型必须随系列序号换形状，
+# 否则第三、四个系列会退化成两个同样的实心圆（2026-11-06 批次 m04-line.png 的实测缺陷）。
+LINE_MARKERS = ("circle", "square", "triangle", "diamond")
+MAX_LINE_SERIES = len(LINE_MARKERS)
 # 饼图用黑白纹样，不用灰阶。相邻扇区以及首尾相接的两块都要能分开。
 PIE_PATTERNS = ("solid", "slash", "mosaic", "dots", "horizontal", "blank")
 
@@ -43,6 +47,19 @@ def wrap_text(draw, text, face, width):
             line = ""
         line += char
     return lines + ([line] if line else [])
+
+
+def draw_line_marker(draw: ImageDraw.ImageDraw, cx: float, cy: float, index: int, radius: int = 5) -> None:
+    """Draw the series marker used on the polyline and reused unchanged in the legend."""
+    shape = LINE_MARKERS[index % MAX_LINE_SERIES]
+    if shape == "circle":
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=INK)
+    elif shape == "square":
+        draw.rectangle((cx - radius, cy - radius, cx + radius, cy + radius), fill=BG, outline=INK, width=2)
+    elif shape == "triangle":
+        draw.polygon(((cx, cy - radius - 1), (cx - radius - 1, cy + radius), (cx + radius + 1, cy + radius)), fill=INK)
+    else:
+        draw.polygon(((cx, cy - radius - 1), (cx + radius + 1, cy), (cx, cy + radius + 1), (cx - radius - 1, cy)), fill=INK)
 
 
 def nice_max(value: float) -> float:
@@ -147,6 +164,9 @@ def render_bars(
 ) -> None:
     if len(series) > 1 and any(separator in ylabel for separator in ("/", "／")):
         raise ValueError("多系列图不得把不同单位合并写在同一纵轴；请把单位分别写入系列名称")
+    if kind == "line" and len(series) > MAX_LINE_SERIES:
+        raise ValueError(f"折线图最多 {MAX_LINE_SERIES} 个系列：黑白卷面下线色相同，"
+                         "再多就无法靠点型区分；请合并系列或拆图")
     face_title = font(22)
     face = font(16 if compact else 18)
     face_value = font(13)
@@ -220,13 +240,9 @@ def render_bars(
     for si, line_points in enumerate(points):
         if len(line_points) < 2:
             continue
-        draw.line(line_points, fill=BAR_FILLS[si % 3] if si else INK, width=3)
+        draw.line(line_points, fill=INK, width=3)
         for x, y in line_points:
-            r = 5
-            if si % 2:
-                draw.rectangle((x - r, y - r, x + r, y + r), fill=BG, outline=INK, width=2)
-            else:
-                draw.ellipse((x - r, y - r, x + r, y + r), fill=INK)
+            draw_line_marker(draw, x, y, si)
 
     # Draw value labels last so bars cannot cover them. A solid backing masks grid
     # lines, and a fixed gap keeps glyphs clear of each bar top after scaling.
@@ -246,7 +262,10 @@ def render_bars(
     ly = height - 28
     for si, (name, _) in enumerate(series if (show_values or len(series) > 1) else []):
         if kind == "line":
-            draw.line((lx, ly + 6, lx + 22, ly + 6), fill=BAR_FILLS[si % 3] if si else INK, width=3)
+            # 图例必须复刻数据点的点型：黑白印刷下所有折线都是黑墨，只靠点型区分，
+            # 不能只画一根线（会与图中的空心方块对不上，考生无法把图例对应到折线）。
+            draw.line((lx, ly + 6, lx + 22, ly + 6), fill=INK, width=3)
+            draw_line_marker(draw, lx + 11, ly + 6, si)
         else:
             draw.rectangle((lx, ly, lx + 16, ly + 12), fill=BAR_FILLS[si % 3], outline=INK)
         draw.text((lx + 28, ly - 2), name, fill=INK, font=face)
