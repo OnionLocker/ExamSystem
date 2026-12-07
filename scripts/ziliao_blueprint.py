@@ -42,10 +42,12 @@ COVERAGE_WINDOWS = {
     KIND_CUMULATIVE: ("cumulative-current", 6),
     KIND_DIFF_GROWTH: ("diff-indicator-rate", 12),
 }
-# 按 2024–2026 广东省考：区间式每套 1–2 道，升降+幅度 0–1 道，同篇至多 1 道。
-INTERVAL_COUNTS = {1: 0.3, 2: 0.7}
-DIRECTION_COUNTS = {0: 0.6, 1: 0.4}
+# 按 2024–2027 广东省考（2027 单卷 4 道区间式、2 道跨期升降百分点）：
+# 区间式每套 2–4 道，升降+幅度 0–1 道，同篇至多 1 道（放宽时 2 道）。
+INTERVAL_COUNTS = {2: 0.45, 3: 0.40, 4: 0.15}
+DIRECTION_COUNTS = {0: 0.45, 1: 0.55}
 FORM_CAP = 2
+FORM_CAPS = {"interval": 4, "entity": 3}
 FORM_LABELS = {"interval": "区间式", "direction": "升降式", "order": "排序", "count": "个数", "entity": "选主体"}
 CLASSIC_KINDS = (KIND_SHARE, KIND_RATE, KIND_DELTA, KIND_BASE)
 TYPICAL_FLOOR = 4
@@ -287,7 +289,7 @@ def violations(slots: list[dict], level: dict) -> list[str]:
     if max(Counter(i // 5 for i in non_exact).values(), default=0) > level["per_material"]:
         problems.append("非精确选项同篇过多")
     forms = Counter(f for f in map(answer_form, slots) if f)
-    problems += [f"{FORM_LABELS[f]} {n} 道" for f, n in forms.items() if n > FORM_CAP]
+    problems += [f"{FORM_LABELS[f]} {n} 道" for f, n in forms.items() if n > FORM_CAPS.get(f, FORM_CAP)]
     for m in range(4):
         kinds_here = {s.get("kind") for s in slots[m * 5:m * 5 + 5]}
         if {"average", "average_diff"} <= kinds_here:

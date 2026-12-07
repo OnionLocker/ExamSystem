@@ -105,8 +105,10 @@ class NumberSequenceStyle(unittest.TestCase):
 
     def test_fraction_and_conventional_instruction_are_allowed(self):
         for stem in ['观察下列数列，选择最合适的一项填入括号：3，7，19，55，163，（ ）',
-                     '$\\frac{1}{2}$，$1$，$\\frac{7}{6}$，$\\frac{5}{4}$，（ ），$\\frac{4}{3}$']:
+                     '$\\frac{1}{2}$，$1$，$\\frac{7}{6}$，$\\frac{5}{4}$，（ ），$\\frac{4}{3}$',
+                     '6，8，3，16，24，2，12，4，（ ），（ ）']:
             self.assertEqual(quiz_quantity.sequence_stem_issues({'tags': [SEQ], 'stem': stem}), [])
+            self.assertEqual(quiz_lite.local_issues(q('seq_2027_q32', tag=SEQ, stem=stem)), [])
 
     def test_mixed_plan_and_audit_keep_original_indices(self):
         slots = [{'tag': SEQ, 'count': 1}, {'tag': MATH, 'count': 1}, {'tag': SEQ, 'count': 1}, {'tag': MATH, 'count': 2}]

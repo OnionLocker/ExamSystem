@@ -200,8 +200,9 @@ def question_errors(question: dict, calculation: dict, material: dict, plan: dic
     elif uses_ranges(slot):
         try:
             target = float(safe_eval(calculation.get("correct")))
-            errors.extend(range_calculation_issues(target, calculation.get("ranges"), str(question.get("answer") or ""),
-                                                   {str(o.get("key")) for o in options}))
+            errors.extend(range_calculation_issues(
+                target, calculation.get("ranges"), str(question.get("answer") or ""),
+                {str(o.get("key")) for o in options}, near_boundary=bool(calculation.get("near_boundary"))))
         except Exception as exc:
             errors.append(f"计算式不可复算：{exc}")
     elif not skip_calculation(slot):

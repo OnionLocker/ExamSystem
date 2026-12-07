@@ -36,16 +36,16 @@
     "item_excerpt_chars": 260
   },
   "logic_mix": {
-    "note": "广东2024—2026逻辑判断45题中科研实验类约6题（13%），且只出现在加强、削弱、原因解释。普通判断推理批次只给这三类题按 research_share_of_eligible 抽科研训练情境（logic-research.json），其余题抽通用社会生活场景；硬科技领域沿用 verbal_register.downweight_domains 降权。",
+    "note": "广东2024—2027逻辑判断60题中科研实验类约13%，且只出现在加强、削弱、原因解释。普通判断推理批次只给这三类题按 research_share_of_eligible 抽科研训练情境（logic-research.json），其余题抽通用社会生活/政策场景；硬科技领域沿用 verbal_register.downweight_domains 降权。",
     "research_families": ["加强题型", "削弱题型", "原因解释"],
-    "research_share_of_eligible": 0.25,
+    "research_share_of_eligible": 0.15,
     "downweight": 0.15
   },
   "verbal_register": {
-    "note": "广东2024—2026言语材料约一半为政论语体，且集中在逻辑填空与语句填空。普通言语批次按题型以 share 的期望比例抽政论领域（theme-seeds.json 的 domain_modules），其余抽普通领域；downweight_domains 为真题几乎不用的硬科技领域，按 downweight 权重降低被抽中概率。点名 --theme 的专项不受此配比约束。",
+    "note": "广东2024—2027言语材料约一半以上为政论语体，且2027逻辑填空与语句填空全部为官方评论/政策语体。普通言语批次按题型以 share 的期望比例抽政论领域（theme-seeds.json 的 domain_modules），其余抽普通领域；downweight_domains 为真题几乎不用的硬科技领域，按 downweight 权重降低被抽中概率。点名 --theme 的专项不受此配比约束。",
     "share_by_family": {
-      "逻辑填空": 0.8,
-      "语句填空": 0.75,
+      "逻辑填空": 0.85,
+      "语句填空": 0.8,
       "中心理解": 0.5,
       "标题填入": 0.5,
       "词句理解": 0.5,

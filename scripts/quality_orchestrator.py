@@ -651,7 +651,9 @@ def run_route_b(batch_dir: Path, questions: list[dict]) -> dict[str, dict]:
             try:
                 target = float(safe_eval(spec["correct"]))
                 keys = {str(option.get("key")) for option in question.get("options") or []}
-                issues.extend(range_calculation_issues(target, spec["ranges"], str(question.get("answer") or ""), keys))
+                issues.extend(range_calculation_issues(
+                    target, spec["ranges"], str(question.get("answer") or ""), keys,
+                    near_boundary=bool(spec.get("near_boundary"))))
                 details = {"correct_value": target, "ranges": spec["ranges"]}
             except Exception as exc:
                 issues.append(str(exc))

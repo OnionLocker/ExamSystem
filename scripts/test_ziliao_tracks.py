@@ -594,6 +594,11 @@ class RotationTest(unittest.TestCase):
         self.assertEqual(tracks.range_calculation_issues(7.3, ranges, "B", set("ABCD")), [])
         self.assertTrue(tracks.range_calculation_issues(7.3, ranges, "C", set("ABCD")))
         self.assertTrue(any("过近" in i for i in tracks.range_calculation_issues(10.1, ranges, "C", set("ABCD"))))
+        # 2027 粤 Q74 临界提精度题（如 59.16% 距 60% 相对差 1.4%）：near_boundary=True 放行 ≥0.8%，<0.8% 仍拦截
+        q74_ranges = {"A": [None, 60], "B": [60, 70], "C": [70, 80], "D": [80, None]}
+        self.assertTrue(any("过近" in i for i in tracks.range_calculation_issues(59.16, q74_ranges, "A", set("ABCD"))))
+        self.assertEqual(tracks.range_calculation_issues(59.16, q74_ranges, "A", set("ABCD"), near_boundary=True), [])
+        self.assertTrue(any("过近" in i for i in tracks.range_calculation_issues(59.7, q74_ranges, "A", set("ABCD"), near_boundary=True)))
         direction = {"A": [0, 1000], "B": [1000, None], "C": [-1000, 0], "D": [None, -1000]}
         self.assertEqual(tracks.range_calculation_issues(-1320, direction, "D", set("ABCD")), [])
         self.assertTrue(tracks.range_calculation_issues(5, {"A": [0, 1]}, "A", set("ABCD")))

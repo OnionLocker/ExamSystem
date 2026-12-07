@@ -219,8 +219,8 @@ def paper_slots(module: str, day: dt.date | None = None, *, history=None,
         negative_days = DISTRIBUTION.get('detail_negative_cycle') or [False]
         details = [s for s in slots if s['tag'].endswith('-细节判断题')]
         if details and negative_days[offset % len(negative_days)]:
-            details[0]['brief'] = ('设问用选非：“根据这段文字，不能得出的是”或“对这段文字理解不准确的是”；'
-                                   '三项能由原文得出，答案项含一处偷换或无中生有。')
+            details[0]['brief'] = ('设问用选非：“根据这段文字，不能得出的是”“这段文字没有体现”“作者最不可能认同的是”或“下列说法不正确的是”（对标粤2027 Q25/Q28/Q29）；'
+                                   '三项能由原文得出，答案项含一处偷换、边界越界或无中生有。')
         spirit_days = DISTRIBUTION.get('spirit_cycle') or [False]
         if spirit_days[offset % len(spirit_days)]:
             slot = next(s for s in slots if s['tag'].endswith('-中心理解题'))

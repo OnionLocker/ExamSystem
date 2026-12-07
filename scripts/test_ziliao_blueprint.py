@@ -33,10 +33,11 @@ class BlueprintTest(unittest.TestCase):
                 self.assertEqual(bp.violations(slots, level), [])
                 self.assertEqual(max(Counter(bp.wording(s) for s in slots).values()), 1)
                 formats = Counter(s.get("option_format") for s in slots)
-                self.assertIn(formats["interval"], (1, 2))
+                self.assertIn(formats["interval"], (1, 2, 3, 4))
                 self.assertLessEqual(formats["direction"], 1)
                 forms = Counter(f for f in map(bp.answer_form, slots) if f)
-                self.assertLessEqual(max(forms.values(), default=0), bp.FORM_CAP, forms)
+                for form, count in forms.items():
+                    self.assertLessEqual(count, bp.FORM_CAPS.get(form, bp.FORM_CAP), forms)
                 validate_ziliao_paper_answers([[s["answer_key"] for s in slots[m * 5:m * 5 + 5]] for m in range(4)])
 
     def test_no_leaking_pairs_and_few_ratio_asks(self):

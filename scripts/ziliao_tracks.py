@@ -485,11 +485,12 @@ KIND_TAGS = {
 GD_JUDGE_FORM_POOL = (
     {"form": "属实", "stem": "根据资料，以下说法可以判断属实的是"},
     {"form": "有误", "stem": "根据资料，下列说法有误的是"},
+    {"form": "有误", "stem": "根据资料，以下说法有误的是"},
+    {"form": "有误", "stem": "根据资料，下列说法不正确的是"},
     {"form": "有误", "stem": "根据资料，以下说法不正确的是"},
-    {"form": "有误", "stem": "根据资料，下列说法不准确的是"},
-    {"form": "有误", "stem": "根据资料，下列说法最不准确的是"},
+    {"form": "正确", "stem": "根据资料，下列说法正确的是"},
     {"form": "正确", "stem": "根据资料，以下说法正确的是"},
-    {"form": "正确", "stem": "根据资料，下列说法最准确的是"},
+    {"form": "正确", "stem": "根据资料，下列判断正确的是"},
     {"form": "正确", "stem": "根据资料，以下判断正确的是"},
 )
 
@@ -505,9 +506,9 @@ CHART_MATCH_RATE = 0.75
 
 def chart_match_brief(material_type: str) -> tuple[str, str]:
     if material_type in CHART_MATCH_TREND_TYPES:
-        return ZILIAO_RATE, ("图表匹配：题干问“下列选项中最能准确反映……连续4—5期同比增速（或同比增量）变化趋势的是”，"
-                             "四个选项各为一幅折线图（figure.kind=line，categories为期次，values为该指标各期数值），图中不标数值；"
-                             "正确图与材料算出的序列一致，三个干扰图各对应一种真实错误（如把增量当增速、用现期值代替增速、相邻期顺序颠倒），"
+        return ZILIAO_RATE, ("图表匹配：题干问“下列选项中最能准确反映……连续4—6期同比增速（或环比增速、同比增量）变化趋势的是”（对标粤2027 Q89），"
+                             "四个选项各为一幅折线图或柱图（figure.kind=line/bars，categories为期次，values为该指标各期数值），图中不标数值；"
+                             "正确图与材料算出的序列一致，三个干扰图各对应一种真实错误（如把增量当增速、用现期值代替增速、相邻期顺序颠倒或正负搞反），"
                              "且仅凭各点升降走势或高低次序即可与正确图区分")
     return ZILIAO_SHARE, ("图表匹配：题干问“下列饼图中最能准确反映……各组成部分占比关系的是”，并写明各部分名称；"
                           "四个选项各为一幅饼图（figure.kind=pie，categories为3—5个部分名称，values为各部分占比或数值），图中不标数值；"
@@ -1202,7 +1203,8 @@ def range_matches(target: float, ranges: dict) -> list[str]:
     return hits
 
 
-def range_calculation_issues(target: float, ranges: dict, answer: str, keys: set[str]) -> list[str]:
+def range_calculation_issues(target: float, ranges: dict, answer: str, keys: set[str],
+                             *, near_boundary: bool = False) -> list[str]:
     issues = []
     if not isinstance(ranges, dict) or set(map(str, ranges)) != keys:
         return ["区间/升降选项须在calculation.ranges里给出A—D四个区间"]
@@ -1210,9 +1212,11 @@ def range_calculation_issues(target: float, ranges: dict, answer: str, keys: set
     if hits != [answer]:
         issues.append(f"算得{target:.6g}落在区间{hits}，但答案是{answer}")
     edges = [b for bounds in ranges.values() for b in map(_bound, bounds) if b not in (None, 0)]
-    near = [e for e in edges if abs(target - e) / abs(e) < 0.02]
+    min_rel = 0.008 if near_boundary else 0.02
+    near = [e for e in edges if abs(target - e) / abs(e) < min_rel]
     if near:
-        issues.append(f"正确值{target:.6g}距区间端点{near[0]:g}过近（相对差<2%），需精算才能判断；调整阈值或数据")
+        pct = "0.8%" if near_boundary else "2%"
+        issues.append(f"正确值{target:.6g}距区间端点{near[0]:g}过近（相对差<{pct}），需精算才能判断；调整阈值或数据")
     return issues
 
 
