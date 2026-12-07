@@ -119,10 +119,17 @@ assert '真题重点每日练' in points['工程问题']['reason'] and '20 天�
 
 # 只分配真题出现的子考法，不因目录有其他子点就扩围。
 reference_tags = {r['tag'] for r in REFERENCE['references'] if '-数学运算-' in r['tag']}
-assert all(s['tag'] in reference_tags and s['brief'].startswith('只考：') for s in plan['slots'])
+extension_tags = {e['tag'] for e in REFERENCE.get('extensions', [])}
+assert len([s for s in plan['slots'] if s.get('extension')]) == 2
+for slot in plan['slots']:
+    if slot.get('extension'):
+        assert slot['tag'] in extension_tags and '延伸考法' in slot['brief']
+    else:
+        assert slot['tag'] in reference_tags and slot['brief'].startswith('只考：')
 for point in plan["points"]:
     assert sum(leaf["count"] for leaf in point["leaves"]) == point["count"]
-    assert all(leaf['tag'] in reference_tags for leaf in point['leaves'])
+    allowed_tags = extension_tags if point.get('source') == 'extension' else reference_tags
+    assert all(leaf['tag'] in allowed_tags for leaf in point['leaves'])
 
 # 出题顺序打散：能避开时同一考点不连着出
 order = [slot["tag"].rsplit("-@", 1)[0] for slot in plan["slots"]]

@@ -148,9 +148,9 @@ try {
   await Promise.all([firstPush, secondPush]);
   assert.deepEqual(JSON.parse(db.prepare('SELECT v FROM user_kv WHERE k = ?').get('module_queue_v1').v), queue, 'slow older writes must not finish after newer writes');
 
-  cloudSet('mockexam_state_v1', null);
+  cloudSet('exam_calendar_events', null);
   await flushCloudPending();
-  assert.equal(db.prepare('SELECT v FROM user_kv WHERE k = ?').get('mockexam_state_v1').v, 'null', 'an explicit null is a saved reset, not a deleted key');
+  assert.equal(db.prepare('SELECT v FROM user_kv WHERE k = ?').get('exam_calendar_events').v, 'null', 'an explicit null is a saved reset, not a deleted key');
 
   globalThis.localStorage = firstDevice;
   firstDevice.setItem('drill_timer_history_v1:corrupt', 'broken-json');

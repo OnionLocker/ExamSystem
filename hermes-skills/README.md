@@ -1,9 +1,6 @@
-# Hermes 出题技能（仓库内副本）
+# ExamSystem 共享教研资料
 
-本机 Hermes 原来把出题提示词放在 `~/.hermes/skills/`，不在 ExamSystem 仓库里。
-云端 Agent 只能连 GitHub，所以这里存了一份同样的文件。
-
-出题或质检前先读：
+日常教学由 agy 使用[七模块索引](gd-gongkao-coach/SKILL.md)，Hermes 共用同一份模块教材。仓库目录是维护位置，程序仍通过原有文件名读取解法卡。按任务选择入口：
 
 - `speed-math/SKILL.md` — 纯算式速算练习、草稿复盘与新题验收；Hermes/DSH 共用程序，不走资料整卷出题
 
@@ -13,7 +10,7 @@
 - `quiz-pipeline/references/module-hard-rules.md` — 各模块广东卷面锁定规则与【GATE】校验清单
 - `quiz-pipeline/references/quality.md`、`quality-feedback.md`、`correctness.md`
 - `quiz-pipeline/references/ziliao-paper-styles.md` — 资料分析卷面
-- `gd-gongkao-coach/SKILL.md` — 复盘与教练口径
+- [行测复盘流程](gd-gongkao-coach/references/practice-review.md) — 报告、过程评估与封存
 - `politics-source-intake/SKILL.md` — 政治/常识原文资料的准入与更新口径（补资料、换资料、出题报缺原文时先读）
 - `gd-gongkao-coach/references/solver-canon/` — 各模块解题步骤
 

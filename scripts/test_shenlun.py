@@ -85,6 +85,129 @@ class RubricTest(unittest.TestCase):
                 self.assertTrue(any("要点分值" in s for s in check_rubric(question(points), MATERIALS)))
 
 
+class SubmitReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.path = self.root / "paper-spec.json"
+        q = question(GOOD)
+        self.data = {"id": "submit-review-test", "kind": "drill", "title": "审核留档测试",
+                     "materials": MATERIALS, "questions": [{**q, **q["requirements"]}, {**q, **q["requirements"]}]}
+        self.write_package()
+
+    def write_json(self, name, doc):
+        (self.root / name).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def write_package(self):
+        self.write_json(self.path.name, self.data)
+        self.paper = shenlun_quiz.normalize_import(self.data)
+        digest = shenlun_quiz.submission_fingerprint(self.data)
+        blind, answers, examiner, reviews = [], [], [], []
+        for q in self.paper["questions"]:
+            q["requirements"] = {k: q[k] for k in ("score", "words_min", "words_max", "material_ids")}
+            public = {"no": q["no"], "prompt": q["prompt"], "requirements": q["requirements"],
+                      "materials": self.paper["materials"]}
+            blind.append(public)
+            answers.append({"no": q["no"], "answer": q["reference_answer"]})
+            examiner.append({**public, "rubric": q["rubric"], "answer": q["reference_answer"]})
+            reviews.append({"no": q["no"], "verdict": "PASS", "issues": [], "missing_points": [],
+                            "reason": "本题能在限字内筛选并归并两类独立动作，未限定唯一表述。",
+                            "checks": [{"id": p["id"], "basis": "直接信息", "reason": "引文明确交代该主体的动作及对象。"}
+                                       for p in q["rubric"]["points"]]})
+        for name, key, items in (("blind-input.json", "questions", blind), ("blind-answers.json", "answers", answers),
+                                 ("examiner-input.json", "questions", examiner), ("examiner-out.json", "questions", reviews)):
+            doc = {"paper_sha256": digest, key: items}
+            if name == "examiner-out.json":
+                doc.update(verdict="PASS", unresolved_issues=[], materials=[
+                    {"id": "M1", "contribution": "分别提供基层听取民意和闲置资源利用两类动作。"}])
+            self.write_json(name, doc)
+        (self.root / "rubric-audit.md").write_text(f"paper_sha256: {digest}\n\n两项动作均在指定材料内，未发现独立漏点。\n")
+
+    def test_missing_artifact_rejects_before_any_database_access(self):
+        (self.root / "blind-input.json").unlink()
+        with mock.patch.object(shenlun_quiz, "connect") as db, \
+                mock.patch.object(shenlun_quiz, "recent_question_prompts") as recent:
+            result = shenlun_quiz.cmd_submit("@" + str(self.path))
+        self.assertEqual(result["status"], "error")
+        self.assertIn("blind-input.json", result["error"])
+        self.assertEqual(result["paper_sha256"], shenlun_quiz.submission_fingerprint(self.data))
+        db.assert_not_called()
+        recent.assert_not_called()
+
+    def test_every_material_question_rubric_or_answer_change_invalidates_review(self):
+        for key in ("material", "prompt", "rubric", "answer"):
+            changed = json.loads(json.dumps(self.data))
+            if key == "material":
+                changed["materials"][0]["paragraphs"][0]["text"] += "新事实。"
+            else:
+                field = {"prompt": "prompt", "rubric": "rubric", "answer": "reference_answer"}[key]
+                changed["questions"][0][field] = "修订内容"
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "当前稿件不符"):
+                shenlun_quiz.submission_review(self.path, changed, self.paper)
+
+    def test_incomplete_or_unresolved_review_cannot_pass(self):
+        for change in (lambda d: d.update(unresolved_issues=["补贴兑现慢未覆盖"]),
+                       lambda d: d["questions"].pop(),
+                       lambda d: d["questions"].append(d["questions"][0]),
+                       lambda d: d["materials"].clear(),
+                       lambda d: d["questions"][0].update(verdict="REJECT"),
+                       lambda d: d["questions"][0].update(missing_points=["遗漏措施"]),
+                       lambda d: d["questions"][0]["checks"].pop(),
+                       lambda d: d["questions"][0]["checks"][0].update(basis="模型觉得可以")):
+            self.write_package()
+            doc = json.loads((self.root / "examiner-out.json").read_text())
+            change(doc)
+            self.write_json("examiner-out.json", doc)
+            with self.assertRaises(ValueError):
+                shenlun_quiz.submission_review(self.path, self.data, self.paper)
+
+    def test_invalid_json_blind_leak_wrong_scope_and_answer_mismatch_are_rejected(self):
+        for name, change in (("blind-input.json", lambda d: d["questions"][0].update(rubric={})),
+                             ("blind-input.json", lambda d: d["questions"][0].update(materials=[])),
+                             ("examiner-input.json", lambda d: d["questions"][0].update(rubric={})),
+                             ("blind-answers.json", lambda d: d["answers"][0].update(answer="另写的范文"))):
+            self.write_package()
+            doc = json.loads((self.root / name).read_text())
+            change(doc)
+            self.write_json(name, doc)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                shenlun_quiz.submission_review(self.path, self.data, self.paper)
+        for body in ("{", "[]", "null", ""):
+            (self.root / "blind-input.json").write_text(body)
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                shenlun_quiz.submission_review(self.path, self.data, self.paper)
+
+    def test_reviewed_submission_archives_evidence_without_paragraph_or_number_quotas(self):
+        self.data["materials"][0]["paragraphs"][0]["text"] += "字" * 400
+        self.write_package()
+        with mock.patch.object(shenlun_quiz, "BATCH_DIR", self.root / "batches"), \
+                mock.patch.object(shenlun_quiz, "recent_question_prompts", return_value=[]), \
+                mock.patch.object(shenlun_quiz, "call") as model:
+            result = shenlun_quiz.cmd_submit("@" + str(self.path), self.root / "test.db")
+        self.assertEqual(result["status"], "success", result)
+        model.assert_not_called()
+        archived = json.loads((Path(result["batch_dir"]) / "review-package.json").read_text())
+        self.assertEqual(len(archived), 5)
+        self.assertEqual(archived["examiner-out.json"], (self.root / "examiner-out.json").read_text())
+
+    def test_reusing_paper_id_preserves_original_questions_and_attempts(self):
+        db = self.root / "test.db"
+        with mock.patch.object(shenlun_quiz, "BATCH_DIR", self.root / "batches"), \
+                mock.patch.object(shenlun_quiz, "recent_question_prompts", return_value=[]):
+            self.assertEqual(shenlun_quiz.cmd_submit("@" + str(self.path), db)["status"], "success")
+            conn = connect(db)
+            self.addCleanup(conn.close)
+            conn.execute("INSERT INTO shenlun_attempts (question_id,answer_text) VALUES (?,?)",
+                         (self.data["id"] + "-q1", "原始作答必须保留"))
+            conn.commit()
+            result = shenlun_quiz.cmd_submit("@" + str(self.path), db)
+        self.assertEqual(result["status"], "error")
+        self.assertIn("新 id", result["error"])
+        self.assertEqual(conn.execute("SELECT answer_text FROM shenlun_attempts").fetchone()[0], "原始作答必须保留")
+        self.assertEqual(len(load_paper(conn, self.data["id"])["questions"]), 2)
+
+
 class GenerationTest(unittest.TestCase):
     def setUp(self):
         self.q = question(GOOD)
@@ -378,7 +501,7 @@ class GenerationTest(unittest.TestCase):
             shenlun_quiz.blind_solve(MATERIALS, [q], audit)
             shenlun_quiz.revise_reference(MATERIALS, q, audit, ["超过300字"])
         request = json.loads(model.call_args.args[1].split("本题修订：\n")[1])
-        self.assertEqual((request["previous_words"], request["target_words"], request["required_reduction"]), (314, 225, 89))
+        self.assertEqual((request["previous_words"], request["target_words"], request["required_reduction"]), (314, 276, 38))
         self.assertEqual(request["question"]["requirements"]["words_max"], 300)
 
     def test_essay_outline_is_expanded_to_full_text_before_review(self):
@@ -434,12 +557,12 @@ class MaterialTest(unittest.TestCase):
 
     def test_writer_revises_overlong_material_instead_of_relaxing_limit(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(
-                shenlun_quiz, "call", side_effect=[{"paragraphs": ["字" * 480]},
+                shenlun_quiz, "call", side_effect=[{"paragraphs": ["字" * 600]},
                                                    {"paragraphs": ["字" * 400]}]) as model:
             out = shenlun_quiz.write_material(self.plan["materials"][0], self.plan, Path(directory))
         self.assertEqual(len(out["paragraphs"][0]), 400)
         self.assertEqual(model.call_count, 2)
-        self.assertIn("上一稿 480 字", model.call_args.args[1])
+        self.assertIn("上一稿 600 字", model.call_args.args[1])
 
     def test_measured_paper_length_overrides_reviewers_pass(self):
         materials = [{"id": f"M{i}", "title": f"材料{i}", "paragraphs": [
@@ -533,22 +656,23 @@ class ThemePoolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(shenlun_quiz, "BATCH_DIR", Path(directory)), \
                 mock.patch.object(shenlun_quiz, "local_today", return_value=self.today):
+            n = len(self.pool["themes"])
             selections = []
-            for i in range(16):
+            for i in range(2 * n):
                 choice = shenlun_quiz.select_theme()
                 selections.append(choice)
-                self.assertEqual(choice["round"], i // 8 + 1)
-                if i >= 8:
+                self.assertEqual(choice["round"], i // n + 1)
+                if i >= n:
                     self.assertEqual(choice["previous_cases"][0]["theme"], "旧案例")
                 for imported in (False, True):
                     path = Path(directory) / "2026-11-02" / f"{i:02}-{imported}" / "paper.json"
                     shenlun_quiz.policy_sources.atomic_json(path, {"meta": {
                         "imported": imported, "theme_pool": choice,
                         "plan": {"theme": "旧案例", "materials": [{"contribution": "旧矛盾"}]}}})
-            for offset in (0, 8):
-                self.assertEqual(len({s["id"] for s in selections[offset:offset + 8]}), 8)
-            first = {s["id"]: s["angle"] for s in selections[:8]}
-            self.assertTrue(all(s["angle"] != first[s["id"]] for s in selections[8:]))
+            for offset in (0, n):
+                self.assertEqual(len({s["id"] for s in selections[offset:offset + n]}), n)
+            first = {s["id"]: s["angle"] for s in selections[:n]}
+            self.assertTrue(all(s["angle"] != first[s["id"]] for s in selections[n:]))
 
     def test_expired_pool_stops_and_all_registered_sources_predate_cutoff(self):
         after_exam = shenlun_quiz.dt.date.fromisoformat(self.pool["exam_date"]) + shenlun_quiz.dt.timedelta(days=1)

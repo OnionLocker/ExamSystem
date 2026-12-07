@@ -16,7 +16,7 @@
 import { api, getToken } from './api.js';
 
 // ---------------- 白名单:这些 key 才上云 ----------------
-// 学习数据全部进数据库;BGM/SFX/Mixer/UI 偏好不进
+// 学习数据全部进数据库;BGM/SFX/UI 偏好不进
 export const SYNCED_KEYS = new Set([
   'study_log_v1',                    // 学习日志
   'numeric_practice_history_v1',     // 数资历史
@@ -24,13 +24,9 @@ export const SYNCED_KEYS = new Set([
   'numeric_wrong_pool_v1',           // 数资错题池（待重出的题）
   'numeric_today_tasks_v1',           // 数资今日任务点亮
   'exam_calendar_events',            // 重要日子倒计时
-  'flashcards_progress_v1',          // 闪卡 SM2 进度
   'numeric_games_number_grid_v1',    // 点数字
   'numeric_games_mental_carry_v1',   // 移位加减
   'numeric_games_digit_span_v1',     // 数字记忆
-  'mockexam_state_v1',               // 模考当前状态
-  'mockexam_blocks_v2',              // 模考块次设置
-  'pomodoro_history_v1',             // 番茄钟完成历史(学习数据,跨设备)
   'vocab_mastered_ids_v1',           // 言语词汇掌握进度
   'vocab_stats_v1',                  // 保留旧版练习记录
   'idiom_learning_v2',              // 成语已学、收藏与逐题练习记录
@@ -38,8 +34,6 @@ export const SYNCED_KEYS = new Set([
   'knowledge_overrides_v1',           // 知识点口径覆盖与自补卡片
   'exam_nav_order',                   // 侧栏导航顺序
   'module_queue_v1',                  // 模块队列及顺序
-  // 不同步:pomodoro_state_v1 (当前计时进行中,跟设备走)
-  //         pomodoro_settings_v1 (工作时长/白噪音偏好,跟设备走)
 ]);
 
 const LIVE_KEYS = ['module_queue_v1', 'drill_timer_history_v1:'];

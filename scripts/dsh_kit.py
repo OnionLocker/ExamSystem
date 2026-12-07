@@ -3,7 +3,7 @@
 
 - `quiz_lite.py ... --dsh-claims <题目> --dsh-kit <目录>`：写出审核包（随 claims 一起生成）。
 - `python3 scripts/dsh_kit.py assemble <目录>`：读取各组 *.out.json，组装 <目录>/review.json。
-盲解官、考官沿用服务器审核同一 system 提示词；核查官按 DSH review.json 的 usage_checks 口径。
+盲解官、考官沿用服务器审核同一 system 提示词；新版判断题由考官同时填写 claims 与题面核查。
 """
 from __future__ import annotations
 
@@ -18,10 +18,15 @@ CLAIMS_CACHE = ROOT / "data" / ".dsh-claims-cache" / "changes"
 # 分组只受单次输出长度限制：盲解只看题干、输出短，一组放满；考官每题要写解析核查与证据，一组 8 题。
 # 组越小任务越多，墙钟取决于最慢那组，所以不要为了“稳”把组拆细。
 BLIND_GROUP, REVIEW_GROUP, CHECKER_GROUP = 15, 8, 15
+LOGIC_REVIEW_MODE = "two-role-v1"
 
 CHECKER = """你是现代汉语用法/逻辑条件独立核查官，不做选择题、不知道标答。对每题 claims 清单里的每一句逐条判定：
 成立且有依据 → valid=true；存在自然反例、逻辑漏洞或与选项内容不符 → valid=false，reason 给具体反例。不得跳句，不得自己另挑句子。
 判断推理另给 question_check：核对题面条件完整、答案唯一（reason 以 PASS 开头；不通过写 REJECT 及原因，valid=false）。言语题不给 question_check。"""
+LOGIC_EXAMINER = """你是独立解析审查官，已看到标答与解析，不是无答案核查官。除原有考官职责外：
+- 模板含 usage_checks 时逐句检查 usage_claims，真实填写 usage_checks，覆盖每个 claim_index；成立给依据，反例或漏洞给 valid=false 和具体原因。
+- 模板含 question_check 时检查题面条件是否完整、四项比较后答案是否唯一，填写 question_check；通过写 valid=true、reason以PASS开头，否则valid=false、reason以REJECT开头并指出缺口。
+- usage_checks 已覆盖的同一组原句不重复写 necessity_checks；导入会引用真实的逐句结果，不能漏句或代写通过。"""
 KIT_RULES = """执行要求：
 - 只读本任务文件 {input}（优先用读文件工具直接读该绝对路径；仅当它报路径错误时改用 cat，不要反复试）；不读规则文档、真题、源码或其他批次文件，不运行任何脚本。
 - 按模板 {template} 的结构一次性写出结果到 {output}（优先用写文件工具；报错时改用 shell 重定向），只填模板字段，不增减题号。
@@ -90,7 +95,7 @@ def _systems(module: str, tags: list[str], anchored: bool):
         examiner, blind = qr.examiner_system(families), qr.blind_system(families)
     elif module == "数量关系":
         import quiz_quantity as qq
-        examiner, blind = qq.EXAMINER, qq.BLIND
+        examiner, blind = qq.EXAMINER + "\n" + qq.REVIEW_CHECK, qq.BLIND
     else:
         raise ValueError(f"{module} 暂无审核包，按 agent-mode.md 手工派审")
     if anchored:
@@ -110,17 +115,19 @@ def _groups(rows: list, size: int) -> list[list]:
 def build_kit(out_dir: Path, run: dict, per_item: list[dict], questions: list[dict], items: list[dict],
               raw_questions: list[dict], cards: dict[str, str], anchored: bool) -> dict:
     module = run["module"]
+    two_role = module == "判断推理"
+    if two_role and out_dir.exists() and any(out_dir.iterdir()):
+        raise ValueError("判断审核包须用空白新目录；已有批次不得覆盖或改换审核模式")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "questions.json").write_text(json.dumps({"questions": raw_questions}, ensure_ascii=False, indent=1),
                                             encoding="utf-8")
-    needs_checker = {}
+    needs_checker, needs_usage = {}, {}
     for index, item in enumerate(items):
         formal = item.get("formal") or {}
         deduction = formal.get("verdict") == "PASS" and (questions[index].get("formal") or {}).get("ask") != "same_structure"
-        # 判断推理的核查官还要给 question_check，claims 为空也得派；
-        # 言语只核查程序摘出的用法断言，没有断言就不派——否则只会收到一份空数组。
-        needs_checker[index] = module in {"言语理解与表达", "判断推理"} and not deduction and (
-            module == "判断推理" or bool(item.get("claims")))
+        # 演绎仍由程序验算；非演绎判断的断言与题面核查由同一考官完成。
+        needs_usage[index] = module in {"言语理解与表达", "判断推理"} and not deduction
+        needs_checker[index] = module == "言语理解与表达" and needs_usage[index] and bool(item.get("claims"))
     tasks = []
 
     def write(role, n, payload, template, system, ids):
@@ -147,12 +154,16 @@ def build_kit(out_dir: Path, run: dict, per_item: list[dict], questions: list[di
     for n, group in enumerate(_groups(indices, REVIEW_GROUP), 1):
         tags = [per_item[i]["tag"] for i in group]
         _, exam_sys = _systems(module, tags, anchored)
+        if two_role:
+            exam_sys += "\n" + LOGIC_EXAMINER
         exam_items = []
         for i in group:
-            claims = [] if needs_checker[i] else items[i]["claims"]
+            claims = [] if needs_checker[i] or (two_role and needs_usage[i]) else items[i]["claims"]
             entry = {"question": _public(questions[i], True), "declared_kaofa": per_item[i]["tag"],
                      "declared_difficulty": per_item[i].get("difficulty") or "mid",
                      "declared_brief": per_item[i].get("brief", ""), "necessity_claims": claims}
+            if two_role and needs_usage[i]:
+                entry["usage_claims"] = items[i]["claims"]
             for key in ("gd_reference", "gd_anchor"):
                 if items[i].get(key):
                     entry[key] = items[i][key]
@@ -165,7 +176,11 @@ def build_kit(out_dir: Path, run: dict, per_item: list[dict], questions: list[di
         template = {"questions": [{"id": questions[i]["external_id"], "verdict": "", "actual_difficulty": "",
                                    "difficulty_reason": "", "analysis_check": "",
                                    "necessity_checks": [{"claim_index": c["claim_index"], "valid": None, "reason": ""}
-                                                        for c in ([] if needs_checker[i] else items[i]["claims"])],
+                                                        for c in ([] if needs_checker[i] or (two_role and needs_usage[i]) else items[i]["claims"])],
+                                   **({"usage_checks": [{"claim_index": c["claim_index"], "valid": None, "reason": ""}
+                                                        for c in items[i]["claims"]],
+                                       "question_check": {"valid": None, "reason": ""}}
+                                      if two_role and needs_usage[i] else {}),
                                    "difficulty_ok": None, "kaodian_ok": None, "style_ok": None, "analysis_ok": None,
                                    "brief_ok": None, "variant_match": {"ok": None, "reason": "", "quote": ""},
                                    **({"formal_ok": None, "formal_reason": ""}
@@ -175,15 +190,12 @@ def build_kit(out_dir: Path, run: dict, per_item: list[dict], questions: list[di
                                    **({"quantity_check": {"reference_id": "", "shortest_solution": "",
                                                           "difficulty_comparison": "", "removable_text": [],
                                                           "structure_ok": None, "structure_reason": "",
-                                                          "training_value": "", "added_burden": "", "burden_ok": None}}
+                                                          "training_value": "", "added_burden": "", "burden_ok": None,
+                                                          **({"insight": "", "steps": None, "classes": None,
+                                                              "extra_unknowns": None}
+                                                             if per_item[i].get("difficulty") == "hard" else {})}}
                                       if module == "数量关系" else {}),
                                    "issues": []} for i in group]}
-        if module == "数量关系":
-            exam_sys = exam_sys + ("\n\n数量题必须给 quantity_check：{reference_id:本题 gd_reference 的 id, "
-                                   "shortest_solution:最短充分解法, difficulty_comparison:相对参照题增减的必要思考, "
-                                   "removable_text:可删除的题干原文数组（没有给空数组）, structure_ok:布尔值, "
-                                   "structure_reason:条件组织是否与参照考法相当, training_value:训练的核心动作, "
-                                   "added_burden:相对参照新增的负担（没有也要说明）, burden_ok:布尔值}。")
         write("examiner", n, payload, template, exam_sys, [i + 1 for i in group])
     # 核查官独立分组，不与考官组绑定：没有断言的题不派，避免空跑。
     checked = [i for i in indices if needs_checker[i]]
@@ -194,7 +206,8 @@ def build_kit(out_dir: Path, run: dict, per_item: list[dict], questions: list[di
                                            **({"question_check": {"valid": None, "reason": ""}} if module == "判断推理" else {})}
                               for i in group}}
         write("checker", n, payload, template, CHECKER, [i + 1 for i in group])
-    kit = {"module": module, "batch_id": run["batch_id"], "questions": str(out_dir / "questions.json"), "tasks": tasks}
+    kit = {"module": module, "batch_id": run["batch_id"], "questions": str(out_dir / "questions.json"), "tasks": tasks,
+           **({"review_mode": LOGIC_REVIEW_MODE} if two_role else {})}
     (out_dir / "kit.json").write_text(json.dumps(kit, ensure_ascii=False, indent=1), encoding="utf-8")
     return kit
 
@@ -214,6 +227,13 @@ def assemble(kit_dir: Path) -> Path:
             missing.append(path.name)
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
+        if kit.get("review_mode") == LOGIC_REVIEW_MODE:
+            if task["role"] not in ("blind", "examiner"):
+                raise ValueError("两审kit只能含盲解与解析审查任务")
+            expected = [row["id"] for row in json.loads(Path(task["template"]).read_text(encoding="utf-8"))["questions"]]
+            actual = [row.get("id") for row in data.get("questions", [])]
+            if len(actual) != len(expected) or set(actual) != set(expected):
+                raise ValueError(f"子agent输出须完整覆盖本组题号且不得重复：{path.name}")
         if task["role"] == "checker":
             usage.update({str(k): v for k, v in (data.get("usage") or {}).items()})
             continue
@@ -225,6 +245,7 @@ def assemble(kit_dir: Path) -> Path:
     for key, row in usage.items():
         examiner.setdefault(key, {}).update({k: v for k, v in row.items() if k in ("usage_checks", "question_check")})
     review = {"module": kit["module"], "auditor": "dsh-subagent", "questions": questions,
+              **({"review_mode": kit["review_mode"]} if kit.get("review_mode") else {}),
               "review": {"blind": blind, "examiner": examiner}}
     out = kit_dir / "review.json"
     out.write_text(json.dumps(review, ensure_ascii=False, indent=1), encoding="utf-8")

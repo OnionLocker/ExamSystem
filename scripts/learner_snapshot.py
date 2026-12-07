@@ -12,6 +12,7 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
+from mastery_assessment import evidence_is_stale, timestamp
 from kaodian_profile import recompute_mastery
 from kaodian_taxonomy import (
     ZILIAO_ALT_PACK,
@@ -800,7 +801,8 @@ def render_focus(conn: sqlite3.Connection, tags: list[str], session_id: int | No
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "kaodian_profile" not in tables:
         return ""
-    today = dt.datetime.now(TZ).date()
+    now = dt.datetime.now(TZ)
+    today = now.date()
     alias_map = {
         row["alias"]: row["canonical"]
         for row in conn.execute("SELECT alias,canonical FROM kaodian_aliases")
@@ -834,11 +836,17 @@ def render_focus(conn: sqlite3.Connection, tags: list[str], session_id: int | No
             continue
         seen.add(tag)
         if not row or not row["attempts"]:
-            lines.append(f"- {tag}｜无画像记录：本场是首次作答")
+            lines.append(f"- {tag}｜暂无该题型的画像记录")
             continue
         assessment = json.loads(row["assessment_json"] or "{}")
         history = assessment.get("history") or {}
-        bits = [tag, f"掌握：{assessment.get('label') or '待评估'}", f"熟练度：{assessment.get('fluency_label') or '待评估'}"]
+        last_evidence = timestamp(assessment.get("last_evidence_at") or row["last_seen"])
+        stale = evidence_is_stale(last_evidence, now)
+        historical_fluency = assessment.get("fluency_label") or "待评估"
+        fluency = "待评估" if stale else historical_fluency
+        bits = [tag, f"掌握：{assessment.get('label') or '待评估'}", f"熟练度：{fluency}"]
+        if stale and historical_fluency != "待评估":
+            bits.append(f"上次评级：{historical_fluency}")
         if history.get("recent_samples"):
             bit = f"最近{history['recent_samples']}道首次作答对{history.get('correct', 0)}"
             if history.get("median_seconds"):
@@ -853,7 +861,7 @@ def render_focus(conn: sqlite3.Connection, tags: list[str], session_id: int | No
             bits.append(f"知识债：累计错{debt['wrong_count']}次，连对{debt['recovery_streak']}/2")
         if history.get("plateau"):
             bits.append("两轮新题未改善")
-        if assessment.get("review_due"):
+        if stale or assessment.get("review_due"):
             bits.append("待复测")
         if session_id and "kaodian_events" in tables and conn.execute(
             """

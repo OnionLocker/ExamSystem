@@ -16,7 +16,7 @@ import sys
 
 import numpy as np
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "cube_section"
 TAG = "判断推理-图形推理-空间类-截面"
@@ -31,7 +31,7 @@ STEM = "如图，P、Q、R 分别在正方体的棱上。用过 P、Q、R 三点
 
 CORNERS = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
 EDGES = [(a, b) for a, b in itertools.combinations(CORNERS, 2) if sum(abs(p - q) for p, q in zip(a, b)) == 1]
-TS = {"easy": (0.0, 0.5, 1.0), "mid": (0.0, 0.5, 1.0), "hard": (0.0, 1 / 3, 0.5, 2 / 3, 1.0)}
+TS = {"easy": (0.0, 0.5, 1.0), "mid": (0.0, 0.5, 1.0)}
 
 
 def point_on(edge, t):
@@ -188,7 +188,7 @@ def _pick_points(rng, tier):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in TS else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     picked = _pick_points(rng, tier)
     if picked is None:
         return None
@@ -206,7 +206,7 @@ def generate(rng, difficulty):
     answer = flat(poly)
     shapes = [answer]
     for _ in range(60):
-        alt = _pick_points(rng, "hard")
+        alt = _pick_points(rng, "mid")
         if alt is None:
             continue
         keep = rng.sample(pts, 2)
@@ -234,7 +234,7 @@ def generate(rng, difficulty):
     return {"stem": STEM, "marks": [{"edge": [list(e[0]), list(e[1])], "t": t, "label": labels[i]}
                                     for i, (e, t) in enumerate(marks)],
             "options": [[list(map(float, p)) for p in s] for s in shapes], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

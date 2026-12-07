@@ -193,7 +193,7 @@ function addJsWords(known, file, label, words) {
 export function collectKnownWords(root = ROOT) {
   const known = new Map();
   const errors = [];
-  const baseFile = path.join(root, 'src', 'copybook', 'words_data_clean.json');
+  const baseFile = path.join(root, 'src', 'studyBoost', 'words_data_clean.json');
   const groupsFile = path.join(root, 'src', 'studyBoost', 'idiomGroups.js');
   const supplementFile = path.join(root, 'src', 'studyBoost', 'idiomSupplement.js');
   const handoutFile = path.join(root, 'src', 'studyBoost', 'idiomHandout.json');

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ChevronRight, Loader2, NotebookPen, RefreshCw, ScanSearch, Target, Upload, X,
+  ChevronRight, Loader2, NotebookPen, RefreshCw, Target, Upload, X,
 } from 'lucide-react';
 import { MODULES, dailyDateOf, moduleOf } from '../aiPractice/practiceModules.js';
 import { parseSqliteTime } from '../sqliteTime.js';
@@ -50,11 +50,6 @@ const ModalShell = ({ children }) => (
 );
 
 export default function HermesContextPickers({
-  showReview,
-  setShowReview,
-  reviewsLoading,
-  examReviews,
-  attachExamReview,
   showUploads,
   setShowUploads,
   uploadsLoading,
@@ -81,12 +76,10 @@ export default function HermesContextPickers({
   practiceKind = seedPracticeKind,
   setPracticeKind = () => {},
 }) {
-  const [reviewKind, setReviewKind] = useState('zhenti');
   const practiceRecords = useMemo(() => practiceRuns.filter((run) => !run.audit_of_session_id), [practiceRuns]);
   const auditRecords = useMemo(() => practiceRuns.filter((run) => run.audit_of_session_id), [practiceRuns]);
   const shownPracticeRuns = useMemo(() => (practiceKind === 'audit' ? auditRecords
     : practiceKind === 'shenlun' ? [] : practiceRecords), [practiceKind, auditRecords, practiceRecords]);
-  const shownReviews = examReviews.filter((r) => (r.kind || 'zhenti') === reviewKind);
   const [activeModule, setActiveModule] = useState(DEFAULT_TAB);
   const [chosenDate, setTimeDate] = useState('');
 
@@ -131,88 +124,6 @@ export default function HermesContextPickers({
 
   return (
     <>
-      {showReview && createPortal(
-        <ModalShell>
-          <button
-            type="button"
-            aria-label="关闭"
-            onClick={() => setShowReview(false)}
-            className="absolute inset-0 bg-black/30 backdrop-blur-[2px]"
-          />
-          <div className="relative w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-black/5">
-              <div className="flex items-center space-x-2">
-                <ScanSearch size={15} className="text-[#6b5428]" />
-                <span className="text-xs font-black uppercase tracking-widest text-[#1a1a1a]">
-                  带进当前对话
-                </span>
-              </div>
-              <button
-                onClick={() => setShowReview(false)}
-                className="p-1.5 rounded-lg text-[#bbb] hover:text-[#1a1a1a] hover:bg-black/5 transition-colors"
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="px-5 pt-3 flex gap-2">
-              {[
-                { id: 'zhenti', label: '真题' },
-                { id: 'taoti', label: '套题' },
-              ].map((k) => (
-                <button
-                  key={k.id}
-                  type="button"
-                  onClick={() => setReviewKind(k.id)}
-                  className={`px-4 py-1.5 rounded-full text-[11px] font-black tracking-tight transition-all ${
-                    reviewKind === k.id
-                      ? 'bg-[#1a1a1a] text-white'
-                      : 'bg-[#e8d5b0]/60 text-slate-500 hover:bg-[#e8d5b0]'
-                  }`}
-                >
-                  {k.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {reviewsLoading && shownReviews.length === 0 && (
-                <p className="px-1 py-6 text-center text-[11px] font-bold text-[#bbb]">加载中…</p>
-              )}
-              {!reviewsLoading && shownReviews.length === 0 && (
-                <p className="px-1 py-6 text-center text-[11px] font-bold text-[#bbb] leading-relaxed">
-                  还没有处理完的{reviewKind === 'taoti' ? '套题' : '真题'}复盘。<br />
-                  去侧栏「录屏复盘」选好类型再上传录屏。这里不能上传。
-                </p>
-              )}
-              {shownReviews.map((review) => (
-                <button
-                  key={review.id}
-                  onClick={() => attachExamReview(review.id)}
-                  disabled={attaching}
-                  className="w-full text-left px-3.5 py-3 rounded-2xl bg-[#faf9f6] hover:bg-[#1a1a1a] hover:text-white transition-colors group disabled:opacity-50"
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="text-xs font-black italic truncate">{review.title}</div>
-                    <span className="shrink-0 text-[9px] font-black tracking-widest text-[#8d7348] group-hover:text-white/50">
-                      {review.kind === 'taoti' ? '套题' : '真题'}
-                    </span>
-                  </div>
-                  <div className="text-[10px] font-bold text-[#bbb] group-hover:text-white/50 mt-0.5">
-                    {review.exam_date} · {Math.round((review.duration_sec || 0) / 60)} 分钟
-                    {review.stats?.questions ? ` · ${review.stats.questions} 题` : ''}
-                  </div>
-                </button>
-              ))}
-            </div>
-            <div className="px-5 py-3 border-t border-black/5">
-              <p className="text-[10px] font-bold text-[#bbb] leading-relaxed">
-                不是上传。选一场已完成的复盘，会带上报告（PDF 判分、录屏行为记录、各题草稿）。不占输入框。发送后还在这个会话里接着聊。
-              </p>
-            </div>
-          </div>
-        </ModalShell>,
-        document.body,
-      )}
-
       {showShenlun && createPortal(
         <ModalShell>
           <button

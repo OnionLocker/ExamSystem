@@ -629,36 +629,28 @@ const Uploads = ({ onReviewWithHermes }) => {
                 还没有真题文件夹，先新建一个
               </p>
             )}
-            {folders.map((f) => (
+            {selected && (
               <div
-                key={f.name}
-                className={`bg-white rounded-[2rem] p-6 shadow-sm border transition-all ${
-                  folder === f.name ? 'border-[#6b5428]' : 'border-black/5'
-                }`}
+                key={selected.name}
+                className="bg-white rounded-[2rem] p-6 shadow-sm border border-[#6b5428] transition-all"
               >
                 <div className="flex items-center gap-2 mb-4">
                   <Folder size={18} className="text-[#6b5428]" />
-                  <h4 className="font-black text-base">{f.name}</h4>
-                  <span className="text-xs text-slate-400 font-bold">{f.files.length} 个文件</span>
-                  <button
-                    onClick={() => setFolder(f.name)}
-                    className="ml-auto text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-[#1a1a1a]"
-                  >
-                    选为上传目标
-                  </button>
+                  <h4 className="font-black text-base">{selected.name}</h4>
+                  <span className="text-xs text-slate-400 font-bold">{selected.files.length} 个文件</span>
                 </div>
                 <div className="space-y-2">
-                  {f.files.length === 0 && (
+                  {selected.files.length === 0 && (
                     <p className="text-xs text-slate-300 italic">空</p>
                   )}
-                  {f.files.map((file) => (
+                  {selected.files.map((file) => (
                     <div
                       key={file.name}
                       className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#e8d5b0]"
                     >
                       <FileText size={16} className="text-[#ff6b6b] shrink-0" />
                       <button
-                        onClick={() => openExam(f.name, file.name)}
+                        onClick={() => openExam(selected.name, file.name)}
                         className="flex-1 text-left text-sm font-bold truncate hover:underline"
                         title={file.name}
                       >
@@ -668,14 +660,14 @@ const Uploads = ({ onReviewWithHermes }) => {
                         {fmtSize(file.size)}
                       </span>
                       <button
-                        onClick={() => openExam(f.name, file.name)}
+                        onClick={() => openExam(selected.name, file.name)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-[#1a1a1a] hover:bg-black/5"
                         title="打开"
                       >
                         <Download size={14} />
                       </button>
                       <button
-                        onClick={() => removeExam(f.name, file.name)}
+                        onClick={() => removeExam(selected.name, file.name)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-[#ff6b6b] hover:bg-[#ff6b6b]/10"
                         title="删除"
                       >
@@ -685,7 +677,7 @@ const Uploads = ({ onReviewWithHermes }) => {
                   ))}
                 </div>
               </div>
-            ))}
+            )}
           </>
         )}
       </div>

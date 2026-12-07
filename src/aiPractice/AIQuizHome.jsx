@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
+  Star,
   Target,
   Trash2,
 } from 'lucide-react';
@@ -18,12 +19,24 @@ import { api } from '../api.js';
 import AIQuizSession from './AIQuizSession.jsx';
 import KnowledgePreview from '../knowledge/KnowledgePreview.jsx';
 import WeaknessPanel from './WeaknessPanel.jsx';
-import { MODULES, dailyDateOf, moduleOf, nameOf } from './practiceModules.js';
+import QuestionFavorites from './QuestionFavorites.jsx';
+import { MODULES, dailyDateOf, isMockPaperBatch, moduleOf, nameOf } from './practiceModules.js';
 import { parseSqliteTime } from '../sqliteTime.js';
 
 const DEFAULT_TAB = '默认';
 const TIME_TAB = '时间';
+const MOCK_PAPER_TAB = '整卷模拟';
 const REDO_TAB = '复盘重做';
+const BATCH_TABS = [MOCK_PAPER_TAB, ...MODULES];
+
+const batchTabOf = (batch) => (
+  isMockPaperBatch(batch.batch_id) ? MOCK_PAPER_TAB : moduleOf(batch)
+);
+
+const batchInTab = (batch, tab) => (
+  batchTabOf(batch) === tab
+  || (tab === '政治理论' && batch.batch_id?.startsWith('collected-original-mock-gd-2027-hg-zhengchang-'))
+);
 
 const STATUS_META = {
   imported: { label: '已导入', className: 'border-green-200 bg-green-50 text-green-700' },
@@ -169,6 +182,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
   const [queueOpen, setQueueOpen] = useState(false);
   const [preview, setPreview] = useState(null);
   const [weaknessOpen, setWeaknessOpen] = useState(false);
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
   const handledInitial = useRef(null);
   const seenDone = useRef(new Set());
 
@@ -249,8 +263,8 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      const module = moduleOf(batch);
-      if (module) setActiveModule(module);
+      const tab = batchTabOf(batch);
+      if (tab) setActiveModule(tab);
       if (canOpenBatch(batch)) {
         setActive({ batchId: batch.batch_id, reviewSessionId: batch.last_session_id || null });
       }
@@ -261,11 +275,11 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
     };
   }, [batches, initialBatchId, loading, onInitialBatchHandled]);
 
-  const moduleCounts = useMemo(
+  const batchTabCounts = useMemo(
     () => Object.fromEntries(
-      MODULES.map((module) => [
-        module,
-        batches.filter((batch) => moduleOf(batch) === module).length,
+      BATCH_TABS.map((tab) => [
+        tab,
+        batches.filter((batch) => batchInTab(batch, tab)).length,
       ]),
     ),
     [batches],
@@ -305,7 +319,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
         });
     }
     return batches
-      .filter((batch) => moduleOf(batch) === activeModule)
+      .filter((batch) => batchInTab(batch, activeModule))
       .sort((a, b) => createdOf(b).localeCompare(createdOf(a)));
   }, [activeModule, batches, dailyBatches, timeDate]);
 
@@ -400,6 +414,8 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
     }
   };
 
+  if (favoritesOpen) return <QuestionFavorites onExit={() => setFavoritesOpen(false)} />;
+
   if (active) {
     return createPortal(
       <div
@@ -437,12 +453,14 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
     ? '还没有题组'
     : activeModule === TIME_TAB
       ? (dailyDates.length ? '这一天还没有定时题组' : '还没有定时任务题组')
-      : '这个模块还没有题组';
+      : activeModule === MOCK_PAPER_TAB ? '还没有整卷模拟试卷' : '这个模块还没有题组';
   const emptyHint = activeModule === DEFAULT_TAB
     ? '全部题组按生成时间从近到远排列，不按分类。'
     : activeModule === TIME_TAB
       ? '只有定时任务产生的题组会出现在这里。普通题组请到所属模块里找。'
-      : '题组按出题时间排列。定时任务的题也会出现在「时间」里。';
+      : activeModule === MOCK_PAPER_TAB
+        ? '导入的外采整卷会在这里显示。'
+        : '题组按出题时间排列。定时任务的题也会出现在「时间」里。';
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -458,6 +476,10 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           <GenerationQueue jobs={jobs} open={queueOpen} onToggle={() => setQueueOpen((open) => !open)} />
+          <button type="button" onClick={() => setFavoritesOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-[#c4ae7a] bg-[#f5eed8] px-3 py-2 text-xs font-black text-[#6b5428] hover:border-[#1a1a1a] hover:text-[#1a1a1a]">
+            <Star size={13} />我的收藏
+          </button>
           <button
             type="button"
             onClick={() => setWeaknessOpen(true)}
@@ -557,6 +579,18 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
           <button
             type="button"
             role="tab"
+            aria-selected={activeModule === MOCK_PAPER_TAB}
+            onClick={() => setActiveModule(MOCK_PAPER_TAB)}
+            className={tabClass(activeModule === MOCK_PAPER_TAB)}
+          >
+            {MOCK_PAPER_TAB}
+            <span className={`ml-2 text-[10px] ${activeModule === MOCK_PAPER_TAB ? 'text-white/60' : 'text-slate-400'}`}>
+              {batchTabCounts[MOCK_PAPER_TAB]}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeModule === REDO_TAB}
             onClick={() => { setActiveModule(REDO_TAB); exitSelect(); }}
             className={tabClass(activeModule === REDO_TAB)}
@@ -581,7 +615,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
                   activeModule === module ? 'text-white/60' : 'text-slate-400'
                 }`}
               >
-                {moduleCounts[module] || 0}
+                {batchTabCounts[module]}
               </span>
             </button>
           ))}
@@ -687,7 +721,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
             const checked = selected.has(batch.batch_id);
             const interactive = selecting || canOpen;
             const action = actionOf(batch);
-            const moduleName = moduleOf(batch);
+            const moduleName = batchTabOf(batch);
 
             return (
               <div
@@ -904,7 +938,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
                         <>和 <strong className="text-[#1a1a1a]">
                           {deleteTarget.reduce((sum, batch) => sum + Number(batch.attempt_count || 0), 0)} 条作答记录
                         </strong></>
-                      )}，删除后无法恢复。
+                      )}，这些题目的收藏也会移除，删除后无法恢复。
                     </>
                   )}
               </p>

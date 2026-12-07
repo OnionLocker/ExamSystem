@@ -27,12 +27,6 @@ export const segmentMinutes = segments => Math.round(
 
 export const emptyStudyDay = () => ({ minutes: 0, unknownCount: 0, entries: [], segments: [] });
 
-export function closeTimerSegments(state, end) {
-  const segments = state.timeSegments || [];
-  return state.runStartedAt > 0 && end > state.runStartedAt
-    ? [...segments, [state.runStartedAt, end]] : segments;
-}
-
 // Only measured intervals contribute to intensity. Legacy scores/minutes stay on the source entry.
 export function aggregateStudyTime(entries, now = Date.now()) {
   const days = new Map();

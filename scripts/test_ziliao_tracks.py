@@ -2,18 +2,127 @@
 """Offline gates for 资料分析轨 A/B quotas, labels, and realism checks."""
 from __future__ import annotations
 
+import copy
+import io
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import ziliao_tracks as tracks
 from kaodian_taxonomy import ZILIAO_MIX, ZILIAO_QI
 
 
+class BriefSourceTest(unittest.TestCase):
+    def catalog(self):
+        import kaofa_variants as kv
+        return kv.load_catalog(Path(tracks.__file__).resolve().parents[1] /
+                               'hermes-skills/quiz-pipeline/references/kaofa-variants.json')
+
+    def test_relation_mix_preserves_historical_identity_and_input(self):
+        old = "多步计算：至少两句需两步及以上计算（如先反推基期再求比重、先求平均数再比较）；不能推出的那句须由计算得出，不能是“材料未提及”。"
+        current = tracks.JUDGE_MIX_TEXT['multi-step']
+        self.assertIn('关联关系判断', current)
+        self.assertIn('有效短解', current)
+        self.assertNotIn('至少两句需两步', current)
+        for text in (old, current):
+            frozen = {'judge_mix': text}
+            self.assertEqual(tracks.judge_mix_id(frozen), 'multi-step')
+            self.assertEqual(frozen, {'judge_mix': text})
+
+    def assert_flexible_rules(self, slots):
+        rules = tracks.GD_DESIGN_RULES + tracks.track_framework_rules('gd')
+        rules += ''.join(str(slot['brief']) + tracks.track_question_rules('gd', slot, i)
+                         for i, slot in enumerate(slots, 1))
+        for old in ('须有误用A*r', '比重差须有直接相减', '公式互不相同',
+                    '干扰项含', '干扰项写出现期', '至少两项来自此列',
+                    '至少两句需两步', '两句一步估算比较，一句两步计算', '难档：两到三步'):
+            self.assertNotIn(old, rules)
+        self.assertIn('计算型数值错项须对应一条可复现的错误算法', rules)
+        self.assertIn('文字、图形及定性错项给具体材料或关系依据', rules)
+        self.assertIn('答案唯一', rules)
+
+    def test_actual_blueprint_and_author_plan_use_new_source_briefs(self):
+        import kaofa_variants as kv
+        import ziliao_blueprint as blueprint
+        import ziliao_dsh_paper as paper
+        catalog = self.catalog()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = blueprint.build_blueprint
+            def isolated_build(**kwargs):
+                return build(**kwargs, catalog=catalog, ledger=root / 'absent-ledger.jsonl')
+            with patch('sqlite3.connect', side_effect=AssertionError('No database access in brief tests')), \
+                    patch.object(blueprint, 'imported_dirs', return_value=[]), \
+                    patch.object(blueprint, 'build_blueprint', side_effect=isolated_build), \
+                    redirect_stdout(io.StringIO()):
+                args = SimpleNamespace(out=tmp, batch_id='brief-source-regression', difficulty='mid',
+                                       db=str(root / 'unused.db'))
+                self.assertEqual(paper.command_plan(args), 0)
+            batch = root / args.batch_id
+            actual = paper.read_json(batch / 'paper-blueprint.json')
+            plans = [paper.read_json(batch / f'M0{i}-plan.json') for i in range(1, 5)]
+            author_slots = [slot for plan in plans for slot in plan['slots']]
+            self.assert_flexible_rules(author_slots)
+            self.assertEqual([slot['kind'] for slot in author_slots], [slot['kind'] for slot in actual['slots']])
+            self.assertEqual([slot.get('kaofa_variant') for slot in author_slots],
+                             [slot.get('kaofa_variant') for slot in actual['slots']])
+            for source, author in zip(actual['slots'], author_slots):
+                self.assertEqual(author['brief'], source['brief'])
+                self.assertNotIn('answer_key', author)
+
+    def test_named_variants_reach_author_plan_without_conflicting_base_brief(self):
+        import kaofa_variants as kv
+        import ziliao_blueprint as blueprint
+        import ziliao_dsh_paper as paper
+        slots = tracks.gd_slots_20()
+        choices = {2: 'delta-from-rate', 10: 'annual-rate', 13: 'same-period-two-shares'}
+        for index, variant in choices.items():
+            slots[index]['kaofa_variant'] = variant
+        before = copy.deepcopy(slots)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch('sqlite3.connect', side_effect=AssertionError('No database access in brief tests')):
+                assigned = kv.assign_ziliao_variants(slots, seed='source-brief', catalog=self.catalog(),
+                                                     ledger=root / 'absent-ledger.jsonl')
+                built = {'slots': assigned, 'material_types': ['text', 'table', 'years', 'two_series'], 'recent_themes': []}
+                args = SimpleNamespace(out=tmp, batch_id='named-variants', difficulty='mid', db=str(root / 'unused.db'))
+                with patch.object(blueprint, 'build_blueprint', return_value=built), \
+                        patch.object(blueprint, 'format_blueprint', return_value='test blueprint'), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertEqual(paper.command_plan(args), 0)
+            author = [slot for i in range(1, 5)
+                      for slot in paper.read_json(root / args.batch_id / f'M0{i}-plan.json')['slots']]
+            self.assertEqual(slots, before)
+            self.assert_flexible_rules(author)
+            for index, variant in choices.items():
+                self.assertEqual(author[index]['kaofa_variant'], variant)
+                self.assertEqual(author[index]['kind'], before[index]['kind'])
+                self.assertEqual(author[index]['brief'], assigned[index]['brief'])
+            same_period = author[13]
+            self.assertIn('比重比较/变化：按具体变式', same_period['brief'])
+            self.assertIn('同一时期两组口径', same_period['brief'])
+            self.assertNotIn('比上年上升/下降', same_period['brief'])
+            self.assertEqual(same_period['kaofa_need'], '两组各自的部分与整体')
+
+
 class QuotaTest(unittest.TestCase):
+    def test_truth_mix_follows_question_and_keeps_historical_identity(self):
+        old = "正误混合：四句都依据图表与正文数据核算，正确的有2–3句，覆盖趋势判断、增长量或年均比较；不得用“缺数据无法比较”。"
+        current = tracks.JUDGE_MIX_TEXT["truth-mix"]
+        self.assertIn("选正确/属实须恰一真", current)
+        self.assertIn("选错误/不准确须恰一假", current)
+        self.assertNotIn("正确的有2–3句", current)
+        for text in (old, current):
+            self.assertEqual(tracks.judge_mix_id({"judge_mix": text}), "truth-mix")
+        # 实际蓝图引用新版规则，而不是只改了常量展示。
+        slot = tracks.judge_slot_fields(2)
+        self.assertIn(current, slot["brief"])
+
     def test_rotating_papers_allow_text_and_apply_chart_priority(self):
         import random
         chart_counts = []
@@ -163,21 +272,24 @@ class RealismTest(unittest.TestCase):
         figure["series"][0]["values"] = [8941.3, 9618.4, 10257.8, 11826.1, 12582.9, 13953.6]
         self.assertFalse(tracks.material_realism_errors({"figure": figure}))
 
-    def test_round_total_per_capita(self):
+    def test_round_total_per_capita_allowed_for_gd(self):
         material = {
             "content": "2023年全省主要海洋产业增加值10000亿元，从业人员400万人。",
             "figure": {"kind": "none"},
         }
-        errors = tracks.material_realism_errors(material, long_text=False)
+        self.assertEqual(tracks.material_realism_errors(material, track=tracks.TRACK_GD), [])
+        errors = tracks.material_realism_errors(material, track=tracks.TRACK_CLASSIC)
         self.assertTrue(any("人均" in err for err in errors))
 
-    def test_round_base_period(self):
+    def test_round_base_period_allowed_for_gd(self):
         material = {
             "content": "规模以上研发设计服务业实现营业收入2530亿元，同比增长26.5%。",
             "figure": {},
         }
         # 2530/1.265 = 2000
-        self.assertTrue(any("基期" in err for err in tracks.material_realism_errors(material)))
+        self.assertEqual(tracks.material_realism_errors(material, track=tracks.TRACK_GD), [])
+        self.assertTrue(any("基期" in err for err in tracks.material_realism_errors(
+            material, track=tracks.TRACK_CLASSIC)))
 
     def test_long_text_needs_decoys(self):
         material = {"content": "G省产值12.3亿元。", "figure": {}}

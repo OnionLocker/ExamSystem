@@ -6,13 +6,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -22,27 +20,7 @@ from scheduler_common import DB, local_today
 from spoken_quiz_intent import parse_spoken_intent
 import model_router
 
-if not model_router.supports_audio():
-    raise SystemExit("当前模型不支持语音转写（需要音频能力）；请先在「模型」页签切换到支持语音的模型（如 Gemini）。")
-
-MODEL = model_router.resolve_model("voice")
-BASE_URL = model_router.resolve_base_url()
 FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I | re.M)
-
-
-def api_key() -> str:
-    try:
-        return model_router.resolve_api_key()
-    except RuntimeError:
-        pass
-    if key := os.environ.get("CLIPROXY_API_KEY", "").strip():
-        return key
-    env_file = Path.home() / ".hermes" / ".env"
-    if env_file.is_file():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("CLIPROXY_API_KEY="):
-                return line.split("=", 1)[1].strip().strip("\"'")
-    raise RuntimeError("模型 API key not found（检查 ~/.hermes/.env）")
 
 
 def taken_batch_ids(db_path: Path) -> set[str]:
@@ -85,8 +63,7 @@ def write_source(path: Path, data: bytes, mime: str) -> Path:
     return dest
 
 
-def to_wav(src: Path) -> Path:
-    dest = src.with_suffix(".wav")
+def to_wav(src: Path, dest: Path) -> Path:
     if src.suffix.lower() == ".wav":
         return src
     try:
@@ -94,7 +71,7 @@ def to_wav(src: Path) -> Path:
             ["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "16000", str(dest)],
             check=True,
             capture_output=True,
-            timeout=30,
+            timeout=120,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return src
@@ -102,16 +79,21 @@ def to_wav(src: Path) -> Path:
 
 
 def transcribe_file(path: Path) -> str:
+    if not model_router.supports_audio():
+        raise RuntimeError("当前模型不支持语音转写，请切换到支持音频输入的模型。")
     raw = path.read_bytes()
     if len(raw) < 200:
         raise ValueError("录音太短")
+    key = model_router.resolve_api_key().strip()
+    if not key:
+        raise RuntimeError(f"{model_router.resolve_api_key_env()} 未配置")
     fmt = path.suffix.lower().lstrip(".") or "wav"
     if fmt == "wave":
         fmt = "wav"
     payload = json.dumps(
         {
-            "model": MODEL,
-            "max_tokens": 1024,
+            "model": model_router.resolve_model(),
+            "max_tokens": 8192,
             "temperature": 0,
             "messages": [
                 {
@@ -119,7 +101,7 @@ def transcribe_file(path: Path) -> str:
                     "content": [
                         {
                             "type": "text",
-                            "text": "只转写这段中文口语。不要解释，不要翻译，不要补全没说的词。听不清就按近音写。",
+                            "text": "只转写这段中文口语。不要解释，不要翻译，不要补全没说的词。听不清的部分标注[听不清]，不要猜测。",
                         },
                         {
                             "type": "input_audio",
@@ -134,22 +116,25 @@ def transcribe_file(path: Path) -> str:
         }
     ).encode("utf-8")
     request = urllib.request.Request(
-        f"{BASE_URL}/chat/completions",
+        f"{model_router.resolve_base_url()}/chat/completions",
         data=payload,
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key()}",
+            "Authorization": f"Bearer {key}",
         },
     )
-    with urllib.request.urlopen(request, timeout=90) as response:
+    with urllib.request.urlopen(request, timeout=540) as response:
         data = json.loads(response.read().decode("utf-8"))
-    text = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
+    choice = (data.get("choices") or [{}])[0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("转写未完成：达到模型输出上限，未返回完整结果")
+    text = str(choice.get("message", {}).get("content") or "").strip()
     text = FENCE.sub("", text).strip()
     if text.startswith("{") and text.endswith("}"):
         try:
             parsed = json.loads(text)
-            text = str(parsed.get("text") or parsed.get("transcript") or text).strip()
+            text = str(parsed.get("text") or parsed.get("transcript") or "").strip()
         except json.JSONDecodeError:
             pass
     if not text:
@@ -157,17 +142,20 @@ def transcribe_file(path: Path) -> str:
     return text
 
 
-def run(file: Path | None, data_url: str, db_path: Path) -> dict:
+def transcribe(file: Path | None, data_url: str) -> str:
     with tempfile.TemporaryDirectory(prefix="voice-") as tmp:
         folder = Path(tmp)
         if file:
             src = file
-            wav = to_wav(src)
         else:
             data, mime = decode_data_url(data_url)
             src = write_source(folder / "voice", data, mime)
-            wav = to_wav(src)
-        text = transcribe_file(wav)
+        wav = to_wav(src, folder / "converted.wav")
+        return transcribe_file(wav)
+
+
+def run(file: Path | None, data_url: str, db_path: Path) -> dict:
+    text = transcribe(file, data_url)
     intent = parse_spoken_intent(text, taken_batch_ids=taken_batch_ids(db_path))
     intent["status"] = "success"
     return intent
@@ -178,16 +166,23 @@ def main() -> int:
     parser.add_argument("--file", type=Path)
     parser.add_argument("--data-url-file", type=Path)
     parser.add_argument("--db", type=Path, default=DB)
+    parser.add_argument("--text-only", action="store_true", help="只输出转写文字，不解析出题意图")
     args = parser.parse_args()
     if not args.file and not args.data_url_file:
         raise SystemExit("需要 --file 或 --data-url-file")
     data_url = args.data_url_file.read_text(encoding="utf-8") if args.data_url_file else ""
     try:
-        result = run(args.file, data_url, args.db)
-        print(json.dumps(result, ensure_ascii=False))
+        if args.text_only:
+            print(transcribe(args.file, data_url))
+        else:
+            print(json.dumps(run(args.file, data_url, args.db), ensure_ascii=False))
         return 0
     except Exception as exc:  # noqa: BLE001
-        print(json.dumps({"status": "error", "text": "", "message": str(exc)[:500]}, ensure_ascii=False))
+        message = str(exc)[:500]
+        if args.text_only:
+            print(message, file=sys.stderr)
+        else:
+            print(json.dumps({"status": "error", "text": "", "message": message}, ensure_ascii=False))
         return 1
 
 

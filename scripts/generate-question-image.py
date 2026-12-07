@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import model_router
 
 if not model_router.supports_image_output():
-    raise SystemExit("当前模型不支持生成图片（需要图像生成能力）；请先在「模型」页签切换到支持图片的模型（如 Gemini）。")
+    raise SystemExit("当前模型不支持生成图片（需要图像生成能力）；请在 ~/.hermes/model-router.json 选用支持图片的模型（如 Gemini）。")
 
 BASE_URL = model_router.resolve_base_url()
 MODEL = model_router.resolve_model("image")

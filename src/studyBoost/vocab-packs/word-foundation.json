@@ -1640,7 +1640,7 @@
       "id": "words-20260928:权利",
       "word": "权利",
       "wordType": "word",
-      "explanation": "依法或依规则享有的权益、自由与资格。",
+      "explanation": "依法享有的权力和利益。",
       "usage": "常与享有、保障、维护搭配，如受教育权利。",
       "examples": [
         "依法保障每个人的受教育权利。"
@@ -2105,7 +2105,7 @@
       "id": "words-20260928:法治",
       "word": "法治",
       "wordType": "word",
-      "explanation": "依照法律治理国家和社会的理念、原则与方式。",
+      "explanation": "名词或动词，指依据法律治理国家的思想、原则和方法。",
       "usage": "重在依法治理，常说法治精神、法治思维。",
       "examples": [
         "行政人员应当运用法治思维处理问题。"
@@ -2710,7 +2710,7 @@
       "id": "words-expansion-20260928:分辨",
       "word": "分辨",
       "wordType": "word",
-      "explanation": "辨别事物的不同之处。",
+      "explanation": "把不同的事物区别开来。",
       "usage": "重在认清、区分；可搭配是非、方向、真假。",
       "examples": [
         "即使隔得很远，他也能分辨出两种鸟鸣。"
@@ -3048,7 +3048,7 @@
       "id": "words-expansion-20260928:颁布",
       "word": "颁布",
       "wordType": "word",
-      "explanation": "由有权机关正式公布法令、条例等。",
+      "explanation": "公布（法令、条例等正式文件）。",
       "usage": "常搭配法律、条例，带有正式颁行意味。",
       "examples": [
         "有关机关依法颁布新的管理条例。"
@@ -3206,7 +3206,7 @@
       "id": "words-expansion-20260928:协调",
       "word": "协调",
       "wordType": "word",
-      "explanation": "使各方面配合适当，或指配合得适当。",
+      "explanation": "配合得当、步调一致；也可作动词，指使配合得当。",
       "usage": "重在关系、步调相合，不必发生正式商谈。",
       "examples": [
         "联络组负责协调不同部门的工作进度。"
@@ -3522,7 +3522,7 @@
       "id": "words-expansion-20260928:传诵",
       "word": "传诵",
       "wordType": "word",
-      "explanation": "辗转传述、诵读，使作品或言语流传。",
+      "explanation": "辗转传布诵读、称道，多用于诗文、美名。",
       "usage": "常搭配诗文、名句，重在诵读和传播。",
       "examples": [
         "这首诗被人们广泛传诵。"
@@ -3870,7 +3870,7 @@
       "id": "words-expansion-20260928:剔除",
       "word": "剔除",
       "wordType": "word",
-      "explanation": "把不合适或多余的部分挑出、去掉。",
+      "explanation": "把不合适的去掉。",
       "usage": "常用于杂质、重复项、异常数据，强调从整体中挑出。",
       "examples": [
         "统计前先剔除重复记录。"
@@ -5614,7 +5614,7 @@
       "id": "words-expansion-20260928:熟悉",
       "word": "熟悉",
       "wordType": "word",
-      "explanation": "知道得清楚、详细。",
+      "explanation": "知道得详细、清楚，多适用于知识。",
       "usage": "常用于情况、环境、面孔，重点在了解。",
       "examples": [
         "他熟悉社区每条街巷的情况。"
@@ -5676,7 +5676,7 @@
       "id": "words-expansion-20260928:处世",
       "word": "处世",
       "wordType": "word",
-      "explanation": "在社会上与人相处、交往。",
+      "explanation": "指人事交往、参加社会活动。",
       "usage": "常说为人处世，重在人际态度与行为方式。",
       "examples": [
         "诚实守信是他处世的准则。"
@@ -5707,7 +5707,7 @@
       "id": "words-expansion-20260928:处事",
       "word": "处事",
       "wordType": "word",
-      "explanation": "处理事务，解决事情。",
+      "explanation": "办事、处理事务。",
       "usage": "常说处事果断、处事公正，重在办事。",
       "examples": [
         "面对突发情况，她处事沉着。"
@@ -5738,7 +5738,7 @@
       "id": "words-expansion-20260928:度过",
       "word": "度过",
       "wordType": "word",
-      "explanation": "经过某一段时间或经历某种处境。",
+      "explanation": "用于时间方面。",
       "usage": "常搭配假期、童年、岁月；重在时间经历。",
       "examples": [
         "他们在乡村度过了一个充实的暑假。"
@@ -5831,7 +5831,7 @@
       "id": "words-expansion-20260928:常年",
       "word": "常年",
       "wordType": "word",
-      "explanation": "整年、长期经常如此；也指平常年份。",
+      "explanation": "终年、长期；",
       "usage": "可与特殊年份相对，如常年产量。",
       "examples": [
         "今年雨水偏少，产量低于常年。"

@@ -14,7 +14,7 @@ import re
 import sys
 
 from . import voxel
-from .core import LETTERS, Svg, options_sheet
+from .core import LETTERS, Svg, options_sheet, tier_of
 
 NAME = "voxel_rotation"
 TAG = "判断推理-图形推理-空间类-立体旋转"
@@ -28,7 +28,7 @@ DEFINITION = ("立体旋转：同一个立体从不同角度看。抓住最有�
 STEM_SAME = "下列选项中，最可能与左侧立体图形是同一物体的是："
 STEM_NOT = "下列选项中，与左侧立体图形不可能是同一物体的是："
 
-SIZES = {"easy": (5, 5), "mid": (6, 7), "hard": (7, 8)}
+SIZES = {"easy": (5, 5), "mid": (5, 6)}
 
 
 def _display(shape, rng, avoid=()):
@@ -62,7 +62,7 @@ def _moved(shape, rng):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in SIZES else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     shape = voxel.grow(rng, rng.randint(*SIZES[tier]))
     if shape is None:
         return None
@@ -95,7 +95,7 @@ def generate(rng, difficulty):
         return None
     return {"stem": STEM_SAME if polarity == "same" else STEM_NOT, "polarity": polarity,
             "shape": sorted(map(list, stem_form)), "options": [sorted(map(list, f)) for f in shown],
-            "answer": 0, "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "answer": 0, "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

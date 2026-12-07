@@ -14,6 +14,10 @@ export const MODULES = [
   '资料分析',
 ];
 
+export function isMockPaperBatch(batchId) {
+  return String(batchId || '').startsWith('collected-original-mock-');
+}
+
 export const DAILY_SLUG = {
   yanyu: '言语理解与表达',
   verbal: '言语理解与表达',

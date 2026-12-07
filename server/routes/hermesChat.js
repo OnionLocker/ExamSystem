@@ -16,7 +16,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import os from 'node:os';
 import { promisify } from 'node:util';
-import { Router } from 'express';
+import { Router, raw } from 'express';
 
 import { isValidToken } from '../auth.js';
 import { archiveHermesReviews, firstPracticeReview, recentReviewDigests } from '../hermesArchive.js';
@@ -101,7 +101,7 @@ const SNAPSHOT_SCRIPT = path.join(PROJECT_ROOT, 'scripts', 'learner_snapshot.py'
 // 哪样取不到就留空，不能挡住复盘本身。
 hermesRouter.get('/review-context', async (req, res) => {
   const kind = String(req.query.kind || '');
-  if (!['practice', 'exam', 'upload'].includes(kind)) return res.status(400).json({ error: 'invalid kind' });
+  if (!['practice', 'upload'].includes(kind)) return res.status(400).json({ error: 'invalid kind' });
   const id = kind === 'upload' ? null : Number(req.query.id) || null;
   let reviews = [];
   try {
@@ -123,37 +123,57 @@ hermesRouter.get('/review-context', async (req, res) => {
   res.set('Cache-Control', 'no-store').json({ focus, reviews });
 });
 
-const TRANSCRIBE_MAX = 8 * 1024 * 1024;
+const TRANSCRIBE_MAX = 200 * 1024 * 1024;
+const TRANSCRIBE_JSON_MAX = 8 * 1024 * 1024;
+const AUDIO_EXTENSIONS = {
+  'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/opus': '.opus',
+  'audio/mpeg': '.mp3', 'audio/mp3': '.mp3',
+  'audio/mp4': '.m4a', 'audio/m4a': '.m4a', 'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac', 'audio/x-aac': '.aac',
+  'audio/wav': '.wav', 'audio/wave': '.wav', 'audio/x-wav': '.wav',
+  'audio/flac': '.flac', 'audio/x-flac': '.flac',
+};
 
-hermesRouter.post('/transcribe', async (req, res) => {
-  const dataUrl = String(req.body?.data_url || '');
-  if (!dataUrl.startsWith('data:audio/') || !dataUrl.includes(',')) {
-    return res.status(400).json({ error: '需要录音' });
+hermesRouter.post('/transcribe', raw({ type: 'audio/*', limit: TRANSCRIBE_MAX }), async (req, res) => {
+  const audio = Buffer.isBuffer(req.body) ? req.body : null;
+  const mime = (req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (audio && !AUDIO_EXTENSIONS[mime]) {
+    return res.status(415).json({ error: '不支持的录音格式' });
   }
-  const payload = dataUrl.slice(dataUrl.indexOf(',') + 1);
-  const bytes = Buffer.byteLength(payload, 'base64');
+  const dataUrl = typeof req.body?.data_url === 'string' ? req.body.data_url : '';
+  const encoded = dataUrl.match(/^data:audio\/[\w.+-]+(?:;[^,]*)?;base64,([A-Za-z0-9+/]*={0,2})$/)?.[1];
+  if (!audio && (encoded == null || encoded.length % 4 !== 0)) {
+    return res.status(400).json({ error: '需要有效的录音' });
+  }
+  const bytes = audio ? audio.length : Buffer.byteLength(encoded, 'base64');
   if (bytes < 200) return res.status(400).json({ error: '录音太短' });
-  if (bytes > TRANSCRIBE_MAX) return res.status(400).json({ error: '录音过长，请分段说' });
+  if (!audio && bytes > TRANSCRIBE_JSON_MAX) return res.status(400).json({ error: '录音过长，请分段说' });
 
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'hermes-voice-'));
-  const dataFile = path.join(tmp, 'audio.url');
+  const dataFile = path.join(tmp, audio ? `audio${AUDIO_EXTENSIONS[mime]}` : 'audio.url');
   try {
-    await fs.writeFile(dataFile, dataUrl);
+    await fs.writeFile(dataFile, audio || dataUrl);
     const { stdout } = await runFile(
       'python3',
-      [path.join(PROJECT_ROOT, 'scripts', 'transcribe_voice.py'), '--data-url-file', dataFile],
-      { cwd: PROJECT_ROOT, timeout: 90_000, maxBuffer: 2 * 1024 * 1024 },
+      [path.join(PROJECT_ROOT, 'scripts', 'transcribe_voice.py'), audio ? '--file' : '--data-url-file', dataFile],
+      { cwd: PROJECT_ROOT, timeout: 720_000, maxBuffer: 2 * 1024 * 1024 },
     );
     const result = JSON.parse(String(stdout || '').trim() || '{}');
     if (result.status === 'error') {
       return res.status(502).json({ error: result.message || '转写失败', ...result });
     }
+    if (result.status !== 'success' || typeof result.text !== 'string' || !result.text.trim()) {
+      return res.status(502).json({ error: '转写为空或返回格式无效' });
+    }
     return res.json(result);
   } catch (err) {
+    if (err.killed) return res.status(504).json({ error: '语音转写超时，请分段重试' });
     return res.status(502).json({ error: err?.message || '转写失败' });
   } finally {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
+}, (err, _req, res, _next) => {
+  res.status(err.status || 500).json({ error: err.status === 413 ? '录音过大（上限 200MB，请分段发）' : '录音上传失败' });
 });
 
 // 上游地址。Hermes 只绑 loopback，故固定 ws:// 明文（不出本机）

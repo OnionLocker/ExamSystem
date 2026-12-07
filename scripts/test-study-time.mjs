@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { aggregateStudyTime, closeTimerSegments, segmentMinutes, studyOutputs, timeLevel, validSegments } from '../src/studyLog/studyTime.js';
+import { aggregateStudyTime, segmentMinutes, studyOutputs, timeLevel, validSegments } from '../src/studyLog/studyTime.js';
 import { aggregateByDay, mergeServerHeat } from '../src/studyLog/studyLog.js';
 
 const start = Date.parse('2026-01-01T02:00:00Z');
@@ -13,7 +13,7 @@ const first = timed('a', start, start + 60 * minute);
 const overlap = timed('b', start + 30 * minute, start + 90 * minute, { type: 'pomodoro' });
 assert.equal(aggregateStudyTime([first, overlap]).get('2026-01-01').minutes, 90);
 assert.equal(aggregateStudyTime([first, first]).get('2026-01-01').minutes, 60);
-const paused = closeTimerSegments({ timeSegments: [[start, start + 10 * minute]], runStartedAt: start + 40 * minute }, start + 50 * minute);
+const paused = [[start, start + 10 * minute], [start + 40 * minute, start + 50 * minute]];
 assert.equal(segmentMinutes(paused), 20, 'pause gaps must not count');
 const midnight = Date.parse('2026-01-01T16:00:00Z');
 const cross = timed('cross', midnight - 10 * minute, midnight + 20 * minute, { type: 'aiquiz', count: 5 });
@@ -69,6 +69,8 @@ try {
   assert.equal(studyOutputs(actual.entries).first, 1);
   assert.equal(studyOutputs(actual.entries).repeat, 1);
   db.prepare("UPDATE practice_sessions SET profile_reviewed_at='2026-01-02 02:00:00' WHERE id=?").run(a);
+  // Older installs can have archived recordings from before the kind column existed.
+  db.exec("CREATE TABLE exam_analyses(id INTEGER PRIMARY KEY,title TEXT,status TEXT,exam_date TEXT,duration_sec INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)");
   db.prepare("INSERT INTO exam_analyses(title,status,exam_date,duration_sec) VALUES ('recording','done','2026-01-02',5400)").run();
   const reviewedHeat = await fetch(`${base}/heat`).then(r => r.json());
   const reviewed = mergeServerHeat(new Map(), reviewedHeat).get('2026-01-02');

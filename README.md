@@ -14,16 +14,16 @@ Hermes 的当前操作入口见 [教练技能](hermes-skills/gd-gongkao-coach/SK
 
 ## 运行
 
-需要支持 `--env-file` 和 JSON import attributes 的 Node.js（建议 22.12+）、Python 3，以及已配置的 Hermes。Python 出题、图表与 PDF 工具按现有环境使用 Pillow、matplotlib、PyMuPDF 等依赖。
+需要支持 `--env-file` 和 JSON import attributes 的 Node.js（建议 22.12+）、Python 3。Python 出题、图表与 PDF 工具按现有环境使用 Pillow、matplotlib、PyMuPDF 等依赖。
 
 ```bash
 npm ci
 cp .env.example .env
-# 修改 .env 中的密码和 Hermes 连接配置
+# 修改 .env 中的登录密码
 npm run dev
 ```
 
-生产模式使用 `npm run prod`。单独更新前端运行 `npm run build`：先生成资源再原子替换入口，保留旧资源以供已打开的页面使用。
+生产模式使用 `npm run prod`。日常使用 agy 时只需启动网页与 API。需要 Hermes 对话页时，配置 Hermes 和 `HERMES_SESSION_TOKEN`，在另一个终端运行 `npm run start:hermes`。单独更新前端运行 `npm run build`：先生成资源再原子替换入口，保留旧资源以供已打开的页面使用。
 
 ## 验证
 

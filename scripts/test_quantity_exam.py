@@ -14,7 +14,18 @@ from quantity_exam import REFERENCE, parent, reference_slots, tier_counts, daily
 
 
 class QuantityExamTest(unittest.TestCase):
-    def test_frequency_counts_years_including_hard_boundary_but_never_generates_hard(self):
+    def test_hard_briefs_do_not_force_engineering_constraints_on_sequences(self):
+        from quiz_quantity import training_slots
+        for tag in ['数量关系-数字推理-递推数列-@multiple-modify',
+                    '数量关系-数学运算-行程问题-@multi-encounter-circular']:
+            with self.subTest(tag=tag):
+                brief = training_slots([{'tag': tag, 'difficulty': 'hard'}])[0]['brief']
+                self.assertIn('较难真题参照', brief)
+                self.assertNotIn('缺联立即为 mid', brief)
+                self.assertNotIn('总工期、交接点', brief)
+                self.assertIn('不强制', brief)
+
+    def test_frequency_counts_years_including_hard_boundary(self):
         self.assertEqual(frequency_years('数量关系-数学运算-工程问题'), 3)
         self.assertEqual(frequency_years('数量关系-数学运算-概率问题'), 2)
         self.assertEqual(frequency_years('数量关系-数学运算-工程问题-@basic-special-value'), 2)
@@ -25,8 +36,10 @@ class QuantityExamTest(unittest.TestCase):
     def test_month_rotation_covers_every_eligible_method_repeatedly_and_keeps_core(self):
         for kind in ('sequence', 'math', 'extra_math'):
             history, seen, grids = [], {}, []
-            eligible = {r['tag'] for r in REFERENCE['references'] if r['difficulty'] != 'hard'
-                        and ('-数字推理-' in r['tag']) == (kind == 'sequence')}
+            # extra_math（20 题复习卷）本批仍是 easy/mid 配比，较难原题不参与。
+            eligible = {r['tag'] for r in REFERENCE['references']
+                        if ('-数字推理-' in r['tag']) == (kind == 'sequence')
+                        and (kind != 'extra_math' or r['difficulty'] != 'hard')}
             for n in range(30):
                 day = dt.date(2026, 11, 5) + dt.timedelta(days=n)
                 slots = reference_slots(day, kind, history=history)
@@ -78,7 +91,6 @@ class QuantityExamTest(unittest.TestCase):
                 counts = Counter(s['difficulty'] for s in slots)
                 self.assertEqual(len(slots), total)
                 self.assertEqual(counts, Counter(tier_counts(day, kind)))
-                self.assertNotIn('hard', counts)
                 core = REFERENCE['sequence_core' if kind == 'sequence' else 'math_core']
                 self.assertTrue(set(core) <= {parent(s['tag']) for s in slots})
                 self.assertEqual(len({s['brief'] for s in slots}), total)
@@ -89,9 +101,10 @@ class QuantityExamTest(unittest.TestCase):
                 else:
                     paper.update(counts)
                     (sequence if kind == 'sequence' else math).update(counts)
-        self.assertEqual(paper, {'easy': 24, 'mid': 21})
-        self.assertEqual(sequence, {'easy': 8, 'mid': 7})
-        self.assertEqual(math, {'easy': 16, 'mid': 14})
+        # 三个周期合计必须复现近三年 45 题真题分布：easy20 / mid20 / hard5。
+        self.assertEqual(paper, {'easy': 20, 'mid': 20, 'hard': 5})
+        self.assertEqual(sequence, {'easy': 7, 'mid': 7, 'hard': 1})
+        self.assertEqual(math, {'easy': 13, 'mid': 13, 'hard': 4})
         self.assertEqual(extra, {'easy': 32, 'mid': 28})
 
     def test_cooldown_and_priorities_cannot_expand_the_source_pool(self):
@@ -111,6 +124,46 @@ class QuantityExamTest(unittest.TestCase):
         allowed = {r['tag'] for r in REFERENCE['references'] if '-工程问题-' not in r['tag']}
         with self.assertRaisesRegex(ValueError, '重点缺少有效子考法'):
             reference_slots(dt.date(2026, 11, 5), 'extra_math', allowed=allowed)
+
+    def test_extension_slots_are_two_easy_mid_and_rotate(self):
+        from quantity_exam import EXTENSIONS, extension_pool, extension_slots
+        catalog = {row['tag'] for row in EXTENSIONS}
+        self.assertEqual(len(catalog), 7)
+        self.assertEqual(len(extension_pool('sequence')), 2)
+        self.assertEqual(len(extension_pool('math')), 5)
+        self.assertTrue(all(row['difficulty'] in {'easy', 'mid'} for row in EXTENSIONS))
+        seen = {}
+        history = []
+        for n in range(9):
+            day = dt.date(2026, 11, 5) + dt.timedelta(days=n)
+            slots = extension_slots(day, 'math', 1, history=history) + extension_slots(day, 'sequence', 1, history=history)
+            self.assertEqual(len(slots), 2)
+            for slot in slots:
+                self.assertIn(slot['tag'], catalog)
+                self.assertIn(slot['difficulty'], {'easy', 'mid'})
+                self.assertIn('延伸考法', slot['brief'])
+                self.assertGreaterEqual(n - seen.get(slot['tag'], -9), 2, slot['tag'])
+                seen[slot['tag']] = n
+            history.extend({'day': str(day), 'tag': slot['tag']} for slot in slots)
+        for kind in ('math', 'sequence'):
+            with self.assertRaisesRegex(ValueError, '延伸考法不足'):
+                extension_slots(dt.date(2026, 11, 5), kind, len(extension_pool(kind)) + 1)
+
+    def test_extension_rotation_covers_pool_across_papers(self):
+        from quantity_exam import extension_pool, extension_slots
+        history, seen, papers = [], [], []
+        for n in range(8):
+            day = dt.date(2026, 11, 5) + dt.timedelta(days=n // 2)
+            if n % 2 == 0:      # 15 题卷：1 道
+                slots = extension_slots(day, 'math', 1, history=history)
+            else:               # 20 题复习卷：2 道
+                slots = extension_slots(day, 'math', 2, history=history, shard=1)
+            papers.append([s['tag'] for s in slots])
+            seen += [s['tag'] for s in slots]
+            history += [{'day': str(day), 'tag': s['tag']} for s in slots]
+        self.assertEqual(set(seen), {r['tag'] for r in extension_pool('math')})
+        for even, odd in zip(papers[::2], papers[1::2]):
+            self.assertFalse(set(even) & set(odd), (even, odd))
 
     def test_exact_leaf_and_brief_survive_actual_resolver_and_variant_assignment(self):
         from quiz_generator import resolve_slots

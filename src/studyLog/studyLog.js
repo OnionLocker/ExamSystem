@@ -89,20 +89,6 @@ export const removeEntry = (id) => {
   }
 };
 
-// 当天已经记过这个类型就不再记，返回 null
-export const addEntryOncePerDay = (type, entry) => {
-  const today = dayKey(Date.now());
-  const already = loadLog().some((r) => r.type === type && dayKey(r.ts) === today);
-  if (already) return null;
-  return addEntry({ type, ...entry });
-};
-
-// 当天某个类型已经记过了吗（UI 用来显示"今日已打卡"）
-export const hasEntryToday = (type) => {
-  const today = dayKey(Date.now());
-  return loadLog().some((r) => r.type === type && dayKey(r.ts) === today);
-};
-
 // ---------------- 聚合查询 ----------------
 // 日期键：YYYY-MM-DD（北京时间）
 export const dayKey = studyDayKey;

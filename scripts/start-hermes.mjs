@@ -3,7 +3,7 @@
 // 只绑 127.0.0.1：Hermes 自己的 WS 守卫会拒绝非 loopback 来源，对外暴露也没意义。
 // 浏览器统一经 Express 的 /api/hermes/ws 代理进来。
 //
-// 由 npm run dev / npm run prod 通过 concurrently 拉起；--env-file=.env 已注入 token。
+// 需要 Hermes 对话页时通过 npm run start:hermes 单独启动；--env-file=.env 已注入 token。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -53,7 +53,7 @@ child.on('exit', (code, signal) => {
   process.exit(code ?? 0);
 });
 
-// concurrently -k 会发信号过来，转发给子进程，避免留下孤儿
+// 将退出信号转发给子进程，避免留下孤儿
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     if (!child.killed) child.kill(sig);

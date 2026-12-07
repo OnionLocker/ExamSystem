@@ -240,19 +240,6 @@ router.post('/sessions', (req, res) => {
   const { category = '刷题' } = req.body || {};
   const cat = String(category).slice(0, 100);
 
-  // 开新的一场之前，把这个题组上没交卷就跑了的残局清掉。
-  // 没交卷就不算一次：既不该出现在复盘里，也不该把草稿图留在磁盘上。
-  const stale = db
-    .prepare('SELECT id FROM practice_sessions WHERE category = ? AND ended_at IS NULL')
-    .all(cat)
-    .map((r) => r.id);
-  if (stale.length > 0) {
-    unlinkDraftsOfSessions(stale);
-    db.prepare(
-      `DELETE FROM practice_sessions WHERE id IN (${stale.map(() => '?').join(',')})`,
-    ).run(...stale);
-  }
-
   const result = db
     .prepare(
       `INSERT INTO practice_sessions (category, started_at, assessment_baseline)
@@ -561,8 +548,6 @@ const practiceReviewMarkdown = ({ session, items }) => {
   const times = items.map((item) => Math.max(0, Number(item.time_spent_sec) || 0));
   const avgSec = times.length ? times.reduce((sum, value) => sum + value, 0) / times.length : 0;
   const slowThreshold = Math.max(60, Math.ceil(avgSec * 1.5));
-  const focusItems = items.filter((item) =>
-    !item.is_correct || item.draft_url || Number(item.time_spent_sec) >= slowThreshold);
   const lines = [
     `# AI 练题复盘：${session.display_title || session.category || '未命名批次'}`,
     '',
@@ -590,7 +575,7 @@ const practiceReviewMarkdown = ({ session, items }) => {
     lines.push(`| ${index + 1} | ${item.question_id} | ${result} | ${fmtReviewDuration(item.time_spent_sec)} | ${draft} | ${points} |`);
   }
 
-  lines.push('', '## 复盘重点');
+  lines.push('', '## 逐题明细');
 
   // 资料分析等组题材料：先放整篇材料（正文+图表图片），再讲题，每题不重复材料。
   // 材料可能被多题共用，按首次出现顺序去重渲染；图表数据在图片里，必须嵌 markdown 图片。
@@ -610,12 +595,8 @@ const practiceReviewMarkdown = ({ session, items }) => {
     }
   }
 
-  if (focusItems.length === 0) {
-    lines.push('', '本场没有错题、草稿异常或明显慢题。正确且快速的题无需逐题展开。');
-    return lines.join('\n');
-  }
-
-  for (const item of focusItems) {
+  // Hermes 逐题讲评需要完整原题，不能只附错题、草稿题和慢题。
+  for (const item of items) {
     const no = items.indexOf(item) + 1;
     const subtitle = item.sub_category ? ` · ${item.sub_category}` : '';
     const result = item.skipped ? '未作答' : item.is_correct ? '正确' : '错误';
@@ -623,7 +604,7 @@ const practiceReviewMarkdown = ({ session, items }) => {
       !item.is_correct ? '答案需复盘' : null,
       item.draft_url ? '有草稿，需检查思路和书写' : null,
       Number(item.time_spent_sec) >= slowThreshold ? '用时偏长，需检查方法选择和步骤压缩' : null,
-    ].filter(Boolean).join('；');
+    ].filter(Boolean).join('；') || '常规复盘';
     lines.push('', `### 第 ${no} 题${subtitle}`, '', String(item.content || ''));
     for (const option of item.options || []) {
       const images = (option.images || []).map((image) => ` ![选项${option.key}](${image})`).join('');
@@ -880,14 +861,16 @@ router.get('/heat', (_req, res) => {
   }
 
   // 视频长度不是复盘时长；保留录屏活动，但不据此增加学习时间。
-  const reviews = db
+  const archiveColumns = db.pragma('table_info(exam_analyses)');
+  const archiveKind = archiveColumns.some(column => column.name === 'kind') ? 'kind' : "'zhenti' AS kind";
+  const reviews = archiveColumns.length ? db
     .prepare(
-      `SELECT id, title, kind, exam_date, duration_sec,
+      `SELECT id, title, ${archiveKind}, exam_date, duration_sec,
               strftime('%s', updated_at) AS ts
          FROM exam_analyses
         WHERE status = 'done' AND exam_date IS NOT NULL`,
     )
-    .all();
+    .all() : [];
   for (const r of reviews) {
     const minutes = Math.round((r.duration_sec || 0) / 60);
     if (minutes <= 0) continue;

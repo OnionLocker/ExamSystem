@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import express from 'express';
+import { submitPractice } from '../src/aiPractice/practiceSubmission.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'practice-evolution-'));
 process.env.EXAM_DB = path.join(temp, 'exam.db');
@@ -300,6 +301,81 @@ assert.equal(fs.readFileSync(combined.path, 'utf8'), combined.markdown);
 const original = await (await fetch(`http://127.0.0.1:${port}/api/practice/sessions/${sessions[0].id}/md`)).json();
 assert.equal(original.report, undefined);
 assert.equal(original.markdown, combined.markdown);
+
+// A fast correct answer without a draft still needs its full source for Hermes.
+const quick = await (await fetch(`http://127.0.0.1:${port}/api/practice/sessions/${sessions[1].id}/md?include=report`)).json();
+assert.equal(quick.report.items[0].is_correct, true);
+assert.equal(quick.report.items[0].draft_url, null);
+assert.ok(quick.markdown.includes('### 第 1 题'));
+assert.ok(quick.markdown.includes(quick.report.items[0].content));
+for (const option of quick.report.items[0].options) {
+  assert.ok(quick.markdown.includes(`- ${option.key}. ${option.text}`));
+}
+
+// Preserve submitted order and pair each question's text with its answer and time.
+const other = db.prepare('SELECT id FROM questions WHERE id != ? ORDER BY id LIMIT 1').get(question.id);
+db.prepare("UPDATE questions SET content='塞罕坝靠几代人__________的接力。', options=?, correct_answer='A' WHERE id=?")
+  .run(JSON.stringify([{ key: 'A', text: '持之以恒' }, { key: 'B', text: '一劳永逸' }]), other.id);
+const mixed = await call('/api/practice/sessions', { category: 'review-source-regression' });
+const fixtureAnswer = db.prepare(`INSERT INTO practice_answers
+  (session_id, question_id, user_answer, is_correct, time_spent_sec) VALUES (?, ?, ?, ?, ?)`);
+db.transaction(() => {
+  fixtureAnswer.run(mixed.id, question.id, 'B', 0, 10);
+  fixtureAnswer.run(mixed.id, other.id, 'A', 1, 7);
+  db.prepare("UPDATE practice_sessions SET total=2, correct=1, duration_sec=17, ended_at=datetime('now') WHERE id=?")
+    .run(mixed.id);
+})();
+const mixedMd = await (await fetch(`http://127.0.0.1:${port}/api/practice/sessions/${mixed.id}/md?include=report`)).json();
+assert.deepEqual(mixedMd.report.items.map(q => q.question_id), [question.id, other.id]);
+const second = mixedMd.markdown.split('### 第 2 题')[1];
+assert.ok(second, 'the quick correct second question must not be omitted');
+assert.ok(second.includes('塞罕坝靠几代人__________的接力。'));
+assert.ok(second.includes('- A. 持之以恒'));
+assert.ok(second.includes(`- 题目id：${other.id}`));
+assert.ok(second.includes('- 我的作答：A'));
+assert.ok(second.includes('- 本题用时：00:07'));
+
+// A second tab may abandon its own session without removing the first tab's draft.
+const sameBatch = await call('/api/practice/sessions', { category: 'draft-binary' });
+assert.notEqual(sameBatch.id, draftSession.id);
+const base = `http://127.0.0.1:${port}`;
+const discarded = await fetch(`${base}/api/practice/sessions/${sameBatch.id}`, { method: 'DELETE' });
+assert.ok(discarded.ok);
+assert.ok((await fetch(`${base}/api/practice/sessions/${draftSession.id}/drafts/${question.id}/file`)).ok);
+
+// Run the browser submission code against the isolated API, dropping its first committed reply.
+const originalFetch = globalThis.fetch;
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '' } });
+let dropReply = true;
+globalThis.fetch = async (url, options) => {
+  const response = await originalFetch(new URL(url, base), options);
+  if (dropReply && url.endsWith('/submit') && response.ok) {
+    dropReply = false;
+    throw new TypeError('Response lost');
+  }
+  return response;
+};
+try {
+  await assert.rejects(submitPractice(draftSession.id, { answers: [] }), /answers required/);
+  const body = { duration_sec: 80, answers: [{ question_id: longBlank.id, user_answer: '', time_spent_sec: 80 }] };
+  const recovered = await submitPractice(draftSession.id, body);
+  assert.equal(dropReply, false);
+  assert.equal(recovered.result.duration_sec, 80);
+  assert.equal(recovered.result.accuracy, 0);
+  assert.equal(recovered.result.total, 1);
+  assert.ok(recovered.report.session.ended_at);
+  const retried = await submitPractice(draftSession.id, body);
+  assert.deepEqual(retried.result, recovered.result);
+  assert.equal(db.prepare('SELECT count(*) FROM practice_answers WHERE session_id=?').pluck().get(draftSession.id), 1);
+  // Wait for grading's background blank writer before removing the temporary DB.
+  const blankCount = db.prepare('SELECT count(*) FROM kaodian_events WHERE session_id=? AND question_id=?').pluck();
+  for (let wait = 0; wait < 100 && !blankCount.get(draftSession.id, longBlank.id); wait++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(blankCount.get(draftSession.id, longBlank.id), 1);
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 await new Promise((resolve) => server.close(resolve));
 db.close();

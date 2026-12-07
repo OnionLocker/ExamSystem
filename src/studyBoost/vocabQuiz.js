@@ -7,12 +7,13 @@
 //
 // 干扰项的核心约束：必须与答案同字数、尽量形近义近，否则数字数就能选对。
 // 来源按可信度分层，见 pickDistractors。
-import baseWords from '../copybook/words_data_clean.json';
+import baseWords from './words_data_clean.json';
 import { QUESTION_KINDS, KIND_BY_ID, OPTION_SOURCE, entrySupports, availableKinds } from './questionKinds.js';
 import { MERGE_UNION_FIELDS, ENRICHABLE_FIELDS, validatePack } from './vocabSchema.js';
 import { CURATED_WORDS } from './idiomGroups.js';
 import idiomEvidence from './idiomEvidence.json';
 import idiomHandout from './idiomHandout.json';
+import vocabPriority from './vocab-priority.json';
 
 // Vite 的 glob 导入：把 vocab-packs/ 下所有 *.json 当作扩展包自动装载。
 // 后续用 Gemini 生成的内容丢进那个目录即可生效，无需改代码。
@@ -136,6 +137,11 @@ function loadWords() {
   entries = [...unique.values()];
   for (const entry of entries) {
     if (!entry.wordType && entry.handoutPage) entry.wordType = 'idiom';
+    // 复习权重：真题命中 + 广东公文频次 + 辨析价值 + 数据完整度，详见 data/manual-vocabulary-20261106/README.md
+    const meta = vocabPriority.words[entry.word];
+    entry.priority = meta ? meta[0] : 0;
+    entry.priorityTier = meta ? meta[1] : 'D';
+    entry.priorityRank = meta ? meta[2] : 0;
   }
   return { entries, diagnostics };
 }
@@ -143,6 +149,11 @@ function loadWords() {
 const loaded = loadWords();
 
 export const ALL_WORDS = loaded.entries;
+/** 辨析组复习权重：{ groupId: [weight, tier, rank] }，生成口径与词条权重一致 */
+export const GROUP_PRIORITY = vocabPriority.groups;
+/** 权重生成的说明与时间，UI 可展示来源 */
+export const PRIORITY_META = { generatedAt: vocabPriority.generated_at, note: vocabPriority.note };
+
 /** pack 装载诊断：哪些包生效、哪些条目被跳过。UI 可展示，便于排查生成质量 */
 export const PACK_DIAGNOSTICS = loaded.diagnostics;
 

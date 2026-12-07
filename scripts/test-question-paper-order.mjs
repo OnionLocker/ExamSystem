@@ -21,8 +21,14 @@ for (const [batch, module, rotated] of [
   ['20261104_hermes_alignment_panduan_test','判断推理',true],
   ['daily-20261105-panduan-test','判断推理',false],
 ]) {
-  const pattern = [...layouts[module]];
-  if (rotated) pattern[3] = '削弱题型';
+  const expected = [...layouts[module]];
+  const pattern = [...expected];
+  if (rotated) {
+    // 旧日练卷：第二个翻译位被削弱替换，加强仍是 4 题；出题端按新模板还原题序。
+    pattern[3] = '削弱题型';
+    pattern[13] = '加强题型';
+    expected[3] = '加强题型';
+  }
   // Deliberately interleave insertion order; the API cannot rely on row order matching the paper.
   for (const i of [14,0,7,1,13,2,6,3,12,4,8,5,11,9,10]) {
     const family = pattern[i];
@@ -31,7 +37,7 @@ for (const [batch, module, rotated] of [
     const tag = family === '逻辑填空' ? `${module}-${parent}-语境分析` : `${module}-${parent}-${family}`;
     insert.run(`${batch}_${i+1}`,module,parent,JSON.stringify(['A','B','C','D'].map(key=>({key,text:key}))),JSON.stringify([tag]),batch);
   }
-  fixtures.push({batch, pattern});
+  fixtures.push({batch, pattern: expected});
 }
 const insertRepack = db.prepare(`INSERT INTO questions
   (external_id, category, question_type, content, options, correct_answer, tags, batch_id)

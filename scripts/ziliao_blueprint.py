@@ -5,7 +5,7 @@
 - 问法（题型 + 细分考法 + 选项格式）同一套不重复；
 - 区间、方向等非精确选项按配额分配，并分散到不同材料；
 - 高频经典题型与典型考法保底，防止近期降权把它们压没；
-- 轮转只参考已入库的卷子，失败未入库的不算；
+- 轮转参考已入库的卷子，批量规划另计本批已冻结的考法；
 - 预分配 20 题答案字母；每个槽位写明分配理由。
 排不出来时按固定顺序放宽，放宽项写进蓝图。
 """
@@ -27,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import kaofa_variants as kv
 from normalize_ai_batch import planned_ziliao_groups
-from ziliao_tracks import (KIND_BASE, KIND_DELTA, KIND_LABELS, KIND_RATE, KIND_SHARE, KIND_SPECS,
+from ziliao_tracks import (KIND_BASE, KIND_CUMULATIVE, KIND_DELTA, KIND_DIFF_GROWTH, KIND_LABELS,
+                           KIND_RATE, KIND_SHARE, KIND_SPECS,
                            _recency_factor, _weighted_pick, apply_difficulty_overrides, gd_rotating_paper,
                            validate_gd_quota)
 
@@ -37,6 +38,10 @@ PAPER_DIR = ROOT / "data" / "manual-ziliao-agent-paper"
 
 ROTATION_PAPERS = 3
 THEME_PAPERS = 6
+COVERAGE_WINDOWS = {
+    KIND_CUMULATIVE: ("cumulative-current", 6),
+    KIND_DIFF_GROWTH: ("diff-indicator-rate", 12),
+}
 # 按 2024–2026 广东省考：区间式每套 1–2 道，升降+幅度 0–1 道，同篇至多 1 道。
 INTERVAL_COUNTS = {1: 0.3, 2: 0.7}
 DIRECTION_COUNTS = {0: 0.6, 1: 0.4}
@@ -129,7 +134,7 @@ def plan_dirs(output_dir: Path) -> list[Path]:
     return dirs
 
 
-def imported_dirs(output_dir: Path, db: Path, limit: int) -> list[Path]:
+def imported_dirs(output_dir: Path, db: Path, limit: int, *, count: int = 1) -> list[Path]:
     """已入库（学员能做到）的卷子，新的在前。"""
     dirs = plan_dirs(output_dir)
     if not dirs or not Path(db).is_file():
@@ -138,7 +143,8 @@ def imported_dirs(output_dir: Path, db: Path, limit: int) -> list[Path]:
     try:
         names = [d.name for d in dirs]
         found = {row[0] for row in conn.execute(
-            f"SELECT DISTINCT batch_id FROM questions WHERE batch_id IN ({','.join('?' * len(names))})", names)}
+            f"SELECT batch_id FROM questions WHERE batch_id IN ({','.join('?' * len(names))}) "
+            "GROUP BY batch_id HAVING COUNT(*) >= ?", [*names, count])}
     finally:
         conn.close()
     return [d for d in dirs if d.name in found][:limit]
@@ -157,6 +163,25 @@ def recent_rotation(dirs: list[Path]) -> tuple[list[set], list[set], list[set], 
                       for p in loaded})
         mixes.append({judge_mix_id(s) for p in loaded for s in p.get("slots") or [] if s.get("kind") == "judge"} - {None})
     return kinds, types, mixes, themes
+
+
+def due_variants(dirs: list[Path], prior_plans: tuple[Path, ...]) -> dict[str, str]:
+    def variants(slots):
+        return {(s.get("kind"), s.get("kaofa_variant")) for s in slots}
+
+    prior = {}
+    for path in prior_plans:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        prior.setdefault(plan["seed"], variants(plan["slots"]))
+    recent = list(reversed(prior.values()))
+    for directory in dirs:
+        if directory.name in prior:
+            continue
+        files = sorted(directory.glob("M0[1-4]-plan.json"))
+        if len(files) == 4:
+            recent.append(variants(s for p in files for s in json.loads(p.read_text())["slots"]))
+    return {kind: variant for kind, (variant, window) in COVERAGE_WINDOWS.items()
+            if len(recent) >= window - 1 and not any((kind, variant) in p for p in recent[:window - 1])}
 
 
 def wording(slot: dict) -> tuple:
@@ -215,22 +240,26 @@ def assign_formats(slots: list[dict], rng: random.Random, per_material: int) -> 
             slot["format_reason"] = f"{FORM_LABELS[slot['option_format']]}配额（本套非精确 {total} 道，同篇至多 {per_material} 道）"
 
 
-def ensure_typical(slots: list[dict], bases: list[str], floor: int, catalog: dict, rng: random.Random) -> None:
+def ensure_typical(slots: list[dict], bases: list[str], floor: int, catalog: dict, rng: random.Random,
+                   planned_counts: Counter | None = None, *, pinned: set[int]) -> None:
     def typical_of(slot):
         return next((v for v in kv.variants_for(slot.get("tag"), catalog)
                      if v.get("typical") and v.get("kind") == slot.get("kind") and kv._fits_material(v, slot)), None)
 
     used = {(s.get("tag"), s.get("kaofa_variant")) for s in slots if s.get("kaofa_variant")}
     have = sum(1 for s in slots if typical_of(s) and s.get("kaofa_variant") == typical_of(s)["id"])
-    candidates = [i for i, s in enumerate(slots) if s.get("kaofa_variant") and typical_of(s)
+    candidates = [i for i, s in enumerate(slots) if i not in pinned and s.get("kaofa_variant") and typical_of(s)
                   and s["kaofa_variant"] != typical_of(s)["id"] and (s.get("tag"), typical_of(s)["id"]) not in used]
     rng.shuffle(candidates)
+    if planned_counts:
+        candidates.sort(key=lambda i: planned_counts[slots[i]["tag"], typical_of(slots[i])["id"]])
     for index in candidates[:max(0, floor - have)]:
         slot, variant = slots[index], typical_of(slots[index])
         if (slot.get("tag"), variant["id"]) in used:
             continue
         used.add((slot.get("tag"), variant["id"]))
         slot.update({"kaofa_variant": variant["id"], "kaofa_variant_name": variant["name"],
+                     "kaofa_family": variant.get("family"),
                      "brief": (bases[index] + "；" if bases[index] else "") + kv.variant_brief(variant),
                      "variant_reason": "典型考法保底"})
         slot.pop("kaofa_need", None)
@@ -306,24 +335,27 @@ def mark_reasons(slots: list[dict], recent_kinds: list, kind_boost: dict, varian
 
 def build_blueprint(*, seed: str, tier: str = "mid", overrides: dict | None = None, adaptive: dict | None = None,
                     output_dir: Path = PAPER_DIR, db: Path = DB, catalog: dict | None = None,
-                    ledger: Path | None = None, today: dt.date | None = None) -> dict:
+                    ledger: Path | None = None, today: dt.date | None = None,
+                    planned_counts: Counter | None = None, prior_plans: tuple[Path, ...] = ()) -> dict:
     started = time.monotonic()
     adaptive = adaptive or {"kind_boost": {}, "variant_boost": {}, "mix_boost": {}}
     catalog = kv.load_catalog() if catalog is None else catalog
     used = kv.usage(ledger, today)
-    rotation = imported_dirs(output_dir, db, max(ROTATION_PAPERS, THEME_PAPERS))
-    recent_kinds, recent_types, recent_mixes, recent_themes = recent_rotation(rotation)
+    rotation = imported_dirs(output_dir, db, max(n for _, n in COVERAGE_WINDOWS.values()) - 1, count=20)
+    recent_kinds, recent_types, recent_mixes, recent_themes = recent_rotation(rotation[:THEME_PAPERS])
+    required = due_variants(rotation, prior_plans)
     for level_index, level in enumerate(LEVELS):
         for attempt in range(ATTEMPTS_PER_LEVEL):
             key = f"{seed}:{level_index}:{attempt}"
             rng = random.Random(key)
             types, slots = gd_rotating_paper(tier, rng, recent_kinds, recent_types, adaptive.get("kind_boost"),
-                                             recent_mixes, adaptive.get("mix_boost"))
+                                             recent_mixes, adaptive.get("mix_boost"), required_variants=required)
             slots = apply_difficulty_overrides(slots, overrides or {})
             bases = [str(s.get("brief") or "").strip() for s in slots]
+            pinned = {i for i, s in enumerate(slots) if s.get("kaofa_variant")}
             slots = kv.assign_ziliao_variants(slots, seed=key, catalog=catalog, ledger=ledger, today=today,
-                                              boost=adaptive.get("variant_boost"))
-            ensure_typical(slots, bases, level["typical"], catalog, rng)
+                                              boost=adaptive.get("variant_boost"), planned_counts=planned_counts)
+            ensure_typical(slots, bases, level["typical"], catalog, rng, planned_counts, pinned=pinned)
             mark_reasons(slots, recent_kinds, adaptive.get("kind_boost") or {}, adaptive.get("variant_boost") or {},
                          used, catalog)
             assign_formats(slots, rng, level["per_material"])

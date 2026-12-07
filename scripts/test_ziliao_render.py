@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import re
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image, ImageDraw
@@ -26,7 +27,7 @@ assert Image.open(table).getpixel((2, 2)) == BG
 patterned = tmp / "pie-patterns.png"
 render_pie("", [("甲", 40), ("乙", 25), ("丙", 20), ("丁", 15)], patterned, show_values=False)
 pie_img = Image.open(patterned).convert("RGB")
-box, pad_top = 220, 16
+box, pad_top = 400, 20
 x0, y0 = (pie_img.width - box) // 2, pad_top
 circle_colors = {pie_img.getpixel((x, y)) for y in range(y0, y0 + box) for x in range(x0, x0 + box)}
 assert circle_colors <= {INK, BG}, circle_colors
@@ -92,7 +93,7 @@ long_bars = tmp / "long-labels.png"
 with patch.object(ImageDraw.ImageDraw, "text", record_text):
     render_bars("图3 测试", "亿元", ["一般贸易", "加工贸易", "保税物流", "跨境电商网购保税", "保税研发与维修", "其他"],
                 [("2023年", [816.9, 372.45, 168.74, 54.63, 28.16, 13.85])], long_bars)
-labels = [(text, box) for text, box in drawn if box[0] >= 64 and 320 < box[1] < Image.open(long_bars).height - 28]
+labels = [(text, box) for text, box in drawn if text not in {"图3 测试", "亿元", "2023年"} and not re.fullmatch(r"[-+0-9.e]+", text)]
 assert "".join(text for text, _ in labels) == "一般贸易加工贸易保税物流跨境电商网购保税保税研发与维修其他"
 for i, (_, a) in enumerate(labels):
     for _, b in labels[i + 1:]:
@@ -116,7 +117,8 @@ drawn.clear()
 with patch.object(ImageDraw.ImageDraw, "text", record_text):
     render_table("长表头测试", wide_headers, [["珠三角九市合计", "71683", "86080.0", "5184.2", "3984.8", "10.3", "304000"]], wide_table)
 assert Image.open(wide_table).width <= 1024
-assert "".join(text for text, _ in drawn[1:]).startswith("".join(wide_headers))
+assert all(header in "".join(text for text, _ in drawn[1:]) for header in wide_headers)
+assert all(str(v) in [text for text, _ in drawn] for v in ["71683", "86080.0", "5184.2", "3984.8", "10.3", "304000"])
 for i, (_, a) in enumerate(drawn):
     for _, b in drawn[i + 1:]:
         assert a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1], (a, b)
@@ -158,14 +160,16 @@ def _is_marker(call):
 def _render_line_chart(name, series):
     render_calls.clear()
     path = tmp / name
-    with patch.object(ImageDraw.ImageDraw, "line", _spy("line", _original_draws[0])), \
+    drawn.clear()
+    with patch.object(ImageDraw.ImageDraw, "text", record_text), \
+            patch.object(ImageDraw.ImageDraw, "line", _spy("line", _original_draws[0])), \
             patch.object(ImageDraw.ImageDraw, "ellipse", _spy("ellipse", _original_draws[1])), \
             patch.object(ImageDraw.ImageDraw, "rectangle", _spy("rectangle", _original_draws[2])), \
             patch.object(ImageDraw.ImageDraw, "polygon", _spy("polygon", _original_draws[3])):
         render_bars("图4 测试", "亿千瓦时", ["2024年", "2025年"], series, path, kind="line")
-    height = Image.open(path).height
-    plot = [c for c in render_calls if max(p[1] for p in _points(c[1])) < height - 40]
-    legend = [c for c in render_calls if min(p[1] for p in _points(c[1])) > height - 40]
+    legend_y = min(box[1] for text, box in drawn if text in {name for name, _ in series})
+    plot = [c for c in render_calls if max(p[1] for p in _points(c[1])) < legend_y]
+    legend = [c for c in render_calls if min(p[1] for p in _points(c[1])) >= legend_y]
     return plot, legend
 
 
@@ -177,7 +181,8 @@ def _legend_pairs(legend_calls):
     for swatch in swatches:
         left, right = sorted((min(p[0] for p in _points(swatch[1])), max(p[0] for p in _points(swatch[1]))))
         inside = [m for m in markers
-                  if left <= (min(p[0] for p in _points(m[1])) + max(p[0] for p in _points(m[1]))) / 2 <= right]
+                  if left <= (min(p[0] for p in _points(m[1])) + max(p[0] for p in _points(m[1]))) / 2 <= right
+                  and abs(sum(p[1] for p in _points(m[1])) / len(_points(m[1])) - _points(swatch[1])[0][1]) < 8]
         pairs.append(inside)
     return pairs
 
@@ -207,5 +212,73 @@ try:
     raise AssertionError("line charts with five series should be rejected")
 except ValueError as exc:
     assert "系列" in str(exc)
+
+# Narrow-screen regression: measure the fonts actually drawn, not copied constants.
+# Material images also have a 480px height cap; options have a 320px cap.
+def check_narrow(name, render, max_height=480):
+    records = []
+    def capture(draw, xy, text, *args, **kwargs):
+        records.append((text, kwargs["font"].size,
+                        draw.textbbox(xy, text, font=kwargs["font"], anchor=kwargs.get("anchor"))))
+        return original_text(draw, xy, text, *args, **kwargs)
+    path = tmp / name
+    with patch.object(ImageDraw.ImageDraw, "text", capture):
+        render(path)
+    with Image.open(path) as img:
+        scale = min(320 / img.width, max_height / img.height, 1)
+        assert records and min(size * scale for _, size, _ in records) >= 12, (name, img.size)
+        for text, _, box in records:
+            assert 0 <= box[0] < box[2] <= img.width and 0 <= box[1] < box[3] <= img.height, (name, text, box)
+        img.resize((round(img.width * scale), round(img.height * scale)), Image.Resampling.LANCZOS).save(
+            tmp / name.replace(".png", "-320.png"))
+    for i, (a_text, _, a) in enumerate(records):
+        for b_text, _, b in records[i + 1:]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (name, a_text, b_text, a, b)
+    return records
+
+check_narrow("blocker-line.png", lambda out: render_bars(
+    "2018—2025年广州市货物运输量", "万吨", [str(y) for y in range(2018, 2026)],
+    [("货物运输量", [84261, 86504, 88190, 90233, 92418, 95106, 97842, 100315])], out, kind="line"))
+check_narrow("blocker-bars.png", lambda out: render_bars(
+    "2020—2025年佛山市城市公共交通客运量", "万人次", [str(y) for y in range(2020, 2026)],
+    [("客运量", [51204, 53184, 55723, 58441, 61309, 64127])], out))
+check_narrow("blocker-table.png", lambda out: render_table(
+    "2025年1—6月深圳市天然气产量与消费量", ["月份", "天然气产量", "天然气消费量", "消费量累计同比（%）"],
+    [["1月", "12.68", "25.31", "6.4"], ["2月", "11.92", "22.87", "5.9"],
+     ["3月", "12.05", "23.44", "6.1"], ["4月", "11.37", "21.08", "5.6"],
+     ["5月", "10.84", "19.72", "5.2"], ["6月", "11.26", "20.15", "5.8"],
+     ["1—6月", "70.12", "132.57", "5.9"]], out, "单位：万立方米", "注：数据为规模以上口径。"))
+years = [f"{year}年" for year in range(2021, 2026)]
+annual_records = check_narrow("annual-single-table.png", lambda out: render_table(
+    "广东省能耗、常住人口及GDP", ["指标", *years],
+    [["工业能耗", "16580", "16720", "16840", "16320", "16910"],
+     ["交通能耗", "4480", "4520", "4570", "4710", "4890"],
+     ["居民生活能耗", "3950", "4250", "4180", "4410", "4430"],
+     ["常住人口", "12560", "12610", "12785", "12750", "12860"],
+     ["全省总能耗", "34050", "—", "—", "36050", "37240"],
+     ["可比价GDP", "124000", "—", "—", "136000", "141600"]],
+    out, "能耗：万吨标准煤；常住人口：万人；GDP：亿元",
+    "注：2019、2020年工业能耗分别为16250、16300。—表示未列数据。"))
+year_headers = [(text, box) for text, _, box in annual_records if text in years]
+assert [text for text, _ in year_headers] == years
+assert len({box[1] for _, box in year_headers}) == 1, year_headers
+assert [text for text, _, _ in annual_records].count("指标") == 1
+
+wide_values = [str(123456789012340 + i) for i in range(6)]
+panel_records = check_narrow("table-needs-panels.png", lambda out: render_table(
+    "超宽表测试", ["指标", *[f"列{i}" for i in range(6)]], [["合计", *wide_values]], out))
+panel_text = [text for text, _, _ in panel_records]
+assert panel_text.count("指标") > 1
+assert [text for text in panel_text if text in wide_values] == wide_values
+
+check_narrow("negative.png", lambda out: render_bars("变动额", "亿元", ["甲", "乙", "丙", "丁"],
+    [("第一系列", [-20, 15, 0, 100]), ("第二系列", [-10, 20, 5, 80])], out))
+for kind in ("bars", "line"):
+    records = check_narrow("option-" + kind + ".png", lambda out: render_bars(
+        "", "", [str(y) for y in range(2020, 2026)], [("数值", [12, 8, 15, 6, 11, 9])],
+        out, kind=kind, show_values=False, compact=True), max_height=320)
+    assert [text for text, _, _ in records] == [str(y) for y in range(2020, 2026)]
+check_narrow("option-pie.png", lambda out: render_pie("", [("第一产业", 15), ("第二产业", 35),
+    ("第三产业", 50)], out, show_values=False), max_height=320)
 
 print("ok", Image.open(table).size, Image.open(bars).size, Image.open(pie).size)

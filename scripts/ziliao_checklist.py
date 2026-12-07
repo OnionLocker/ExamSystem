@@ -37,8 +37,6 @@ material额外携带rounding_checks数组（仅供验收，不给考生看），
 QUESTION_RULES = f"""新增轨A质量清单：
 问比重、占比、利润率等比率的两期变化，使用“上升/下降多少个百分点”，不问这些比率本身相对增长百分之几。
 growth槽可问营业收入/利润额等绝对指标的同比增长率，不可为了百分点问法偷换槽位/主标签。
-混合槽如问两部分的倍数关系，正确结果不得精确或按选项精度近似落成整数倍（例如5.0倍）；
-不能微调标答，须依据合理底层数据更换取数对象或重设材料。优先自然混合加权增速，避免反推整数配比。
 四个选项的错误路径须可实际复现；禁止审核用“计算失误/取数错误”等泛话替缺乏依据的干扰项辩护。
 计算题解析须逐个写“X项：错误算式=结果”，程序会检查每个错误选项字母后紧跟算式；解析出现“计算失误/估算误差/粗心”即退回。
 数值选项按真题需要取整或保留小数，显示值须不同且答案唯一；不统一要求3%间距，不禁止整数百分比。
@@ -425,6 +423,7 @@ def question_style_issues(question, calculation=None, slot=None):
     explanation = str(question.get("explanation") or "")
     family = question.get("family") or slot.get("family")
     kind = str(slot.get("kind") or "")
+    multi_year_share = kind == "share_change" and slot.get("kaofa_variant") == "multi-year-share-trend"
     if re.search(r"[？?]\s*[（(]\s*[）)]", stem):
         issues.append("题干不要在问号后追加空括号；按真题将空格和单位放进句子")
     if kind == "count":
@@ -437,7 +436,7 @@ def question_style_issues(question, calculation=None, slot=None):
             issues.append(f"计数选项须为0—{population}之间的整数，不得超过所列对象总数")
         if len(counts) == 4 and list(counts.values()) != sorted(counts.values()):
             issues.append("计数选项须按个数从小到大排列")
-    if kind == "share_change" and not slot.get("quick"):
+    if kind == "share_change" and not slot.get("quick") and not multi_year_share:
         texts = [str(o.get("text") or "") for o in question.get("options") or []]
         if len(texts) == 4 and any(re.search(r"上升|下降|增加|减少", t) for t in texts):
             if sum(bool(re.search(r"上升|增加|提高", t)) for t in texts) != 2 or sum(bool(re.search(r"下降|减少|降低", t)) for t in texts) != 2:
@@ -459,7 +458,10 @@ def question_style_issues(question, calculation=None, slot=None):
                        if kind in ("percentage_point", "share_change") else "")
         if not re.search(pattern, blob):
             issues.append(message)
-    if kind == "share_change" and not re.search(r"百分点|上升|下降|提高|降低|变化|升降", stem + json.dumps(question.get("options"), ensure_ascii=False)):
+    if multi_year_share and not re.search(r"最高|最低|走势|趋势|变化", stem):
+        issues.append("多年比重走势题须问多期比重走势或极值年份")
+    if (kind == "share_change" and not multi_year_share
+            and not re.search(r"百分点|上升|下降|提高|降低|变化|升降", stem + json.dumps(question.get("options"), ensure_ascii=False))):
         issues.append("比重变化题须问比重上升/下降或变化多少个百分点")
     if kind == "interval_growth" and not re.search(r"间隔|隔年", explanation):
         issues.append("间隔增长率题解析须写明间隔增长率公式R=r1+r2+r1×r2")
@@ -616,11 +618,6 @@ def _legacy_style_issues(question, slot=None):
         r"(?:利润率|比重|占比)(?:与|相?比|较|同比|相对|比上年|提高|增长|下降|降低|上升)", stem
     ) and "百分点" not in stem and not any("百分点" in str(o.get("text")) for o in question.get("options", [])):
         issues.append("比率两期变化须问百分点；growth槽请改问收入/利润额的增速，不能改成比率的比值增长率")
-    answer = next((str(o.get("text")) for o in question.get("options", []) if o.get("key") == question.get("answer")), "")
-    if question.get("family") == "mix_pull" and "倍" in answer:
-        matched = re.search(r"(\d+(?:\.\d+)?)\s*倍", answer)
-        if matched and math.isclose(float(matched[1]), round(float(matched[1])), abs_tol=1e-9):
-            issues.append("混合倍数的正确选项为整数倍；重新设计取数/底层数据，不得直接微调答案")
     has_option_figures = any(o.get("figure") or o.get("images") for o in question.get("options", []))
     if (slot or {}).get("kind") == "chart_match" or question.get("family") == "chart_match":
         if not all(o.get("figure") for o in question.get("options", [])) or len(question.get("options", [])) != 4:

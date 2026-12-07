@@ -4,6 +4,50 @@
 
 const OPTION_LABEL = /(?:\*\*)?([A-D])(?:[.．、])(?:\*\*)?(?:[ \t]+|(?=[\u4e00-\u9fff]))/g;
 
+// 只修复明确的材料章节；讲解和代码块不套卡片，不改写任何材料文字。
+export function remarkMaterialCards() {
+  const textOf = (node) => node.value ?? (node.children || []).map(textOf).join('');
+  const titleOf = (node) => textOf(node).replace(/^\d+\s*[·.．、]\s*/, '').trim();
+  const isHeading = (node) => node?.type === 'heading' && node.depth <= 3;
+  const isMaterial = (node) => isHeading(node) && (
+    /^(?:材料|给定材料|给定资料|阅读材料|申论材料|资料)(?:\s*[\d一二三四五六七八九十]+)?(?:$|[ ·：:])/.test(titleOf(node))
+    || /材料\s*\d+$/.test(titleOf(node))
+  );
+  return (tree) => {
+    const nodes = tree.children;
+    for (let i = 0; i < nodes.length; i += 1) {
+      if (!isHeading(nodes[i])) continue;
+      let materialAt = i;
+      if (/^(?:题目|题干|问题)$/.test(titleOf(nodes[i]))) {
+        materialAt += 1;
+        while (materialAt < nodes.length && !isHeading(nodes[materialAt])) materialAt += 1;
+      }
+      if (!isMaterial(nodes[materialAt])) continue;
+      const heading = nodes[materialAt];
+      heading.depth = 3;
+      heading.data = { ...heading.data, hProperties: { ...heading.data?.hProperties, 'data-material-card': 'true' } };
+      let end = materialAt + 1;
+      if (nodes[end]?.type === 'blockquote') end += 1;
+      else while (end < nodes.length && !isHeading(nodes[end]) && nodes[end].type !== 'thematicBreak') end += 1;
+      const body = nodes.slice(i + 1, materialAt).filter((node) => node.type !== 'thematicBreak')
+        .concat(nodes.slice(materialAt + 1, end))
+        .flatMap((node) => node.type === 'blockquote' ? node.children : [node]);
+      if (body.length) nodes.splice(i, end - i, heading, { type: 'blockquote', children: body });
+    }
+    let cardNumber = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const heading = nodes[i];
+      if (heading.type !== 'heading' || heading.depth !== 3 || nodes[i + 1]?.type !== 'blockquote') continue;
+      cardNumber += 1;
+      const properties = heading.data?.hProperties || {};
+      if (properties['data-material-card'] && !/^\d+\s*[·.．、]/.test(textOf(heading))) {
+        heading.children.unshift({ type: 'text', value: `${String(cardNumber).padStart(2, '0')} · ` });
+      }
+      heading.data = { ...heading.data, hProperties: { ...properties, 'data-scratch-card': 'true' } };
+    }
+  };
+}
+
 const PROMPT = /(?:由此可以推出|由此可知|可以推出的是|无法推出的是|不能推出的是|根据以上(?:资料|材料)|根据上述(?:资料|材料)|能够从上述资料中推出的是|填入画横线部分最恰当的一项是|应填入画横线部分最恰当的一项是|下列哪个正确|下列(?:说法|选项)?(?:中)?(?:正确|错误|不正确)的是|以下(?:选项)?(?:如果为真，)?最(?:能|不能)[^。：:]{0,24}|最能削弱|最能加强)[:：]?/g;
 
 function optionMatches(text) {

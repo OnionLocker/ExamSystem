@@ -6,6 +6,10 @@
 
 出题 = DSH 写题；脚本只做三件事：**出蓝图、机械校验、签发入库**。
 
+**资料分析当前流程（r9）**：必读 [dsh-ziliao.md](dsh-ziliao.md)。接单会话直接协调，共用容量队列按篇滚动写审；四篇各自联合设计材料与五题后直接成稿，取消固定草案等待；kit后一次替换静态前缀为r9实际短卡并保留动态后缀。依终稿最短解、首期边界及完整解析验收，按第6节局部重审与维护待审集合。下文十一、十二节是历史实测，其中旧套长层级、手工派整卷审核及旧难度口径不能覆盖本版；不得复制旧BRIEF作为当前规范。
+
+**新逻辑批次当前流程（r9）**：以[dsh-logic.md](dsh-logic.md)第0—3节为准。协调者轻规划，作者并行设计关系与选项；完整卷balance/claims/kit后由`logic_review_round.py prepare`生成实际派发集合，独立两审后collect归并原证据，再check/import。返修沿原plan和当前轮自动按角色裁切/复用，最多一次修复＋一次重设计。下文旧作者代写、answers/items简化字段、三审、手工组装、分片提前送审、仅重派考官等历史说明不适用于新逻辑。
+
 ## 一、六步流程
 
 | 步 | 做什么 | 命令 / 产物 |
@@ -14,7 +18,7 @@
 | 2 | 我按槽位写题 | `questions.json`（题干/选项/答案/解析/theme_meta，演绎题另带 `formal`） |
 | 3 | 机械预检 | `--dsh-claims questions.json` → `precheck.ok`、每题 claims 条数 |
 | 4 | 独立双审 | 盲解子 agent（只给题干选项）+ 考官子 agent（题干答案解析 + claims） |
-| 5 | 拼证据 | `scripts/dsh_review_assemble.py` → `review.json` |
+| 5 | 拼证据 | 按当前模块审核包归并；新逻辑用round collect，禁止旧组装器补字段 |
 | 6 | 过闸入库 | `--dsh-check review.json` → `--dsh-import review.json`（同一批次号） |
 
 ## 二、第 1 步：蓝图与主题
@@ -50,6 +54,8 @@
 
 ## 五、第 4 步：两个子 agent（必须独立）
 
+以下简化格式为历史记录。新逻辑只填当前kit的questions模板，不使用本节answers/items格式；派发按dsh-logic第2节。
+
 **盲解**：只给 `[{"no","stem","options"}]`，不给答案、解析、难度。
 要它返回 `{"answers":[{"no","answer","steps","actual_difficulty","difficulty_reason"}]}`；
 双解写 `MULTI`、条件不足写 `UNSOLVABLE`。
@@ -65,9 +71,9 @@
 
 **分组与派发（2026-11-06 改）**：盲解 15 题/组、考官 8 题/组、核查官 15 题/组；**言语只给「有断言」的题派核查官**，
 15 题一批通常只有 2–4 道填空题带断言，核查官就只审这几道——原来按组一刀切派出去，收回的是空数组。
-判断推理的核查官还要给 `question_check`，断言为空也必须派。
+旧冻结三审判断包的核查官负责question_check；新逻辑两审由考官完成同一核查，断言为空仍检题面，formal演绎按实际模板。
 
-**写一批派一批**：不要 15 题全写完才开审。写满 5–8 题就取一次 claims、派一组审，
+**历史记录，不适用于新逻辑的完整送审屏障**：不要 15 题全写完才开审。写满 5–8 题就取一次 claims、派一组审，
 后面几题在审的时候继续写。总耗时≈写作时间 + 最后一组审核，而不是两者相加。
 
 ## 六、第 5 步：拼证据
@@ -80,7 +86,7 @@ python3 scripts/quiz_lite.py --module 言语理解与表达 --blueprint @bp.json
 python3 scripts/dsh_kit.py assemble <kit目录>               # 读各组 *.out.json → review.json
 ```
 
-判断推理这类没有额外证据字段的模块，才用旧脚本：
+以下仅保留旧判断推理组装记录；新逻辑用round collect调用现有assemble，不执行下列旧脚本代填证据：
 
 ```bash
 python3 scripts/dsh_review_assemble.py \
@@ -105,6 +111,8 @@ python3 scripts/quiz_lite.py --module <模块> --blueprint @bp.json \
 - 已入库的批次号不能重复导入；要替换须先删该批次（删前把 `questions` 行备份）。
 
 ## 八、改题与重审
+
+新逻辑完整执行dsh-logic第3节；下面的仅重派考官流程为旧记录，不用于新批次。
 
 - 考官 REJECT → 改题面或解析 → 重跑 `--dsh-claims` → 只把**改动过的题**重新派考官复核 →
   合并回 `exam.json` 再拼一次证据。没改的题沿用原结论。
@@ -170,7 +178,10 @@ python3 scripts/quiz_lite.py --module <模块> --blueprint @bp.json \
 - `{relation:"before", sentences:"①④", excluded_options:["B"]}`
 - `{relation:"last", sentences:"②", excluded_options:["D"]}`
 
-另外两条机械限制：正确项不能是 ①②③④ 自然顺序（会被判可盲猜）；每个圈号必须是完整句，不能以逗号结尾。
+另外三条机械限制：正确项不能是 ①②③④ 自然顺序（会被判可盲猜）；每个圈号必须是完整句，不能以逗号结尾；
+句群体量要够真题标准——**4 句须 ≥175 字**（对标 2024 县级 Q25 的 179 字长句写法），**6 句须 ≥220 字**（真题 247–335 字），
+5 句按 200 字。低于下限会被 `order_form_issues` 以「低于真题体量下限」退回：四句短句拼起来，选项往往只剩首尾两个排除点，
+35 秒就能做完，难度会塌（2026-11-06 那套第 15 题 4 句 159 字就是这样漏过去的）。
 
 ### 10.5 新子考点要登记
 
@@ -226,9 +237,10 @@ python3 scripts/ziliao_dsh_paper.py import --dir <批次目录>                 
 ### 11.2 蓝图给的东西比想象的多
 
 `plan` 落 `M01..M04-plan.json`，每篇含 `format / figure_kind / reading_profile / theme / slots[5]`。
-每个 slot 带 `kind`、`family`、`kaofa_variant`、`option_format`、`judge_stem`、`judge_form`、**`answer_key`**。
-`answer_key` 是预分配的答案字母（四篇合计 5/5/5/5）；**但 DSH 路径没有程序校验它**——
-模型路径有 `redistribute_answers`，DSH 路径没有。不照它写，只有整卷 `spread<5` 兜底。
+当前作者计划的 slot 保留 `kind`、`family`、`kaofa_variant`、`option_format`、`judge_stem`、`judge_form` 等命题要求，
+不含 `answer_key`。预分配字母仅保留在原始 `paper-blueprint.json`，不作为 DSH 作者的选项编排要求；
+按题意和数值顺序排选项，不为字母分布修改材料或数值，整卷仍检查 `spread<5`。
+本节历史批次曾把 `answer_key` 传给作者；新批次按 [dsh-ziliao.md](dsh-ziliao.md) 执行。
 
 ### 11.3 机械校验挡什么、不挡什么
 
@@ -301,7 +313,7 @@ python3 scripts/ziliao_dsh_paper.py assemble --dir <批次>               # 4 �
 
 ### 12.2 单篇流程（每个作者 agent 照这个做）
 
-1. 读 `BRIEF.md` + `M0x-plan.json`（槽位、`answer_key`、`judge_stem` 都在里面）
+1. 读 `BRIEF.md` + `M0x-plan.json`（当前作者计划含槽位与 `judge_stem`，不含预分配答案字母；新批次执行 [dsh-ziliao.md](dsh-ziliao.md)）
 2. 写 `papers/M0x.json`：1 材料 + 5 题 + 5 组验算
 3. `check --paper M0x` 改到 `passed:true`（本轮 4 篇：2 篇首轮过，M02 改 1 轮算式精度，M04 改 1 轮题干措辞）
 4. `kit --fragment papers/M0x.json --out kit_M0x` 生成审核卡
@@ -364,7 +376,7 @@ python3 scripts/ziliao_dsh_paper.py assemble --dir <批次>               # 4 �
 
 ### 13.2 数量的三个结构性约束
 
-- **答案字母没有预分配**：不像资料有 `answer_key`，数量必须在派审**之前**跑 `--balance-options`，
+- **答案字母没有预分配**：数量必须在派审**之前**跑 `--balance-options`，
   它会打散选项并同步改写解析里的字母引用；解析里不要用「A项」指代。
 - **概率题选项必须是 `$...$` 里的最简分数**，写百分数或小数点会被 `probability_format_issues` 退回。
   根号、乘方同理，裸写会被判格式不合格。
@@ -388,13 +400,16 @@ python3 scripts/ziliao_dsh_paper.py assemble --dir <批次>               # 4 �
 
 ### 13.4 下次跑数量的检查清单
 
+当前命题与实质验收以[dsh-quantity.md](dsh-quantity.md)的`gd-quantity-quality-20261113-r4`为准；下文实测轮次、旧卡和档位不能直接复用。
+
 1. `plan --plan-only` 后**逐条读 brief**，确认每题的「考法变式」描述的是它自己的动作，不是参照题的动作；
 2. 作者写完先跑 `--dsh-claims` 看 `precheck`（撞题、字数、概率格式都在这一步拦）；
-3. `--dsh-kit` 生成后打开考官模板，确认有 `quantity_check` 九项；
-4. 盲解与键定不一致时，先重派盲解（可能是它算错），再考虑改题；
-5. **数字推理放宽、数学运算仍严**：数字推理近三年没出现的考法（如多级数列）会借同类数列真题锚难度与结构
-   （`reference_scope=family`），不再让 `plan-only` 直接失败；数学运算选到没有参照的考点（溶液、分段计算、
-   钟表、牛吃草、数列问题）仍然报错，0.6 秒返回、不烧模型。
+3. `--dsh-kit` 生成后核对原模板字段，按dsh-quantity第2节替换实际角色块与冲突难度句；入库前按第3节核对错项落点、跨角色算式和正式历史题对；
+4. 仅盲解与标答不一致时按agent-mode原裁决流程；其他证据矛盾交原负责角色复核，内容缺陷回设计，不重派盲解试到与标答一致；
+5. **无参照不再拦整批（2026-11-08 改）**：数字推理近三年没出现的考法借同类数列真题锚难度与结构
+   （`reference_scope=family`）；数学运算的延伸考法（溶液、分段计算、钟表、牛吃草、数列问题等）没有同考点真题，
+   记 `reference_scope=none` 照常出题，按知识点页示例与广东常规 easy/mid 难度命题，考官 `quantity_check.reference_id` 留空。
+   只有没带 `reference_scope` 字段的冻结旧批次缺参照时才仍然报错。
 
 ### 13.5 第二次实测（同日，`20261106_dsh_shuliang_02`）：10 分钟入库
 

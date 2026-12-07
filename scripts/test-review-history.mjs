@@ -71,6 +71,6 @@ for (const part of ['### 本场结语', '#### 学情对照', '#### 主要问题'
   assert.ok(closingRule.includes(part), part);
 }
 assert.ok(!closingRule.includes('#### 做得不好的'));
-assert.equal(chatSource.match(/^\s+CLOSING_RULE,\n\s+STRICT_RULE,$/gm)?.length, 3);  // 练题、录屏、上传三种复盘共用
+assert.equal(chatSource.match(/^\s+CLOSING_RULE,\n\s+STRICT_RULE,$/gm)?.length, 2);  // AI 练题和上传复盘共用，旧录屏报告仍可作为历史证据
 
 console.log('review history ok');

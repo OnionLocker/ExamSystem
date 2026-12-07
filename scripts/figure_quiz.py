@@ -108,7 +108,7 @@ def plan(args) -> tuple[str, list[dict]]:
         if isinstance(count, bool) or not isinstance(count, int) or count < 1:
             raise ValueError("槽位 count 须为正整数")
         if difficulty not in (None, "", "auto", *TIERS):
-            raise ValueError("difficulty 须为 easy / mid / hard / auto")
+            raise ValueError("图形推理 difficulty 须为 easy / mid / auto；hard 已停用")
         title = scope_title(tag, fams)
         offset = index
         for k in range(count):
@@ -212,6 +212,7 @@ def write_manifest(batch_dir: Path, batch_id: str, source: str, slots: list[dict
         "generation": {
             "style_marker": "GONGKAO-STYLE-v1",
             "pipeline": "figure_quiz",
+            "difficulty_policy": "gd-figure-two-tier-v1",
             "figure_version": FIGURE_VERSION,
             "requested_scope": scope,
             "batch_constraints": {
@@ -378,7 +379,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--count", type=int)
     parser.add_argument("--blueprint", help='{"slots":[{"tag":"...","count":3,"difficulty":"mid"}]}，内联 JSON 或 @路径')
     parser.add_argument("--batch-id", required=True)
-    parser.add_argument("--difficulty", choices=["easy", "mid", "hard", "auto"])
+    parser.add_argument("--difficulty", choices=["easy", "mid", "auto"])
     parser.add_argument("--rounds", type=int, default=3, help="兼容 quiz_lite 参数，程序出图不用")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "data" / "hermes-batches")
     parser.add_argument("--db", type=Path, default=DB)

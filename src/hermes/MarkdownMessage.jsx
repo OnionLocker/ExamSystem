@@ -4,7 +4,7 @@
 //   remark-gfm    表格 / 删除线 / 任务列表
 //   remark-math + rehype-katex   LaTeX 公式（数资、资料分析必需）
 //   highlight.js  代码块高亮
-import { normalizeDisplayMath, normalizeOriginalQuestionOptions, repairMaterialCharts } from './reviewFormat.js';
+import { normalizeDisplayMath, normalizeOriginalQuestionOptions, remarkMaterialCards, repairMaterialCharts } from './reviewFormat.js';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -15,7 +15,6 @@ import hljs from 'highlight.js/lib/common';
 import { Check, Copy, FileImage, Loader2 } from 'lucide-react';
 import { api } from '../api.js';
 import DraftFloater from './DraftFloater.jsx';
-import ReviewScratch, { ScratchTools } from './ReviewScratch.jsx';
 
 import { findKnowledgeTarget, openKnowledge } from '../knowledge/nav.js';
 
@@ -260,7 +259,7 @@ const QuestionHeading = ({
   const loading = mapLoading || (Boolean(draft) && draftLoadingNumber === questionNumber);
 
   return (
-    <h3 className="relative z-30 mt-3 mb-1.5 flex items-center gap-2 text-[0.933em] font-black tracking-tight">
+    <h3 className="mt-3 mb-1.5 flex items-center gap-2 text-[0.933em] font-black tracking-tight">
       <span className="min-w-0 flex-1">
         {hit ? (
           <button
@@ -282,7 +281,6 @@ const QuestionHeading = ({
           onOpen={onOpenDraft}
         />
       )}
-      <ScratchTools questionNumber={questionNumber} />
     </h3>
   );
 };
@@ -402,7 +400,6 @@ const Caret = () => (
 const MarkdownMessage = memo(function MarkdownMessage({
   content,
   streaming,
-  scratchId,
   practiceSessionId,
   draftQuestions: draftQuestionsProp,
   activeDraftNumber: activeDraftNumberProp,
@@ -442,10 +439,9 @@ const MarkdownMessage = memo(function MarkdownMessage({
 
   return (
     <>
-      <ReviewScratch storageKey={scratchId} enabled={Boolean(scratchId) && !streaming}>
         <div className="katex-inline-host text-[1em] text-[#1a1a1a] break-words">
           <ReactMarkdown
-            remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
+            remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath, remarkMaterialCards]}
             rehypePlugins={[[rehypeRaw], [rehypeKatex, KATEX_OPTIONS]]}
             components={renderedComponents}
           >
@@ -453,7 +449,6 @@ const MarkdownMessage = memo(function MarkdownMessage({
           </ReactMarkdown>
           {streaming && <Caret />}
         </div>
-      </ReviewScratch>
       {!onOpenDraftProp && own.panel && (
         <DraftFloater
           questionNumber={own.panel.questionNumber}

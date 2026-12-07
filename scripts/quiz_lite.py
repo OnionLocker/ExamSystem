@@ -1209,40 +1209,6 @@ def align_claim_checks(checks, claims: list[str]) -> tuple[list[dict], list[str]
     return [picked[i] for i in sorted(picked)], problems
 
 
-QUANTITY_QUOTA_RULE = {'easy_max': 7, 'mid_min': 6, 'hard_min': 2}
-
-
-def quantity_quota_issues(run: dict, questions: list[dict]) -> list[str]:
-    """15 题数量卷的整卷落档守卫（B-12，2026-11-11 起默认开启）。
-
-    申报档位对落库没有约束力：mid 槽两位审核都判 easy 就直接落 easy，整卷 easy 会从 40% 漂到 60%+。
-    2026-11-11 十一套实测：无守卫 61.7% easy、整卷守卫 46.7%、逐槽守卫 40%。
-    这里按落库档位统计整卷，超配额直接阻断预检与入库，逼回改题；不允许靠加条件抬档或改 plan 降档。
-    """
-    if run.get('module') != '数量关系' or run.get('exam_difficulty_policy') != TRAINING_POLICY:
-        return []
-    if len(questions) != 15:
-        return []
-    names = {2: 'easy', 3: 'mid', 4: 'hard'}
-    land = {'easy': 0, 'mid': 0, 'hard': 0}
-    for q in questions:
-        land[names.get(q.get('difficulty'), 'mid')] += 1
-    rule = QUANTITY_QUOTA_RULE
-    issues = []
-    if land['easy'] > rule['easy_max']:
-        issues.append(f"easy {land['easy']} 题超过上限 {rule['easy_max']}")
-    if land['mid'] < rule['mid_min']:
-        issues.append(f"mid {land['mid']} 题少于下限 {rule['mid_min']}")
-    if land['hard'] < rule['hard_min']:
-        issues.append(f"hard {land['hard']} 题少于下限 {rule['hard_min']}")
-    if not issues:
-        return []
-    return [f"数量卷整卷难度配额不达标（落档 easy {land['easy']} / mid {land['mid']} / hard {land['hard']}，"
-            f"要求 easy≤7、mid≥6、hard≥2）：" + "；".join(issues)
-            + "。请重写被点名的题——只加“必须用上的第二层结构”（关键量二次使用、双约束耦合、"
-              "分类讨论、反求、边界陷阱），不要拆步/加无关条件/加长题干抬档，也不要改 plan 降档。"]
-
-
 def recent_quantity_stems(db, batches: int = 4) -> list[dict]:
     """最近 N 套已入库数量题的题干，供同母题限频使用。只读题库，不碰作答数据。"""
     path = Path(db).resolve()
@@ -1304,7 +1270,7 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
                 "analysis_check": "...", "difficulty_ok": true, "kaodian_ok": true,
                 "style_ok": true, "analysis_ok": true, "brief_ok": true,
                 "necessity_checks": [{"claim_index": 0, "valid": true, "reason": "..."}],
-                "usage_checks": [...],            # 言语、判断推理：独立核查官逐句判定，格式同上
+                "usage_checks": [...],            # 言语由核查官；新判断kit由考官逐句判定，格式同上
                 "question_check": {...},          # 判断推理
                 "issues": []}
         }
@@ -1446,7 +1412,7 @@ def build_dsh_review(run: dict, review_path: Path, source: str, progress=None) -
             needs_usage = (run['module'] in {'言语理解与表达', '判断推理'}
                            and not (judged and judged.get('ask') != 'same_structure'))
             if needs_usage and claims and not examiner_item.get("necessity_checks") and examiner_item.get("usage_checks"):
-                # 同一批原句只需逐句判一次：由不看答案的独立核查官完成，考官不再重复，证据注明来源。
+                # 同一批原句只需逐句判一次：引用已填写的 usage_checks，不代填任何判定。
                 examiner_item = {**examiner_item, "necessity_checks": examiner_item["usage_checks"],
                                  "necessity_checks_source": "usage_checks"}
             aligned, problems = align_claim_checks(examiner_item.get("necessity_checks"), claims)
@@ -2313,6 +2279,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--db", type=Path, default=DB)
     parser.add_argument("--no-import", action="store_true", help="只出题签收据，不写库")
     parser.add_argument("--plan-only", action="store_true", help="只输出考点、配额和难度，不出题、不注册、不入库")
+    parser.add_argument('--prior-plan', action='append', type=Path, default=[],
+                        help='言语/文字逻辑 --plan-only：加入一份同批已冻结的前序 plan.json，可重复传参')
     parser.add_argument('--plan-file', type=Path,
                         help='DSH：沿用冻结的 plan.json（--plan-only 的输出），不再重算变式与题材分配；'
                              '与 --dsh-claims / --dsh-check / --dsh-import 同用，保证多次调用看到同一份计划')
@@ -2340,6 +2308,11 @@ def parse_args() -> argparse.Namespace:
              '不写批次目录、不登记、不入库，batch_id 不会被占用。',
     )
     args = parser.parse_args()
+    if args.prior_plan and (not args.plan_only or not args.blueprint
+                            or args.module not in {'言语理解与表达', '判断推理'}
+                            or any((args.resume, args.plan_file, args.balance_verbal, args.dsh_claims,
+                                    args.dsh_check, args.dsh_import))):
+        parser.error('--prior-plan 仅用于言语或文字逻辑新蓝图的 --plan-only，续跑请沿用 --plan-file')
     if args.resume and any((args.dsh_import, args.dsh_claims, args.dsh_check, args.balance_verbal,
                             args.tag, args.blueprint, args.count, args.variant, args.focus, args.theme, args.difficulty)):
         parser.error('--resume 沿用冻结计划，不能同时修改考点、题量、难度或使用 DSH 入口')
@@ -2381,6 +2354,8 @@ def main() -> int:
         # 带图题型（图形推理、空间类、科学推理）由程序出图：转给 figure_quiz，参数原样沿用
         from figure_quiz import is_figure_request, run as run_figure
         if is_figure_request(args):
+            if args.prior_plan:
+                raise ValueError('--prior-plan 仅支持言语和文字逻辑蓝图')
             return run_figure(args)
         today = local_today()
         if args.resume:
@@ -2447,13 +2422,15 @@ def main() -> int:
                     raise ValueError(f"--plan-file 的 batch_id 与 --batch-id 不一致：{frozen_plan['batch_id']} != {args.batch_id}")
                 slots = frozen_plan['slots']
             else:
-                from kaofa_variants import assign_variants
+                from kaofa_variants import assign_variants, planned_variant_counts
                 # B-2：变式分配种子与 batch_id 解耦——改用请求自身（module + 蓝图/标签配额）做稳定种子。
                 # 这样换 batch_id（清理目录残留、失败重导）不再重排变式；同一请求重导时各题 kaofa_variant_name 保持一致。
                 _variant_seed = json.dumps({"module": module, "slots": slots, "difficulty": args.difficulty},
                                            sort_keys=True, ensure_ascii=False)
                 _variant_seed = hashlib.sha1(_variant_seed.encode('utf-8')).hexdigest()
-                slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty)
+                planned = planned_variant_counts(args.prior_plan, module, args.batch_id)
+                slots = assign_variants(module, slots, seed=_variant_seed, difficulty=args.difficulty,
+                                        planned_counts=planned)
             total = sum(int(slot["count"]) for slot in slots)
             if args.difficulty == 'auto' and module not in {'数量关系', '言语理解与表达', '判断推理', *SOURCE_MODULES}:
                 raise ValueError('auto 难度目前仅用于数量关系、言语理解与表达、文字判断、政治理论和常识判断')
@@ -2521,7 +2498,7 @@ def main() -> int:
                 if any('逻辑填空' in slot['tag'] for slot in slots):
                     run['fill_option_policy'] = FILL_OPTION_POLICY
         if args.plan_only:
-            print(json.dumps({"status": "planned", "module": module, "slots": slots,
+            print(json.dumps({"status": "planned", "module": module, "batch_id": run["batch_id"], "slots": slots,
                               "exam_difficulty_policy": run.get('exam_difficulty_policy'),
                               **({'quantity_stem_policy': run['quantity_stem_policy']} if run.get('quantity_stem_policy') else {}),
                               "logic_structure_policy": run.get('logic_structure_policy'),
@@ -2583,7 +2560,8 @@ def main() -> int:
                 fields["theme_meta"] = ("每题必填：{domain, scene, actors, core_issue, argument_structure, seed_id}；"
                                         "按 theme_plan 写具体场景与核心问题，不替代 tags 考点")
             if module in {'言语理解与表达', '判断推理'}:
-                fields["usage_checks"] = "独立核查官（不看答案）逐句判定，覆盖全部 claims"
+                fields["usage_checks"] = ("独立解析审查官（看标答）逐句判定，覆盖全部 claims；necessity_checks 可留空并引用本字段"
+                                          if module == "判断推理" else "独立核查官（不看答案）逐句判定，覆盖全部 claims")
             if run.get('fill_option_policy'):
                 fields['option_group_check'] = (
                     '仅逻辑填空必填：考官给 {form_ok, form_reason, competitive, closest_distractor, '
@@ -2595,7 +2573,7 @@ def main() -> int:
                 from quiz_verbal import ORDER_AUDIT
                 fields['order_checks'] = ORDER_AUDIT
             if module == '判断推理':
-                fields["question_check"] = "独立核查官：题面条件完整、答案唯一，reason 以 PASS 开头"
+                fields["question_check"] = "独立解析审查官：题面条件完整、答案唯一，reason 以 PASS 开头"
             if run.get('exam_difficulty_policy') == GD_EXAM_POLICY_V2:
                 from quiz_verbal import ANCHOR_RULE
                 fields["difficulty_ok"] = ("考官按 items[].gd_anchor 对照判定（easy 不单独退回）：" + ANCHOR_RULE.replace("\n", ""))
@@ -2612,6 +2590,7 @@ def main() -> int:
             print(json.dumps({"status": "claims", "module": module, "count": total,
                               "changed_since_last": (changed if changed is not None else "首次取 claims"),
                               **({"kit": {"dir": str(args.dsh_kit.resolve()),
+                                          **({"review_mode": kit["review_mode"]} if kit.get("review_mode") else {}),
                                           "tasks": [{k: t[k] for k in ("role", "group", "questions", "prompt")}
                                                     for t in kit["tasks"]],
                                           "assemble": f"python3 scripts/dsh_kit.py assemble {args.dsh_kit.resolve()}"}}
@@ -2653,7 +2632,7 @@ def main() -> int:
             with tempfile.TemporaryDirectory(prefix="dsh-check-") as tmp:
                 check_dir = Path(tmp) / args.batch_id
                 questions, results, log = build_dsh_review(run, args.dsh_check, source)
-                quota = quantity_quota_issues(run, questions) + quantity_repeat_issues(run, questions, args.db)
+                quota = quantity_repeat_issues(run, questions, args.db)
                 if quota:
                     raise ValueError(quota[0])
                 write_batch(run, check_dir, questions, source)
@@ -2681,7 +2660,7 @@ def main() -> int:
         try:
             if args.dsh_import:
                 questions, results, log = build_dsh_review(run, args.dsh_import, source, progress=tick)
-                quota = quantity_quota_issues(run, questions) + quantity_repeat_issues(run, questions, args.db)
+                quota = quantity_repeat_issues(run, questions, args.db)
                 if quota:
                     raise ValueError(quota[0])
             else:

@@ -3,13 +3,13 @@
 """统一模型路由：ExamSystem 里所有「用哪个模型 / 哪个 API」都从这里读。
 
 事实来源：~/.hermes/model-router.json 的 active profile。
-- 一个地方切换（前端「模型」页签 / 直接改 JSON），全系统跟随。
+- 修改 JSON 的 active 字段可切换所用配置。
 - 旧的按用途环境变量（ZILIAO_GEMINI_MODEL / DAILY_GEMINI_MODEL / CLIPROXY_PDF_MODEL
   / QUESTION_IMAGE_MODEL / QUESTION_IMAGE_REVIEW_MODEL / VOICE_TRANSCRIBE_MODEL / QUIZ_LITE_MODEL）
   仍保留：显式设置时优先（按用途覆盖），未设置时跟随 router 的 active 模型。
 
 能力位（supports_vision / supports_audio / supports_image_output）用于门控：
-- 切到不支持视觉的模型（如 DeepSeek）时，视觉任务（录屏复盘、图片生成/审核）明确报错，不静默跑。
+- 切到不支持视觉的模型（如 DeepSeek）时，视觉任务（图片生成/审核）明确报错，不静默跑。
 - 切到不支持语音的模型时，语音输入在前端直接禁用。
 
 用法：

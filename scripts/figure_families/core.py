@@ -4,7 +4,7 @@
   NAME / TAG / CATEGORY / SUB_CATEGORY / TITLE / DEFINITION / VERSION / PARTS
   generate(rng, difficulty) -> draft
       draft = {"stem": 题干, "options": [选项结构...], "answer": 正确选项下标,
-               "difficulty": 2|3|4, ...题型族自己的结构}
+               "difficulty": 2|3, ...题型族自己的结构}
   render(draft, order) -> {part: svg}
       order[i] = 第 i 个字母（A、B、C、D）放哪个选项。PARTS 里的每张图都要给。
   judge(svgs, pngs) -> {"correct": [符合题意的字母], "issues": [...], 其余为判题事实}
@@ -31,7 +31,7 @@ INK = "#111111"
 LETTERS = "ABCD"
 FONT = "Noto Sans CJK SC"
 SCALE = 2  # PNG 按 2 倍像素出，iPad 上清楚
-TIERS = {"easy": 2, "mid": 3, "hard": 4}
+TIERS = {"easy": 2, "mid": 3}
 
 
 def _num(value: float) -> str:
@@ -236,6 +236,7 @@ def option_texts(family, draft: dict, order: list[int]) -> list[str]:
 
 def make_item(family, seed: str, difficulty: str, key: str, max_tries: int | None = None) -> dict:
     """出一道：生成 → 渲染 → 只看图判题；不过就换子种子重出。"""
+    difficulty = tier_of(difficulty)
     max_tries = max_tries or getattr(family, "MAX_TRIES", 40)
     rejected = []
     for attempt in range(max_tries):
@@ -256,10 +257,12 @@ def make_item(family, seed: str, difficulty: str, key: str, max_tries: int | Non
     raise RuntimeError(f"{family.NAME} 种子 {seed}：{max_tries} 次都没过判题器（最后一次：{rejected[-1]['issues'] if rejected else '无产出'}）")
 
 
-def tier_of(difficulty: str | None, rng: random.Random) -> str:
-    if difficulty in TIERS:
-        return difficulty
-    return rng.choice(("easy", "mid", "mid", "hard"))
+def tier_of(difficulty: str | None, rng: random.Random | None = None) -> str:
+    if difficulty in (None, "", "auto"):
+        return "mid"
+    if difficulty not in TIERS:
+        raise ValueError("图形推理只支持 easy / mid；hard 已停用")
+    return difficulty
 
 
 def verified(family, seed: str, difficulty: str = "mid", key: str = "A") -> tuple[dict, list[int], dict, dict]:

@@ -11,7 +11,7 @@ import itertools
 import random
 import sys
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "style_overlay"
 TAG = "判断推理-图形推理-样式规律"
@@ -44,8 +44,8 @@ def apply_op(t, a, b):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in ("easy", "mid", "hard") else rng.choice(("easy", "mid", "hard"))
-    names = ("去同存异", "全部叠加") if tier == "easy" else tuple(OPS)
+    tier = tier_of(difficulty)
+    names = ("去同存异", "去异存同", "全部叠加") if tier == "easy" else tuple(OPS)
     name = rng.choice(names)
     op = OPS[name]
     p = rng.uniform(0.3, 0.5)
@@ -76,7 +76,7 @@ def generate(rng, difficulty):
     matrix = [[list(c) for c in r] for r in rows]
     matrix[2][2] = None
     return {"stem": STEM, "rule": name, "matrix": matrix, "options": [list(o) for o in options], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

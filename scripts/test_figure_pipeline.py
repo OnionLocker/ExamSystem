@@ -31,6 +31,14 @@ class FigurePipelineTest(unittest.TestCase):
             _, slots = figure_quiz.plan(args_for(tag='判断推理-图形推理-空间类', count=4, difficulty=tier))
             self.assertTrue(all(s['difficulty'] == 'mid' for s in slots))
 
+    def test_hard_is_rejected_for_explicit_and_blueprint_requests(self):
+        tag = "判断推理-图形推理-空间类-六面体"
+        for args in (args_for(tag=tag, count=1, difficulty="hard"),
+                     args_for(blueprint=json.dumps({"slots": [{"tag": tag, "count": 1, "difficulty": "hard"}]}))):
+            with self.subTest(args=args):
+                with self.assertRaisesRegex(ValueError, "hard 已停用"):
+                    figure_quiz.plan(args)
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="figure-pipeline-"))
@@ -57,6 +65,7 @@ class FigurePipelineTest(unittest.TestCase):
         questions = json.loads((self.batch / "questions.json").read_text(encoding="utf-8"))
         manifest = json.loads((self.batch / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["generation"]["pipeline"], "figure_quiz")
+        self.assertEqual(manifest["generation"]["difficulty_policy"], "gd-figure-two-tier-v1")
         self.assertTrue(all(q["figure"]["family"] for q in questions))
         self.assertTrue(all(q["explanation"] for q in questions))
         self.assertEqual({q["tags"][0] for q in questions} >= {"判断推理-图形推理-空间类-六面体"}, True)

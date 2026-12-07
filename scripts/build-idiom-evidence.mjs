@@ -5,7 +5,7 @@ import { CURATED_WORDS } from '../src/studyBoost/idiomGroups.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-const words = new Set([...read(path.join(root, 'src/copybook/words_data_clean.json')), ...CURATED_WORDS].map(w => w.word));
+const words = new Set([...read(path.join(root, 'src/studyBoost/words_data_clean.json')), ...CURATED_WORDS].map(w => w.word));
 for (const file of fs.readdirSync(path.join(root, 'src/studyBoost/vocab-packs'))) {
   if (file.endsWith('.json')) for (const w of read(path.join(root, 'src/studyBoost/vocab-packs', file)).entries) words.add(w.word);
 }

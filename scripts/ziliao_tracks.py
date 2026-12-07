@@ -47,17 +47,17 @@ line只画同单位series.values折线及各点数值（1—3条），只有一�
 图标题仅描述实际图形指标，禁止宣称图中有未编码的百分比或标注。本规则优先于框架中的图形建议。"""
 
 GD_DESIGN_RULES = """粤考轨A命题与验收（默认广东省考常规真题难度，宁要质不要量）：
-每题按槽位kind考对应题型，不得换考法；同一篇五题求的未知量和公式互不相同。
+每题按槽位kind及具体变式考对应关系，不得换考法；同篇按冻结槽位覆盖训练目标，允许不同设问共享公式。
 细节槽只做直接定位或读数，实际难度1–2；不得设计人为口径陷阱，不得复读材料中的范围说明当正确项。
 比较/平均题若需逐个求比值，题干明确限定最多4个候选主体；选项只有4个不等于题干已限定。
-已知本期量A及本期增速r、求本期增长量时，须有误用A*r的干扰项；预测下一期增加量时A*r是正确算法。
-数值型两期比重差须有直接相减两增速a-b的干扰项（明确以百分点表述）；定性升降判定题选项为主体名，不受此限；错误路径不能碰巧也等于正确答案。
-每个干扰项都对应一条可复现的错误算法（如基期现期倒置、漏乘(1+r)、增速直接相加、取错年份或行列），
-解析逐项写出“X项：错误算式=结果”；禁止用“计算失误”“估算误差”“粗心”等空话解释干扰项。
+干扰项按本题关系选择真实且适用的错路，不限定特定公式或每类错路的数量；已知本期量A与增速r求本期增长量时，可考虑误用A*r，预测下一期增加量时A*r是正确算法。
+数值型两期比重差可考虑把两增速a-b误作比重百分点差；定性题按主体的实际升降设置错项。例子仅在适用且结果可区分时使用，错误路径不能碰巧等于正确答案。
+计算型数值错项须对应一条可复现的错误算法（如基期现期倒置、漏乘(1+r)、增速直接相加、取错年份或行列），
+解析逐项写出“X项：错误算式=结果”；文字、图形及定性错项给具体材料或关系依据。禁止用“计算失误”“估算误差”“粗心”等空话解释干扰项。
 选项按广东真题需要取整或保留小数，间距结合实际算式判断，不统一设置相对差距门槛。
 数值精度按题目需要确定，允许整数百分比或整数倍；所有判断只依据材料，不依赖材料外常识或政策知识。
 分子分母口径一致（同年份、同范围、同单位）；材料内部自洽，子项不超过母项，比重合计合理。
-综合题四陈述以数据核算为主（估算比较、多步计算、真假混合），每句都要写出核算过程；
+综合题四陈述逐句依据具体数据与关系判定，每句写出足以复核的取数、关系或算式；可用定性、估算或有效短解，不设计算步数配额。
 “百分点与百分比混淆”“累计当当年”“缺数据无法比较”这类文字陷阱每篇至多一句，全卷合计至多两句。
 图表主导篇多数题须依赖图表，图文混合按计划分工，解析注明实际取数；多年序列用于年均或增长量计算。
 只有槽位kind=chart_match的题才能用选项图（options[].figure），其他题不得出选项图。"""
@@ -162,15 +162,15 @@ TIERS = ("easy", "mid", "hard")
 
 # 档位只改变取数层数、步骤和选项间距，不改变题型配额与综合问法。
 DIFFICULTY_GUIDE = {
-    "easy": "易档：所需数据集中在一句或一行，一步计算；选项首位或量级即可区分（两两相对差约8%以上）；不跨段取数。",
+    "easy": "易档：所需数据集中在一句或一行，可直接读数或常规计算；选项首位或量级即可区分（两两相对差约8%以上）；不跨段取数。",
     "mid": "广东省考常规中档：需要一次跨句或表文结合取数、口径转换或有效的估算比较；错项须对应本题常见错法，不能仅凭量级一眼排除。按题目需要保留精度，选项显示值不同且答案唯一，不以繁琐计算拔高。",
-    "hard": "难档：两到三步，如先由总量减已列分项、跨段或表文结合取数、先反推基期再计算；"
+    "hard": "难档：有实质的取数转换、条件联动或比较取舍，如由总量减已列分项、跨段或表文结合取数、基期关系比较；允许有效短解；"
             "可有两个选项首位相同、需算到第二位，仍须答案唯一；不得靠口径陷阱制造难度。",
 }
 JUDGE_DIFFICULTY_GUIDE = {
-    "easy": "易档综合：至少一句直接读数或一眼定性即可判断，其余为一步计算。",
-    "mid": "中档综合：一句可直接读数或定性秒判，两句一步估算比较，一句两步计算。",
-    "hard": "难档综合：按材料安排综合判断，涉及计算时可有两步以上（如先反推基期再比较比重）。",
+    "easy": "易档综合：以直接读数、定性判断或常规计算核验各句，依据完整且容易定位。",
+    "mid": "中档综合：结合资料关系、估算比较或口径转换判断各句；采用自然最短解，不按每句操作步数分配难度。",
+    "hard": "难档综合：各句按材料安排有实际辨析价值的关系判断，如基期与现期联动、比重比较或边界推断；可用有效短解。",
 }
 
 # 干扰项优先取考生真实会犯的错；凭空公式由 ziliao_checklist.CONTRIVED 拦截。
@@ -189,7 +189,7 @@ TYPICAL_ERRORS = {
     KIND_AVG_DIFF: "两期平均数直接用总量增速代替、分子分母颠倒、用现期总量除以基期数量、方向判反",
     KIND_PROJECTION: "把增量当增速逐年复利、年份少算或多算一年、用基期年起算",
     KIND_DELTA_SHARE: "用现期比重代替增量比重、分母用整体现期量、分子用部分现期量",
-    KIND_DIFF_GROWTH: "直接用两项增速相减当差值增速、用现期差额除以现期差额、方向判反",
+    KIND_DIFF_GROWTH: "取错两期差值、用现期差值作增长率分母、差值方向判反",
     KIND_CUMULATIVE: "把累计值当当月值、用累计增速当当月增速、月数少算一个月",
 }
 
@@ -280,9 +280,9 @@ GD_JUDGE_MIXES = (
     {"id": "estimate-compare", "weight": 4,
      "text": "估算比较：四句中至少两句需估算比较大小或排序（如两项增长量、两个比重孰高），其余为直接计算；不考口径陷阱。"},
     {"id": "multi-step", "weight": 4,
-     "text": "多步计算：至少两句需两步及以上计算（如先反推基期再求比重、先求平均数再比较）；不能推出的那句须由计算得出，不能是“材料未提及”。"},
+     "text": "关联关系判断：结合基期与现期、部分与整体或总量与平均数等关系作判断，可用有效短解；不能推出的那句须与材料数据或可推出关系冲突，不能仅以“材料未提及”为由。"},
     {"id": "truth-mix", "weight": 3,
-     "text": "正误混合：四句都依据图表与正文数据核算，正确的有2–3句，覆盖趋势判断、增长量或年均比较；不得用“缺数据无法比较”。"},
+     "text": "正误混合：四句都依据图表与正文数据核算，覆盖趋势判断、增长量或年均比较；真值数量服从设问，选正确/属实须恰一真，选错误/不准确须恰一假，计数题逐句判断；不得用“缺数据无法比较”。"},
     {"id": "estimate-multi-mix", "weight": 3,
      "text": "估算+多步混合：四句分别涉及比重比较、增速比较、增长量估算、倍数或平均数；至多一句百分点与百分比辨析。"},
     {"id": "implicit-total", "weight": 3,
@@ -302,6 +302,9 @@ GD_JUDGE_MIXES = (
 )
 JUDGE_MIX_TEXT = {mix["id"]: mix["text"] for mix in GD_JUDGE_MIXES}
 _JUDGE_MIX_BY_TEXT = {mix["text"]: mix["id"] for mix in GD_JUDGE_MIXES}
+# 历史槽位可能仅保存原文，修正规则后仍须能归到原考法。
+_JUDGE_MIX_BY_TEXT['多步计算：至少两句需两步及以上计算（如先反推基期再求比重、先求平均数再比较）；不能推出的那句须由计算得出，不能是“材料未提及”。'] = "multi-step"
+_JUDGE_MIX_BY_TEXT["正误混合：四句都依据图表与正文数据核算，正确的有2–3句，覆盖趋势判断、增长量或年均比较；不得用“缺数据无法比较”。"] = "truth-mix"
 
 
 def judge_mix_id(slot: dict) -> str | None:
@@ -332,26 +335,26 @@ def gd_slots_20(paper_tier: str = "mid") -> list[dict]:
     slots = [
         # M01 长文字
         s(FAMILY_DETAIL, ZILIAO_QI, KIND_DETAIL, "文字定位：直接找出某个具体数值或分类归属，一步可得，不做计算，不设人为口径陷阱"),
-        s(FAMILY_BASE_SHARE, ZILIAO_BASE, KIND_BASE, "基期量：由现期量和同比增速反推上年值；干扰项写出现期×(1-r)、现期×(1+r)等错误算式"),
-        s(FAMILY_GROWTH, ZILIAO_DELTA, KIND_DELTA, "增长量：已知现期与增速求增长量A×r/(1+r)；干扰项含误用A×r"),
+        s(FAMILY_BASE_SHARE, ZILIAO_BASE, KIND_BASE, "基期量：由现期量和同比增速反推上年值；适用时可用误乘(1-r)、方向反置等错路，逐项给出真实错误算式"),
+        s(FAMILY_GROWTH, ZILIAO_DELTA, KIND_DELTA, "增长量：已知现期与增速求增长量A×r/(1+r)；适用时可用误用A×r等真实错路"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_POINT, "百分点：两项增速或比率之差、或某增速比上年提高/回落多少个百分点；选项用“个百分点”。干扰项不得等于两增速的相对比值（如7.4%/5.0%-1=48%或1.48倍），否则按相对比较也成立；混淆单位的干扰项写成“高X%”且X等于百分点差"),
         s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
         # M02 表格
         s(FAMILY_SHARE_ADD, ZILIAO_SHARE, KIND_SHARE, "现期比重：表中某分项占合计比重；数值精度按实际设问确定"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_RATE, "增长率：由表中两年数值计算同比增长率，或在至多4项中比较增长率"),
-        s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数增长率：表中某分项的户均、人均或单位产出比上年增长百分之几，用(a-b)/(1+b)，a为总量增速、b为数量增速；题干含“平均”“户均”“人均”等；干扰项含a-b直接相减、(a-b)/(1+a)"),
+        s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数增长率：表中某分项的户均、人均或单位产出比上年增长百分之几，用(a-b)/(1+b)，a为总量增速、b为数量增速；题干含“平均”“户均”“人均”等；适用时可用a-b直接相减或分母用错等真实错路"),
         s(FAMILY_SHARE_ADD, ZILIAO_QI, KIND_MULTIPLE, "倍数：现期倍数或基期倍数（A是B的多少倍），基期倍数须各自反推；数值精度按实际设问确定"),
         s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
         # M03 多年柱图
         s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_ANNUAL, "年均增长：用图中首末年份数据求年均增长量或年均增长率，年份差n须正确；题干含“年均”"),
-        s(FAMILY_GROWTH, ZILIAO_RATE, KIND_INTERVAL, "间隔增长率：正文给某指标连续两年同比增速r1、r2，求现期比两年前增长百分之几R=r1+r2+r1×r2；解析写明“间隔增长率”，干扰项含r1+r2"),
+        s(FAMILY_GROWTH, ZILIAO_RATE, KIND_INTERVAL, "间隔增长率：正文给某指标连续两年同比增速r1、r2，求现期比两年前增长百分之几R=r1+r2+r1×r2；解析写明“间隔增长率”，适用时可用漏掉交叉项等真实错路"),
         s(FAMILY_GROWTH, ZILIAO_DELTA, KIND_DELTA, "增长量：读图中相邻年份数值相减，或求增长量最多的年份（枚举范围内全部年份）"),
-        s(FAMILY_BASE_SHARE, ZILIAO_SHARE_DIFF, KIND_SHARE_CHANGE, "比重变化：某部分占整体比重比上年上升/下降多少个百分点或判断升降，用a/b×(r1-r2)/(1+r1)；干扰项含直接相减两增速"),
+        s(FAMILY_BASE_SHARE, ZILIAO_SHARE_DIFF, KIND_SHARE_CHANGE, "比重比较/变化：按具体变式比较同期两组占比，或判断、计算两期比重变化；两期比重差可用a/b×(r1-r2)/(1+r1)，错路按本题关系选择"),
         s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
         # M04 双系列柱图
-        s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数：用图中某类别数值与正文给出的对应数量求平均数（如每个机构、每名人员对应量），或比较两类别平均数；不出读图排序题，正确值不是整数"),
+        s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数：用图中某类别数值与正文给出的对应数量求平均数（如每个机构、每名人员对应量），或比较两类别平均数；不出读图排序题"),
         s(FAMILY_SHARE_ADD, ZILIAO_SHARE, KIND_SHARE, "比重：某城市或类别占合计比重，合计由正文给出或图中求和；数值精度按实际设问确定"),
-        s(FAMILY_MIX_PULL, ZILIAO_MIX, KIND_MIX, "混合增长率：两部分合计的增长率，介于两部分增速之间且偏向基数大的一方；干扰项含两增速简单平均"),
+        s(FAMILY_MIX_PULL, ZILIAO_MIX, KIND_MIX, "混合增长率：两部分合计的增长率，介于两部分增速之间且偏向基数大的一方；适用时可用两增速简单平均等真实错路"),
         s(FAMILY_BASE_SHARE, ZILIAO_SHARE_DIFF, KIND_SHARE_CHANGE,
           "两期比重升降定性判定：题干如“下列类别中，占合计比重比上年上升的是”，四个选项为图中类别名；"
           "只需比较各类别增速与合计增速的大小，不必算出比重；恰有一个类别比重上升（或下降）。"
@@ -396,6 +399,7 @@ TABLE_TYPES = ("table_only", "table", "monthly")
 CHART_TYPES = ("years", "two_series", "pie", "line")
 CHART_MATCH_PIE_TYPES = ("pie", "table_only", "table", "two_series", "text")
 CHART_MATCH_TREND_TYPES = ("years", "line", "monthly")
+SHARE_TREND_CHART_TYPES = ("years", "line")
 
 OPTION_FORMAT_WEIGHTS = {"exact": 0.55, "interval": 0.25, "direction": 0.2}
 
@@ -403,11 +407,12 @@ KIND_SPECS = {
     KIND_SHARE: {"weight": 10, "types": ("text", "table", "two_series", "pie", "monthly"), "formats": ("exact", "interval"),
                  "brief": "比重：某部分占整体的比重（现期比重、多部分合计占比或隔级比重）；数值精度按实际设问确定",
                  "need": "部分与整体的同口径现期值"},
-    KIND_SHARE_CHANGE: {"weight": 5, "types": ("text", "table", "two_series", "pie"), "formats": ("exact", "direction"),
-                        "brief": "两期比重：某部分占整体的比重比上年上升/下降多少个百分点，用a/b×(r1-r2)/(1+r1)；干扰项含直接相减两增速",
-                        "need": "部分与整体的现期值及各自同比增速"},
+    KIND_SHARE_CHANGE: {"weight": 5, "types": ("text", "table", "two_series", "pie", *SHARE_TREND_CHART_TYPES),
+                        "formats": ("exact", "direction"),
+                        "brief": "比重比较/变化：按具体变式比较同期两组占比，或判断、计算两期比重变化；取数范围与关系服从具体变式",
+                        "need": "按具体变式提供部分与整体的可比数据：同期比较需两组部分与整体，两期变化需两期值或现期值及各自增速"},
     KIND_AVERAGE: {"weight": 6, "types": ("table", "two_series", "text", "monthly", "pie"), "formats": ("exact", "interval"),
-                   "brief": "平均数或平均数增长率：人均、户均、每个X对应量，或平均数比上年增长百分之几（(a-b)/(1+b)）；正确值不是整数",
+                   "brief": "平均数或平均数增长率：人均、户均、每个X对应量，或平均数比上年增长百分之几（(a-b)/(1+b)）",
                    "need": "总量与对应数量（人数、企业数等）及其增速"},
     KIND_AVG_DIFF: {"weight": 3, "types": ("table", "two_series", "text"), "formats": ("exact", "direction"),
                     "brief": "平均数差值或比较：平均每X比上年（或比另一主体）多/少多少，先分别求两个平均数再作差；不能用总量增速代替",
@@ -420,10 +425,10 @@ KIND_SPECS = {
                 "need": "同一指标两期数值，或增量与基期"},
     KIND_DELTA: {"weight": 4, "types": ("text", "table", "years", "two_series", "line", "monthly", "pie"),
                  "formats": ("exact", "interval", "direction"),
-                 "brief": "增长量：已知现期与增速求增长量A×r/(1+r)（干扰项含误用A×r），或由两期数值相减、求增长量最多的年份",
+                 "brief": "增长量：已知现期与增速求增长量A×r/(1+r)（适用时可用误用A×r等真实错路），或由两期数值相减、求增长量最多的年份",
                  "need": "现期值与同比增速，或两期数值"},
     KIND_BASE: {"weight": 2, "types": ("text", "table", "pie", "monthly"), "formats": ("exact", "interval"),
-                "brief": "基期量：由现期量和同比增速反推上年值；干扰项含现期×(1-r)、现期×(1+r)",
+                "brief": "基期量：由现期量和同比增速反推上年值；适用时可用误乘(1-r)、方向反置等真实错路",
                 "need": "现期值与同比增速"},
     KIND_MULTIPLE: {"weight": 3, "types": ("text", "table", "years", "two_series", "pie"), "formats": ("exact", "interval"),
                     "brief": "倍数或比例：A是B的多少倍（现期或基期倍数，基期倍数须各自反推），或两量之比最接近哪个比例；数值精度按实际设问确定",
@@ -435,7 +440,7 @@ KIND_SPECS = {
                     "brief": "间隔增长率：某指标连续两年同比增速r1、r2，求比两年前增长百分之几R=r1+r2+r1×r2；解析写明“间隔增长率”",
                     "need": "某指标连续两年同比增速"},
     KIND_MIX: {"weight": 0.8, "types": ("text", "two_series", "pie", "table"), "formats": ("exact", "interval"),
-               "brief": "混合增长率：两部分合计的增长率，介于两部分增速之间且偏向基期量大的一方；干扰项含两增速简单平均",
+               "brief": "混合增长率：两部分合计的增长率，介于两部分增速之间且偏向基期量大的一方；适用时可用两增速简单平均等真实错路",
                "need": "两部分各自现期值和增速"},
     KIND_COUNT: {"weight": 3, "types": ("table", "years", "two_series", "monthly", "line"), "formats": ("exact",),
                  "brief": "计数：在材料所列主体或年份中，满足某条件（如增速超过X%、比重超过X%、同比增长、高于平均水平）的有几个；选项为个数",
@@ -578,6 +583,12 @@ def rotating_slot(kind: str, material_type: str, paper_tier: str, option_format:
         slot = _slot(KIND_FAMILY[kind], KIND_TAGS[kind], brief, paper_tier, kind, quick)
         if quick:
             option_format = "exact"
+        if kind == KIND_SHARE_CHANGE and material_type in SHARE_TREND_CHART_TYPES:
+            slot["kaofa_variant"] = "multi-year-share-trend"
+            slot["brief"] = ("逐年核算同一部分占整体的比重。图中给出逐年部分值或整体值，"
+                             "另一组同口径、同单位的对应年份数值可放正文；答题须使用图中独有数值。"
+                             "用年份选项问比重在哪一年最高，解析算出所有候选年份的比重，计算清单写年份。")
+            option_format = "exact"
     slot["option_format"] = option_format
     slot["material_type"] = "table" if material_type == "table_only" else material_type
     slot["rotation"] = True
@@ -598,12 +609,14 @@ def pick_judge_mixes(rng, recent_mixes: list | None = None, mix_boost: dict | No
 
 def gd_rotating_paper(paper_tier: str = "mid", rng=None, recent_kinds: list | None = None,
                       recent_types: list | None = None, kind_boost: dict | None = None,
-                      recent_mixes: list | None = None, mix_boost: dict | None = None) -> tuple[list[str], list[dict]]:
+                      recent_mixes: list | None = None, mix_boost: dict | None = None, *,
+                      required_variants: dict[str, str] | None = None) -> tuple[list[str], list[dict]]:
     """返回（四篇材料形态，20 个槽位）。题型与综合分析组合按真题权重×近期降权×学员表现系数抽取，满足核心覆盖与配额。"""
     import random
     rng = rng or random.Random()
     recent_kinds = recent_kinds or []
     kind_boost = kind_boost or {}
+    required_variants = required_variants or {}
     for _ in range(500):
         types = pick_material_types(rng, recent_types)
         judges = [1, 3, 1, 1] if types[0] == "table_only" else [1, 0, 1, 1] if types[1] == "text" else [1, 1, 1, 1]
@@ -616,13 +629,25 @@ def gd_rotating_paper(paper_tier: str = "mid", rng=None, recent_kinds: list | No
             hosts = [i for i, t in enumerate(types) if judges[i] + readings[i] < 5
                      and (t in CHART_MATCH_PIE_TYPES or t in CHART_MATCH_TREND_TYPES)]
             chart_host = 1 if judges[1] == 0 else rng.choice(hosts) if hosts else None
+        reserved = [[] for _ in types]
+        for kind in required_variants:
+            hosts = [i for i, material_type in enumerate(types)
+                     if material_type in (("monthly",) if kind == KIND_CUMULATIVE else KIND_SPECS[kind]["types"])
+                     and judges[i] + readings[i] + (i == chart_host) + len(reserved[i]) < 5]
+            if not hosts:
+                break
+            reserved[rng.choice(hosts)].append(kind)
+        if sum(map(len, reserved)) != len(required_variants):
+            continue
         counts, picked, detail_used, mix_used = Counter(), [], 0, 0
+        counts.update(required_variants.keys())
         for index, material_type in enumerate(types):
             chosen = [KIND_CHART_MATCH] if index == chart_host else []
             chosen += ([KIND_DETAIL, KIND_TEXT_READING] if readings[index] == 2 else
                        [KIND_TEXT_READING] if readings[index] else [])
             counts.update(chosen)
             detail_used += sum(KIND_FAMILY[c] == FAMILY_DETAIL for c in chosen)
+            chosen += reserved[index]
             while len(chosen) < 5 - judges[index]:
                 pool = []
                 for kind, spec in KIND_SPECS.items():
@@ -654,7 +679,14 @@ def gd_rotating_paper(paper_tier: str = "mid", rng=None, recent_kinds: list | No
         slots = []
         for index, (material_type, ks) in enumerate(picked):
             for kind in ks:
-                slots.append(rotating_slot(kind, material_type, paper_tier, _option_format(rng, kind), rng))
+                slot = rotating_slot(kind, material_type, paper_tier, _option_format(rng, kind), rng)
+                if kind in reserved[index]:
+                    slot["kaofa_variant"] = required_variants[kind]
+                    if kind == KIND_CUMULATIVE:
+                        slot["brief"] += "。本题至少有一步须在累计与当期值之间转换"
+                    elif kind == KIND_DIFF_GROWTH:
+                        slot["brief"] += "。本题须求差值本身的增长率"
+                slots.append(slot)
             slots.extend(_slot(FAMILY_JUDGE, ZILIAO_CMP, "", paper_tier, KIND_JUDGE) for _ in range(judges[index]))
         non_exact = [s for s in slots if s.get("option_format") not in (None, "exact")]
         if len(non_exact) < NON_EXACT_MIN:
@@ -958,9 +990,9 @@ def material_realism_errors(material: dict, *, track: str = TRACK_GD, long_text:
         if (track == TRACK_GD and figure.get("kind") == "bars" and "元" in str(figure.get("unit") or "")
                 and len(values) >= 4 and all(v > 0 and abs(v / 10 - round(v / 10)) < 1e-8 for v in values)):
             errors.append("金额柱图整列都是整十数，须保留自然数据精度，不要整列粗取整")
-    if _round_total_and_per_capita(content, figure):
+    if track != TRACK_GD and _round_total_and_per_capita(content, figure):
         errors.append("禁止总计整万/整千且人均整十的凑数（如 10000 亿 / 400 万人 = 25 万）")
-    if _too_round_base_period(content):
+    if track != TRACK_GD and _too_round_base_period(content):
         errors.append("基期反推过于整齐（现期/(1+r) 恰为整百或整千），须打散数字")
     if track == TRACK_GD and long_text and profile is None:
         if len(content) < 320:
@@ -1271,7 +1303,7 @@ def track_framework_rules(track: str) -> str:
         "本批是「粤考日练」轨A，对照近年粤考卷面：计算、查找、文字理解与综合判断按近年真题组合，默认常规中档，不大量安排入门直套题，不刻意拔高。"
         "4 篇形态按计划（允许纯表格、两篇文字、短文配图和图文混合）。"
         "图序列禁止等差或等差增量；禁止总计整万+人均整十。"
-        "难度按秒杀找数/一步/两步/四陈述综合拉开，禁止全员 difficulty=3。"
+        "难度按实际定位、转换、比较与关系判断的负担拉开，采用自然最短解，禁止全员 difficulty=3。"
         "综合判断按槽位judge_stem和judge_mix出题，常见正确/错误问法可重复，图形选项题可在篇末。"
         "各篇question_plan按五个槽位kind预留所需数据；有图表则至少两个只在图表出现的取数点进入计算。"
         "禁止九主体全表人均排序；图表匹配只在槽位kind=chart_match时出。主题按计划给定，四篇互不相同；地名用广东省及其地市真实名称。"
@@ -1323,7 +1355,7 @@ def typical_error_rules(slot: dict) -> str:
     errors = TYPICAL_ERRORS.get(str(slot.get("kind") or ""))
     if not errors:
         return ""
-    return (f"干扰项优先取本题型考生常见错法（至少两项来自此列）：{errors}；其余可用看错主体、年份或单位。"
+    return (f"干扰项按本题实际变式选择适用的真实错法；以下仅为可选示例：{errors}；也可用看错主体、年份或单位。每个错项都须给出可复算依据，不按示例种类凑数。"
             "禁止为凑选项构造考生不会犯的公式，如除以(1+2r)、(r1+r2)×(1+r2)、把无关数翻倍或乘无关系数。")
 
 
@@ -1347,7 +1379,7 @@ def _track_question_rules(track: str, slot: dict, index: int) -> str:
         mix = str(slot.get("judge_mix") or "四句以数据核算为主，至多一句文字陷阱。")
         return (
             "本题必须是综合分析。" + locked + "考查组合：" + mix +
-            "计数题把陈述放题干。每句解析写出取数与算式。计算清单可写正确项=1、错项=0。"
+            "计数题把陈述放题干。每句解析写出足以复核的材料依据、关系或算式，可用有效短解。计算清单可写正确项=1、错项=0。"
         )
     kind = str(slot.get("kind") or "")
     head = f"本题题型={slot.get('kind_label') or kind}，按此考法出题。" if kind else ""

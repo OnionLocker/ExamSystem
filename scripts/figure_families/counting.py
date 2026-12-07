@@ -18,7 +18,7 @@ import sys
 from shapely.geometry import LineString, Point
 from shapely.ops import polygonize
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "counting"
 TAG = "判断推理-图形推理-数量规律"
@@ -277,19 +277,17 @@ def _figure_with(rng, prop, value, style, tries=600):
     return None
 
 
-TIERS = {"easy": ("faces", "lines", "parts"), "mid": ("faces", "lines", "strokes", "parts"),
-         "hard": ("strokes", "points", "faces")}
+TIERS = {"easy": ("faces", "lines", "parts"), "mid": ("faces", "lines", "strokes", "parts", "points")}
 
 
 RANGE = {  # 每种数量在这种构图下稳定画得出来的范围
     "easy": {"faces": (1, 5), "lines": (3, 6), "parts": (1, 4)},
-    "mid": {"faces": (1, 6), "lines": (3, 7), "strokes": (1, 4), "parts": (1, 4)},
-    "hard": {"faces": (1, 7), "strokes": (1, 4), "points": (2, 9)},
+    "mid": {"faces": (1, 6), "lines": (3, 7), "strokes": (1, 4), "parts": (1, 4), "points": (2, 6)},
 }
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in TIERS else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     prop = rng.choice(TIERS[tier])
     lo, hi = RANGE[tier][prop]
     steps = [st for st in (1, 1, 0, -1, 2) if hi - lo >= 4 * abs(st)]
@@ -298,7 +296,7 @@ def generate(rng, difficulty):
     values = [first + step * i for i in range(5)]
     rule = {1: "+1", 2: "+2", -1: "-1", 0: "const"}[step]
     kinds = rng.sample(KINDS, rng.choice((1, 2)))  # 一道题里的图风格统一：只用一两种外框
-    style = {"extra": (0, 3) if tier != "hard" else (1, 4), "kinds": kinds}
+    style = {"extra": (0, 3), "kinds": kinds}
     if prop == "strokes":  # 笔画数靠弦端点造奇点，弦要多一些
         style["extra"] = (1, 4)
         style["kinds"] = [k for k in kinds if k != "circle"] or ["square"]
@@ -327,7 +325,7 @@ def generate(rng, difficulty):
         return None
     return {"stem": STEM, "prop": prop, "rule": rule, "values": values,
             "panels": [_dump(p) for p in panels], "options": [_dump(o) for o in options], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 def _dump(fig):

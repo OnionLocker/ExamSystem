@@ -202,6 +202,24 @@ def contains(haystack: str, quote: str, min_len: int = 4) -> bool:
     return len(q) >= min_len and q in squash(haystack)
 
 
+def locate_quote(candidates: dict[str, str], quote: str, min_len: int = 6,
+                 min_ratio: float = 0.8) -> tuple[str, str] | None:
+    """审核官写的引文常常是原文的轻微转述。在候选段落里找回最长公共片段，
+    够长且占比够高就当原文，返回 (段落 id, 原文片段)；找不到返回 None。"""
+    import difflib
+
+    q = squash(quote)
+    if len(q) < min_len:
+        return None
+    best = None
+    for pid, text in candidates.items():
+        s = squash(text)
+        m = difflib.SequenceMatcher(None, s, q).find_longest_match(0, len(s), 0, len(q))
+        if m.size >= max(min_len, int(len(q) * min_ratio)) and (best is None or m.size > best[2]):
+            best = (pid, s[m.a:m.a + m.size], m.size)
+    return (best[0], best[1]) if best else None
+
+
 def word_count(text: str) -> int:
     """按稿纸格子数：除空白外每个字符（含标点）占一格。"""
     return len(_SPACE.sub("", text or ""))
@@ -235,8 +253,9 @@ def image_part(path: Path, max_side: int = 2000) -> dict:
 
 
 def call(system: str, content, *, temperature: float = 0.2, timeout: int = 420, audit: Path | None = None,
-         max_tokens: int = 16384) -> dict:
-    """调一次模型，要求返回 JSON 对象。失败直接抛错，不自动重试（cliproxy 有限流冷却）。"""
+         max_tokens: int = 16384, retry_json: bool = True) -> dict:
+    """调一次模型，要求返回 JSON 对象。失败直接抛错，不自动重试（cliproxy 有限流冷却）。
+    retry_json 只用于“输出不是合法 JSON”这一种情况，补一次纠正提示；HTTP 失败和截断都不重试。"""
     body = {
         "model": MODEL,
         "temperature": temperature,
@@ -264,6 +283,10 @@ def call(system: str, content, *, temperature: float = 0.2, timeout: int = 420, 
     try:
         return _parse_json(choice["message"].get("content") or "")
     except (ValueError, TypeError) as exc:
+        if retry_json and isinstance(content, str):
+            return call(system, content + "\n\n上次输出无法解析为 JSON（" + str(exc)[:120] + "）。"
+                        "请只输出一个 JSON 对象：字符串里不要出现未转义的双引号，不要加代码块，不要写注释。",
+                        temperature=temperature, timeout=timeout, audit=audit, max_tokens=max_tokens, retry_json=False)
         raise RuntimeError(f"模型返回的不是合法 JSON：{exc}") from exc
 
 

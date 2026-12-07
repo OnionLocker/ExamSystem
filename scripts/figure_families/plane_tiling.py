@@ -15,7 +15,7 @@ import sys
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "plane_tiling"
 TAG = "判断推理-图形推理-特殊规律-平面拼接"
@@ -28,7 +28,7 @@ DEFINITION = ("平面拼接：几块小图形按要求（通常不旋转、不�
               "再从最难放的块（凸出最多或最长）和目标的尖角、凹口对位置，旋转或镜像过的轮廓拼不出来。")
 STEM = "左边给出的几块图形，不经过旋转或翻转，只通过平移，可以拼接成下列哪个图形？"
 
-TIER = {"easy": (3, (9, 11)), "mid": (4, (12, 14)), "hard": (4, (14, 16))}
+TIER = {"easy": (3, (9, 11)), "mid": (4, (12, 14))}
 NB = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 
@@ -131,7 +131,7 @@ def _mir(cells):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in TIER else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     parts, (lo, hi) = TIER[tier]
     target = _grow(rng, rng.randint(lo, hi))
     if target is None:
@@ -164,7 +164,7 @@ def generate(rng, difficulty):
         return None
     return {"stem": STEM, "pieces": [sorted(map(list, p)) for p in pieces],
             "options": [sorted(map(list, o)) for o in [target] + wrong], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

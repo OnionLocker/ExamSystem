@@ -9,7 +9,16 @@ const HL_ALPHA = 0.32;
 export const HL_COLOR = '#8d7348';
 
 // 长卷不能按高倍屏无限扩大位图，控制每层画布的内存占用。
-export const canvasScale = (w, h, maxScale) => Math.min(maxScale, Math.sqrt(16_000_000 / Math.max(1, w * h)));
+export const canvasScale = (w, h, maxScale) => Math.min(
+  maxScale, Math.sqrt(16_000_000 / Math.max(1, w * h)), 32767 / Math.max(1, w, h),
+);
+
+// 可见区域外多留一小段，滚动时不露白；聊天总长度不再占用画布像素。
+export const canvasWindow = (paperTop, paperHeight, viewportTop, viewportBottom) => {
+  const top = Math.min(paperHeight - 1, Math.max(0, Math.floor(viewportTop - paperTop - 128)));
+  const bottom = Math.min(paperHeight, Math.max(top, Math.ceil(viewportBottom - paperTop + 128)));
+  return { top, height: Math.max(1, bottom - top) };
+};
 
 const strokeWidth = (kind) => (kind === 'hl' ? HL_W : ERASER_W);
 
@@ -70,6 +79,8 @@ export const clearCanvas = (ctx) => {
 export const paintStroke = (ctx, stroke, w, penMinW, penMaxW) => {
   const pts = stroke.pts;
   if (!pts || pts.length === 0) return;
+  penMinW = stroke.minW ?? penMinW;
+  penMaxW = stroke.maxW ?? penMaxW;
 
   if (stroke.k === 'pen') {
     ctx.save();
@@ -96,14 +107,14 @@ export const paintStroke = (ctx, stroke, w, penMinW, penMaxW) => {
   if (pts.length === 1) {
     const [nx, ny] = pts[0];
     ctx.beginPath();
-    ctx.arc(nx * w, ny * w, strokeWidth(stroke.k) / 2, 0, Math.PI * 2);
+    ctx.arc(nx * w, ny * w, (stroke.width ?? strokeWidth(stroke.k)) / 2, 0, Math.PI * 2);
     ctx.fillStyle = stroke.k === 'er' ? 'rgba(0,0,0,1)' : stroke.c;
     ctx.fill();
     ctx.restore();
     return;
   }
 
-  ctx.lineWidth = strokeWidth(stroke.k);
+  ctx.lineWidth = stroke.width ?? strokeWidth(stroke.k);
   ctx.beginPath();
   ctx.moveTo(pts[0][0] * w, pts[0][1] * w);
   for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0] * w, pts[i][1] * w);

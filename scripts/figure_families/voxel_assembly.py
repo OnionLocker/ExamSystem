@@ -16,7 +16,7 @@ import re
 import sys
 
 from . import voxel
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 from .geom import ROTATIONS
 
 NAME = "voxel_assembly"
@@ -29,7 +29,9 @@ PARTS = ("figure", "options")
 DEFINITION = ("立体拼接：几块由小正方体组成的立体，在可旋转、不可翻转、不重叠不留空的条件下拼成目标立体。"
               "先数小正方体个数是否守恒，再找最难放的那块（凸出最多、带凹口）定位置，最后核对镜像。")
 
-BOXES = {"easy": (2, 2, 3), "mid": (2, 3, 3), "hard": (2, 3, 3)}
+STEM_IMPOSSIBLE = "左边是两个由相同小正方体组成的立体图形，下列立体图形中，最不可能由这两个立体图形拼接而成的是（可以旋转，不能翻转）："
+
+BOXES = {"easy": (2, 2, 3), "mid": (2, 3, 3)}
 
 
 def _box(dims):
@@ -96,11 +98,19 @@ def _moved(piece, rng):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in BOXES else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     mode = rng.choice(("complete", "complete", "impossible")) if tier != "easy" else "complete"
     if mode == "complete":
         return _complete(rng, tier)
     return _impossible(rng, tier)
+
+
+def complete_stem(dims):
+    name = "正方体" if len(set(dims)) == 1 else "长方体"
+    size = "×".join(map(str, sorted(dims)))
+    stem = (f"左边两个立体图形均由相同的小正方体组成。下列选项中，能与它们拼合成一个 {size} 的{name}的是"
+            "（可以旋转，不能翻转，不能重叠，不留空隙）：")
+    return stem
 
 
 def _complete(rng, tier):
@@ -127,18 +137,15 @@ def _complete(rng, tier):
     shown = [_display(p, rng) for p in given + [third] + distract]
     if any(s is None for s in shown):
         return None
-    name = "正方体" if len(set(dims)) == 1 else "长方体"
-    size = "×".join(map(str, sorted(dims)))
-    stem = (f"左边两个立体图形均由相同的小正方体组成。下列选项中，能与它们拼合成一个 {size} 的{name}的是"
-            "（可以旋转，不能翻转，不能重叠，不留空隙）：")
+    stem = complete_stem(dims)
     return {"stem": stem, "mode": "complete", "dims": list(dims),
             "given": [sorted(map(list, s)) for s in shown[:2]],
             "options": [sorted(map(list, s)) for s in shown[2:]], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 def _impossible(rng, tier):
-    sizes = {"mid": (4, 5), "hard": (5, 6)}[tier]
+    sizes = (4, 5)
     a = voxel.grow(rng, rng.randint(*sizes))
     b = voxel.grow(rng, rng.randint(3, sizes[0]))
     if not a or not b or not _interesting(a) or voxel.signature(a) == voxel.signature(b):
@@ -175,11 +182,11 @@ def _impossible(rng, tier):
     shown = [_display(p, rng) for p in (a, b, bad, *picked)]
     if any(s is None for s in shown):
         return None
-    stem = "左边是两个由相同小正方体组成的立体图形，下列立体图形中，最不可能由这两个立体图形拼接而成的是（可以旋转，不能翻转）："
+    stem = STEM_IMPOSSIBLE
     return {"stem": stem, "mode": "impossible", "dims": None,
             "given": [sorted(map(list, s)) for s in shown[:2]],
             "options": [sorted(map(list, s)) for s in shown[2:]], "answer": 0,
-            "difficulty": {"mid": 3, "hard": 4}[tier]}
+            "difficulty": {"mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染
@@ -235,6 +242,9 @@ def judge(svgs, pngs=None, stem=None, texts=None):
     if sorted(given) != ["1", "2"] or sorted(options) != list(LETTERS):
         raise ValueError("拼接图的块或选项不全")
     dims = re.search(r'data-dims="([\d,]+)"', svgs["figure"])
+    expected_stem = complete_stem(tuple(map(int, dims.group(1).split(",")))) if dims else STEM_IMPOSSIBLE
+    if stem is not None and stem != expected_stem:
+        issues.append("题干目标或问法与图示结构不一致")
     if len({voxel.signature(o) for o in options.values()}) < 4:
         issues.append("有两个选项是同一个立体")
     if dims:

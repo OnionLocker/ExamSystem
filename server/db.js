@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS idx_questions_category ON questions(category);
 CREATE INDEX IF NOT EXISTS idx_questions_sub      ON questions(sub_category);
 
+CREATE TABLE IF NOT EXISTS question_favorites (
+  question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+  tip         TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 真题参考库：只供出题时检索风格，不进入 AI 练题、错题本或学习画像。
 CREATE TABLE IF NOT EXISTS reference_questions (
   id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -197,7 +203,7 @@ CREATE INDEX IF NOT EXISTS idx_answers_session  ON practice_answers(session_id);
 CREATE INDEX IF NOT EXISTS idx_answers_question ON practice_answers(question_id);
 
 -- 草稿纸：一次练习里每道题留一张「题目 + 我的圈划 + 演算过程」的合成图。
--- 图片落盘（data/draft-images/<uuid>.png），库里只存文件名，跟 review_images 一个路子。
+-- 图片落盘（data/draft-images/<uuid>.png），库里只存文件名。
 CREATE TABLE IF NOT EXISTS practice_drafts (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id  INTEGER NOT NULL,
@@ -225,7 +231,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 );
 
 -- 通用 KV 存储:用于跨设备同步前端的学习数据
--- (study_log / 数资历史 / 段位 / 倒计时 / 闪卡 / 小游戏 / 模考 / 番茄钟 等)
+-- (study_log / 数资历史 / 段位 / 倒计时 / 小游戏 等)
 -- 每条数据本质是一段 JSON,整段读、整段写,前端逻辑不需要改动
 CREATE TABLE IF NOT EXISTS user_kv (
   k          TEXT PRIMARY KEY,
@@ -270,27 +276,6 @@ CREATE TABLE IF NOT EXISTS daily_review_plans (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_daily_review_plans_day ON daily_review_plans(plan_date, module);
-
-CREATE TABLE IF NOT EXISTS review_modules (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  name       TEXT    NOT NULL,
-  sort_order INTEGER DEFAULT 0,
-  created_at TEXT    DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT    DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS review_images (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  module_id  INTEGER NOT NULL,
-  filename   TEXT    NOT NULL,               -- 磁盘文件名（uuid.ext）
-  orig_name  TEXT,                           -- 原始文件名
-  mime       TEXT    DEFAULT 'image/jpeg',
-  sort_order INTEGER DEFAULT 0,
-  created_at TEXT    DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (module_id) REFERENCES review_modules(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_review_images_module ON review_images(module_id);
 
 -- 错题本：交卷时自动入本，不用手动收集。
 -- 连对 correct_streak 次才算掌握，跟数资那边的错题池一个规矩：
@@ -381,34 +366,6 @@ CREATE TABLE IF NOT EXISTS kaodian_learning (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- 真题复盘：一次模考的录屏 + 答案 PDF，后台跑完存下行为画像。
--- 录屏原件几个 GB，磁盘存不下也没必要留：转码成小样本后原件立刻删，
--- 小样本用完也能手动删，库里只留分析结果。
-CREATE TABLE IF NOT EXISTS exam_analyses (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  title         TEXT    NOT NULL,
-  kind          TEXT    NOT NULL DEFAULT 'zhenti', -- zhenti / taoti
-  exam_date     TEXT,                       -- YYYY-MM-DD，挂热力图用
-  status        TEXT    NOT NULL DEFAULT 'queued',  -- queued/running/done/failed
-  stage         TEXT,                       -- 当前步骤的人话描述
-  progress      INTEGER DEFAULT 0,          -- 0~100
-  video_file    TEXT,                       -- 转码后的小样本文件名
-  video_bytes   INTEGER DEFAULT 0,
-  video_deleted INTEGER DEFAULT 0,
-  raw_bytes     INTEGER DEFAULT 0,          -- 原始录屏大小，只做展示
-  duration_sec  INTEGER DEFAULT 0,          -- 原始时长
-  speed         INTEGER DEFAULT 3,          -- 转码倍速，还原时间轴要用
-  pdf_file      TEXT,
-  pdf_chars     INTEGER DEFAULT 0,
-  segments      TEXT,                       -- JSON: 每段的原始分析
-  result        TEXT,                       -- JSON: 汇总画像与建议
-  error         TEXT,
-  created_at    TEXT    DEFAULT CURRENT_TIMESTAMP,
-  updated_at    TEXT    DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_exam_analyses_date ON exam_analyses(exam_date);
-
 CREATE TABLE IF NOT EXISTS generation_jobs (
   batch_id TEXT PRIMARY KEY,
   module TEXT NOT NULL DEFAULT '',
@@ -445,12 +402,6 @@ if (!psCols.has('redo_pack_id')) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_practice_audit_source ON practice_sessions(audit_of_session_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_practice_redo_pack ON practice_sessions(redo_pack_id)');
-
-
-const examCols = new Set(db.prepare('PRAGMA table_info(exam_analyses)').all().map((r) => r.name));
-if (!examCols.has('kind')) {
-  db.exec("ALTER TABLE exam_analyses ADD COLUMN kind TEXT NOT NULL DEFAULT 'zhenti'");
-}
 
 const kpCols = new Set(db.prepare('PRAGMA table_info(kaodian_profile)').all().map((r) => r.name));
 if (!kpCols.has('definition')) db.exec('ALTER TABLE kaodian_profile ADD COLUMN definition TEXT');
@@ -657,6 +608,12 @@ CREATE TABLE IF NOT EXISTS shenlun_submissions (
   const cols = new Set(db.prepare('PRAGMA table_info(shenlun_attempts)').all().map((c) => c.name));
   if (!cols.has('submission_id')) {
     db.exec('ALTER TABLE shenlun_attempts ADD COLUMN submission_id INTEGER REFERENCES shenlun_submissions(id) ON DELETE CASCADE');
+  }
+}
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(question_favorites)').all().map((c) => c.name));
+  if (!cols.has('tip')) {
+    db.exec("ALTER TABLE question_favorites ADD COLUMN tip TEXT NOT NULL DEFAULT ''");
   }
 }
 

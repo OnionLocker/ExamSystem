@@ -1,5 +1,5 @@
 import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
-import { BookOpen, Search, CheckCircle2, ArrowRight, Trophy, XCircle, Target, X } from 'lucide-react';
+import { BookOpen, Search, CheckCircle2, ArrowRight, ArrowLeft, Trophy, XCircle, Target, X } from 'lucide-react';
 import { cloudGet, cloudSet } from '../cloudStorage.js';
 import { addEntry } from '../studyLog/studyLog.js';
 import {
@@ -13,9 +13,10 @@ import {
   kindAvailability,
   pickNextTarget,
   summarizeProgress,
-  shuffle,
   searchWords,
   normalizeWordSearch,
+  GROUP_PRIORITY,
+  PRIORITY_META,
 } from './vocabQuiz.js';
 import { WORD_TYPES } from './vocabSchema.js';
 import { IDIOM_GROUPS } from './idiomGroups.js';
@@ -30,6 +31,7 @@ const MASTERED_KEY = 'vocab_mastered_ids_v1';
 const ZHENTI_CAT = '__zhenti';
 const GD_CAT = '__gd';
 const CURATED_CAT = '__curated';
+const PRIORITY_CAT = '__priority';
 const HANDOUT_CAT = '__handout';
 const GROUPED_WORDS = new Set(IDIOM_GROUPS.flatMap(g => g.members.map(m => m[0])));
 const zhentiHits = (w) => w.references?.length || 0;
@@ -62,7 +64,7 @@ function WordDetails({ item }) {
   </div>;
 }
 
-function StudyWindow({ session, onClose, onNext, onPracticeWord }) {
+function StudyWindow({ session, onClose, onNext, onPrev, onPracticeWord }) {
   const dialogRef = useRef(null);
   const bodyRef = useRef(null);
   const item = session.items[session.index];
@@ -106,8 +108,13 @@ function StudyWindow({ session, onClose, onNext, onPracticeWord }) {
       </div>}
     </div>
     <footer className="idiom-footer">
-      <div className="idiom-muted">本轮 {session.index + 1} / {session.items.length}{grouped ? ' 组' : ' 词'}<br />每次进入随机 · 不保存学习进度</div>
-      <button className="idiom-action" onClick={onNext}>{grouped ? '下一组' : '下一个'} <ArrowRight size={16} /></button>
+      <div className="idiom-muted">本轮 {session.index + 1} / {session.items.length}{grouped ? ' 组' : ' 词'}<br />按复习权重排序 · 不保存学习进度</div>
+      <div className="flex items-center gap-2">
+        <button className="idiom-action" onClick={onPrev} disabled={session.index === 0}>
+          <ArrowLeft size={16} /> {grouped ? '上一组' : '上一个'}
+        </button>
+        <button className="idiom-action" onClick={onNext}>{grouped ? '下一组' : '下一个'} <ArrowRight size={16} /></button>
+      </div>
     </footer>
   </dialog>;
 }
@@ -124,6 +131,9 @@ export default function StudyBoost() {
   const [groupFilter, setGroupFilter] = useState('all');
   const [wordType, setWordType] = useState('all');
   const [groupScope, setGroupScope] = useState(null);
+  const [groupQueue, setGroupQueue] = useState([]);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [trail, setTrail] = useState([]);
   const [testMode, setTestMode] = useState(false);
   const [userChoice, setUserChoice] = useState(null);
   const [showExplanation, setShowExplanation] = useState(false);
@@ -149,6 +159,7 @@ export default function StudyBoost() {
     for (const w of ALL_WORDS) counts.set(w.category, (counts.get(w.category) || 0) + 1);
     const zhentiCount = ALL_WORDS.filter((w) => zhentiHits(w) > 0).length;
     return [
+      { id: PRIORITY_CAT, name: '优先复习', count: ALL_WORDS.filter(w => w.priorityTier === 'S' || w.priorityTier === 'A').length },
       { id: CURATED_CAT, name: '重点整理', count: ALL_WORDS.filter(w => w.curated).length },
       { id: 'all', name: '全部积累', count: ALL_WORDS.length },
       { id: HANDOUT_CAT, name: '高频成语讲义', count: idiomHandout.entries.length },
@@ -170,14 +181,15 @@ export default function StudyBoost() {
     if (searchQuery.trim()) return matchingWords.filter(typeMatches);
     const list = ALL_WORDS.filter(w => {
       const matchCat = selectedCat === 'all'
-        || (selectedCat === CURATED_CAT ? w.curated : selectedCat === HANDOUT_CAT ? w.handoutPage : selectedCat === '__standalone' ? !GROUPED_WORDS.has(w.word) : selectedCat === GD_CAT ? w.references.some(r => r.region === '广东')
+        || (selectedCat === PRIORITY_CAT ? (w.priorityTier === 'S' || w.priorityTier === 'A')
+          : selectedCat === CURATED_CAT ? w.curated : selectedCat === HANDOUT_CAT ? w.handoutPage : selectedCat === '__standalone' ? !GROUPED_WORDS.has(w.word) : selectedCat === GD_CAT ? w.references.some(r => r.region === '广东')
           : selectedCat === ZHENTI_CAT ? zhentiHits(w) > 0 : w.category === selectedCat);
       return matchCat && typeMatches(w);
     });
-    // 真题视图按考频降序，先背考得最多的
+    // 真题视图按考频降序；其余视图按复习权重降序，先背最可能考、最值得辨析的
     return [GD_CAT, ZHENTI_CAT].includes(selectedCat)
       ? [...list].sort((a, b) => zhentiHits(b) - zhentiHits(a))
-      : list;
+      : [...list].sort((a, b) => (b.priority || 0) - (a.priority || 0));
   }, [selectedCat, searchQuery, matchingWords, wordType]);
 
   // 出题池：只用可出题的词条，并跟随分类筛选
@@ -192,22 +204,22 @@ export default function StudyBoost() {
       || groupFilter === 'gd' && g.members.some(([word]) => lookupWord(word)?.references.some(r => r.region === '广东'))
       || groupFilter === 'new' && p.right + p.wrong === 0
       || groupFilter === 'wrong' && p.wrong > 0);
-  }), [searchQuery, groupFilter, learning, wordType]);
+  }).sort((a, b) => (GROUP_PRIORITY[b.id]?.[0] || 0) - (GROUP_PRIORITY[a.id]?.[0] || 0)),
+  [searchQuery, groupFilter, learning, wordType]);
 
+  // 固定按权重顺序：pool 进来时已由列表排好（辨析组按组权重、词条按词权重），
+  // 不再洗牌，保证每次进入的学习顺序一致，便于按优先级推进。
   const openStudy = (mode, pool, first = null) => {
     if (!pool.length) return;
-    const items = shuffle(pool.filter(item => item !== first));
+    const items = pool.filter(item => item !== first);
     if (first) items.unshift(first);
     setStudySession({ mode, items, index: 0 });
   };
   const nextStudy = () => {
-    if (studySession.index + 1 < studySession.items.length) {
-      setStudySession({ ...studySession, index: studySession.index + 1 });
-    } else {
-      const items = shuffle(studySession.items);
-      if (items.length > 1 && items[0] === studySession.items[studySession.index]) [items[0], items[1]] = [items[1], items[0]];
-      setStudySession({ ...studySession, items, index: 0 });
-    }
+    setStudySession(s => s && { ...s, index: (s.index + 1) % s.items.length });
+  };
+  const prevStudy = () => {
+    setStudySession(s => s && { ...s, index: Math.max(0, s.index - 1) });
   };
 
   // 抽下一题：按掌握权重选词，题型由引擎在该词支持的范围内加权挑选
@@ -228,11 +240,26 @@ export default function StudyBoost() {
       setUserChoice(null); setShowExplanation(false);
       return;
     }
-    const candidates = filteredGroups.filter(g => g.id !== question?.groupId);
-    const available = candidates.length ? candidates : filteredGroups;
-    const q = available.length ? groupQuestion(available[Math.floor(Math.random() * available.length)], lookupWord) : null;
-    setQuestion(q); setUserChoice(null); setShowExplanation(false);
-  }, [question?.groupId, question?.id, groupScope, filteredGroups]);
+    if (!groupQueue.length) { setQuestion(null); return; }
+    const nextIdx = (queueIndex + 1) % groupQueue.length;
+    const nextGroup = filteredGroups.find(g => g.id === groupQueue[nextIdx])
+      || IDIOM_GROUPS.find(g => g.id === groupQueue[nextIdx]);
+    setTrail(t => [...t, { question, userChoice, showExplanation }]);
+    setQueueIndex(nextIdx);
+    setQuestion(nextGroup ? groupQuestion(nextGroup, lookupWord) : null);
+    setUserChoice(null); setShowExplanation(false);
+  }, [groupScope, filteredGroups, groupQueue, queueIndex, question, userChoice, showExplanation]);
+
+  // 回看上一组：恢复上一题的题干、选项与解析状态
+  const prevGroup = useCallback(() => {
+    if (!trail.length) return;
+    const last = trail[trail.length - 1];
+    setTrail(t => t.slice(0, -1));
+    setQueueIndex(i => Math.max(0, i - 1));
+    setQuestion(last.question);
+    setUserChoice(last.userChoice);
+    setShowExplanation(last.showExplanation);
+  }, [trail]);
 
   const nextQuestion = useCallback(() => {
     if (learningMode === 'groups') return nextGroupQuestion();
@@ -244,9 +271,18 @@ export default function StudyBoost() {
   const startTest = () => {
     setGroupScope(null);
     setTestMode(true); setRound({ asked: 0, right: 0 }); setUserChoice(null); setShowExplanation(false);
-    const q = learningMode === 'groups'
-      ? (filteredGroups.length ? groupQuestion(filteredGroups[Math.floor(Math.random() * filteredGroups.length)], lookupWord) : null)
-      : drawQuestion([]);
+    setTrail([]);
+    if (learningMode === 'groups') {
+      // 按组权重固定顺序，从最高权重那组开始，每次进入一致
+      const seq = filteredGroups;
+      setGroupQueue(seq.map(g => g.id));
+      setQueueIndex(0);
+      setQuestion(seq.length ? groupQuestion(seq[0], lookupWord) : null);
+      setRecentIds([]);
+      return;
+    }
+    setGroupQueue([]); setQueueIndex(0);
+    const q = drawQuestion([]);
     setQuestion(q);
     setRecentIds(q && !q.groupId ? [q.target.id] : []);
   };
@@ -311,7 +347,7 @@ export default function StudyBoost() {
 
   return (
     <div className="idiom-study space-y-8 pb-12">
-      {studySession && <StudyWindow session={studySession} onClose={() => setStudySession(null)} onNext={nextStudy}
+      {studySession && <StudyWindow session={studySession} onClose={() => setStudySession(null)} onNext={nextStudy} onPrev={prevStudy}
         onPracticeWord={word => { setStudySession(null); practiceWord(word); }} />}
       <div className="space-y-6">
           {/* 扩展包装载诊断：生成的 pack 有问题时立刻可见，避免静默失败 */}
@@ -346,7 +382,7 @@ export default function StudyBoost() {
             {!testMode && <button className="idiom-action"
               disabled={!(learningMode === 'groups' ? filteredGroups : filteredWords).length}
               onClick={() => openStudy(learningMode, learningMode === 'groups' ? filteredGroups : filteredWords)}>
-              <BookOpen size={16} />随机开始学习
+              <BookOpen size={16} />按权重顺序学习
             </button>}
             <button onClick={() => testMode ? setTestMode(false) : startTest()}
               className="idiom-action">
@@ -377,6 +413,11 @@ export default function StudyBoost() {
                     <span className="text-[10px] font-black px-2 py-1 rounded-md bg-[#1a1a1a] text-white">
                       {question.kindLabel}
                     </span>
+                  )}
+                  {learningMode === 'groups' && !groupScope && trail.length > 0 && (
+                    <button type="button" onClick={prevGroup} className="idiom-link">
+                      ← 上一组
+                    </button>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -602,7 +643,7 @@ export default function StudyBoost() {
                   const gd = group.members.some(([word]) => lookupWord(word)?.references.some(r => r.region === '广东'));
                   return <article key={group.id} className="idiom-group">
                     <button className="idiom-study-card" onClick={() => openStudy('groups', filteredGroups, group)} aria-label={`学习辨析组：${group.title}`}>
-                      <span className="idiom-overline"><span>{gd ? '广东真题选项词 · 辨析整理' : '易混词辨析'}</span><span>{group.members.length} 词</span></span>
+                      <span className="idiom-overline"><span>{GROUP_PRIORITY[group.id] ? `${GROUP_PRIORITY[group.id][1]}级 · ` : ''}{gd ? '广东真题选项词 · 辨析整理' : '易混词辨析'}</span><span>{group.members.length} 词</span></span>
                       <span className="idiom-card-title">{group.title}</span>
                       <span className="idiom-chips">{group.members.map(([word]) => <span key={word}>{word}</span>)}</span>
                       <span className="idiom-axis">{group.axis}</span>
@@ -644,7 +685,7 @@ export default function StudyBoost() {
                   const st = stats[item.id];
                   return <article key={item.id} className="idiom-word-card">
                     <div className="idiom-overline">
-                      <span>{WORD_TYPES[item.wordType] || '其他积累'} · {item.references.some(r => r.region === '广东') ? '广东真题选项词' : item.curated ? '重点整理' : '扩展积累'}{zhentiHits(item) > 0 ? ` · ${zhentiHits(item)} 条记录` : ''}</span>
+                      <span>{item.priorityTier ? `${item.priorityTier}级 · ` : ''}{WORD_TYPES[item.wordType] || '其他积累'} · {item.references.some(r => r.region === '广东') ? '广东真题选项词' : item.curated ? '重点整理' : '扩展积累'}{zhentiHits(item) > 0 ? ` · ${zhentiHits(item)} 条记录` : ''}</span>
                       <button onClick={() => toggleMastered(item)} aria-pressed={isMarked} title={isMarked ? '取消已读标记' : '标记已读（不计入掌握度）'}><CheckCircle2 size={17} className={isMarked ? 'text-[#5d7138]' : 'text-[#947b58]'} /></button>
                     </div>
                     <h3><button className="idiom-word-open" onClick={() => openStudy('single', filteredWords, item)} aria-label={`学习词语：${item.word}`}>{item.word} <BookOpen size={18} /></button></h3>

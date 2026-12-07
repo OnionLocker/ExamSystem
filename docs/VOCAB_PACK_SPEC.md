@@ -237,7 +237,7 @@ UI 上提示，不会报错中断。
 
 ## 8. 每日追加
 
-新词不要手改 `src/copybook/words_data_clean.json`，也不要往旧包里换一个 id
+新词不要手改 `src/studyBoost/words_data_clean.json`，也不要往旧包里换一个 id
 再塞同名词。用 `scripts/add_vocab.mjs` 按词名去重后写入当日词包。前端通过
 `import.meta.glob` 自动装载 `src/studyBoost/vocab-packs/*.json`，构建时打进
 `dist/`，`npm run build` 会原子替换页面，不用重启服务。
@@ -258,7 +258,7 @@ node scripts/add_vocab.mjs entries.json [--date YYYYMMDD] [--dry-run] [--build] 
 
 词名先去掉空白、再做全半角归一，然后和下面几处已有词名比对：
 
-- 主库 `src/copybook/words_data_clean.json`
+- 主库 `src/studyBoost/words_data_clean.json`
 - `src/studyBoost/vocab-packs/*.json` 的词条，以及辨析组 `groups.members`
 - `idiomGroups.js`、`idiomSupplement.js` 里的组员和单列成语
 - `idiomHandout.json` 讲义

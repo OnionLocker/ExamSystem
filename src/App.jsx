@@ -8,30 +8,19 @@ import {
   Calendar,
   Trash2,
   X,
-  Timer as TimerIcon,
-  Sliders,
-  BookMarked,
-  PenTool,
-  ClipboardList,
   Upload,
   Zap,
   MessageSquare,
   Target,
-  Layers,
-  ScanSearch,
   GraduationCap,
   GripVertical,
   Check,
-  Focus,
   NotebookPen,
-  Cpu,
   Calculator,
   Hourglass,
   ListOrdered,
 } from 'lucide-react';
 import Login from './Login.jsx';
-import TopBarTimer from './pomodoro/TopBarTimer.jsx';
-import { PomodoroProvider } from './pomodoro/PomodoroContext.jsx';
 import StudyLogPanel from './studyLog/StudyLogPanel.jsx';
 import { useStudyHeatmap, useServerHeat, HEAT_LEVELS, UNKNOWN_HEAT } from './studyLog/heatmap.js';
 import { studyOutputs } from './studyLog/studyTime.js';
@@ -44,23 +33,14 @@ import { cloudGet, cloudSet, hydrateCloudStorage, flushCloudPending } from './cl
 import LoadingState from './LoadingState.jsx';
 
 const NumericPractice = lazy(() => import('./practice/NumericPractice.jsx'));
-const Pomodoro = lazy(() => import('./pomodoro/Pomodoro.jsx'));
-const Mixer = lazy(() => import('./mixer/Mixer.jsx'));
-const MockExam = lazy(() => import('./mockExam/MockExam.jsx'));
 const Cheatsheet = lazy(() => import('./cheatsheet/Cheatsheet.jsx'));
-const Flashcards = lazy(() => import('./flashcards/Flashcards.jsx'));
-const Review = lazy(() => import('./review/Review.jsx'));
-const Copybook = lazy(() => import('./copybook/Copybook.jsx'));
 const StudyBoost = lazy(() => import('./studyBoost/StudyBoost.jsx'));
 const Uploads = lazy(() => import('./uploads/Uploads.jsx'));
 const HermesChat = lazy(() => import('./hermes/HermesChat.jsx'));
 const AIQuizHome = lazy(() => import('./aiPractice/AIQuizHome.jsx'));
 const ShenlunHome = lazy(() => import('./shenlun/ShenlunHome.jsx'));
 const SpeedMath = lazy(() => import('./speedMath/SpeedMath.jsx'));
-const ExamReview = lazy(() => import('./examReview/ExamReview.jsx'));
 const Knowledge = lazy(() => import('./knowledge/Knowledge.jsx'));
-const InfoExtract = lazy(() => import('./infoExtract/InfoExtract.jsx'));
-const ModelSettings = lazy(() => import('./model/ModelSettings.jsx'));
 const DrillTimer = lazy(() => import('./drillTimer/DrillTimer.jsx'));
 const ModuleQueue = lazy(() => import('./moduleQueue/ModuleQueue.jsx'));
 
@@ -105,23 +85,14 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, label: '仪表盘' },
   { id: 'studyBoost', icon: Zap, label: '词语学习' },
   { id: 'knowledge', icon: GraduationCap, label: '知识点' },
-  { id: 'infoExtract', icon: Focus, label: '信息提取' },
-  { id: 'copybook', icon: PenTool, label: '字帖练习' },
-  { id: 'review', icon: BookMarked, label: '复习' },
-  { id: 'flashcards', icon: Layers, label: '抽认卡' },
   { id: 'practice', icon: BookOpen, label: '数资练习' },
-  { id: 'pomodoro', icon: TimerIcon, label: '番茄钟' },
   { id: 'drillTimer', icon: Hourglass, label: '刷题倒计时' },
   { id: 'moduleQueue', icon: ListOrdered, label: '模块队列' },
-  { id: 'mockexam', icon: ClipboardList, label: '全卷模考' },
-  { id: 'examReview', icon: ScanSearch, label: '录屏复盘' },
   { id: 'uploads', icon: Upload, label: '资料上传' },
   { id: 'hermes', icon: MessageSquare, label: 'Hermes' },
   { id: 'aiPractice', icon: Target, label: 'AI 练题' },
   { id: 'speedMath', icon: Calculator, label: '速算练习' },
   { id: 'shenlun', icon: NotebookPen, label: '申论' },
-  { id: 'mixer', icon: Sliders, label: '声音混音器' },
-  { id: 'model', icon: Cpu, label: '模型' },
 ];
 
 const mergeNavOrder = (saved) => {
@@ -133,7 +104,7 @@ const mergeNavOrder = (saved) => {
   return ids;
 };
 
-// 侧边栏导航项。定义在组件外层：如果写在 AppInner 内部，每次渲染都会得到一个
+// 侧边栏导航项。定义在组件外层：如果写在 App 内部，每次渲染都会得到一个
 // 新的组件类型，React 会把所有导航按钮卸载重建（丢失焦点、动画重放）。
 const SidebarItem = ({
   id, icon: Icon, label, activeTab, dragging, sorting, onSelect, onPointerDown, onPointerMove, onPointerUp,
@@ -176,7 +147,7 @@ const RetainedPage = ({ active, children }) => {
   return <Suspense fallback={<PageLoading />}>{children}</Suspense>;
 };
 
-const AppInner = () => {
+const App = () => {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [navOrder, setNavOrder] = useState(() => mergeNavOrder(cloudGet(NAV_ORDER_KEY, null)));
   const [navSorting, setNavSorting] = useState(false);
@@ -463,7 +434,6 @@ const AppInner = () => {
       />
     );
   }
-
 
   const renderCalendar = () => {
     const { year, month } = viewMonth;
@@ -810,7 +780,7 @@ const AppInner = () => {
         <div className="pt-3 lg:pt-5 border-t border-black/5 space-y-1 flex-shrink-0">
           <div className="hidden lg:flex items-center space-x-3 px-2 py-3">
             <div className="w-10 h-10 rounded-full bg-slate-300 overflow-hidden border-2 border-white shadow-sm flex-shrink-0">
-              <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" />
+              <img src="/russell-avatar.svg" alt="" />
             </div>
             <div className="overflow-hidden">
               <p className="text-sm font-bold truncate italic">Russell</p>
@@ -848,9 +818,7 @@ const AppInner = () => {
           ? 'bg-white'
           : phonePractice
             ? 'bg-transparent'
-            : activeTab === 'infoExtract'
-              ? ''
-              : 'bg-white/60 backdrop-blur-xl rounded-[3rem] shadow-2xl shadow-black/[0.03] border border-white/50'
+            : 'bg-white/60 backdrop-blur-xl rounded-[3rem] shadow-2xl shadow-black/[0.03] border border-white/50'
       }`}>
         {phonePractice && (
           <div className="flex items-center justify-between h-12 px-3 flex-shrink-0">
@@ -866,30 +834,21 @@ const AppInner = () => {
             <span className="w-9" />
           </div>
         )}
-        <header className={`${shellFs || phonePractice || activeTab === 'knowledge' || activeTab === 'infoExtract' ? 'hidden' : ''} h-24 flex items-center justify-between ${activeTab === 'studyBoost' ? 'px-4 sm:px-10' : 'px-10'}`}>
+        <header className={`${shellFs || phonePractice || activeTab === 'knowledge' ? 'hidden' : ''} h-24 flex items-center justify-between ${activeTab === 'studyBoost' ? 'px-4 sm:px-10' : 'px-10'}`}>
           <div>
             <h2 className={`text-2xl font-black tracking-tight ${activeTab === 'studyBoost' ? 'whitespace-nowrap' : ''}`}>
               {activeTab === 'dashboard' && '欢迎回来，Russell！'}
               {activeTab === 'studyBoost' && '词语学习'}
-              {activeTab === 'copybook' && '申论字帖与 AI 图像比对'}
-              {activeTab === 'review' && '知识点复习'}
-              {activeTab === 'flashcards' && '抽认卡'}
-              {activeTab === 'pomodoro' && '番茄钟'}
               {activeTab === 'drillTimer' && '刷题倒计时 · 空格切换模块'}
               {activeTab === 'moduleQueue' && '模块队列'}
-              {activeTab === 'mockexam' && '全卷模考'}
-              {activeTab === 'examReview' && '录屏复盘 · 真题 / 套题 / 测试'}
               {activeTab === 'uploads' && '资料上传'}
               {activeTab === 'hermes' && 'Hermes · 智能助手'}
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
               {activeTab === 'speedMath' && '速算练习 · 算稳再提速'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
-              {activeTab === 'mixer' && '声音混音器'}
-              {activeTab === 'model' && '模型选择'}
             </h2>
             <p className="text-sm font-medium text-slate-400">保持节奏，稳步提升。</p>
           </div>
-          <div className={activeTab === 'studyBoost' ? 'hidden sm:block' : ''}><TopBarTimer onOpen={() => setActiveTab('pomodoro')} /></div>
         </header>
 
         {/* Hermes 对话页要占满高度且自己管滚动，故单独用 overflow-hidden 容器 */}
@@ -903,11 +862,9 @@ const AppInner = () => {
                 ? (shenlunFs ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10')
                 : activeTab === 'knowledge'
                   ? `flex-1 min-h-0 overflow-hidden px-3 pb-2 pt-2 sm:px-5 ${knowledgeFs ? '' : 'xl:px-8'}`
-                  : activeTab === 'infoExtract'
-                    ? 'flex-1 overflow-hidden'
-                    : activeTab === 'dashboard' || activeTab === 'studyBoost'
-                      ? 'flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-10 pt-4 space-y-10'
-                      : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10'
+                  : activeTab === 'dashboard' || activeTab === 'studyBoost'
+                    ? 'flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-10 pt-4 space-y-10'
+                    : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10'
           }
         >
           <Suspense fallback={<PageLoading />}>
@@ -933,16 +890,6 @@ const AppInner = () => {
             </RetainedPage>
           </div>
 
-          {activeTab === 'infoExtract' && <InfoExtract />}
-
-          {activeTab === 'copybook' && <Copybook />}
-
-          <div className={activeTab === 'review' ? '' : 'hidden'}>
-            <RetainedPage active={activeTab === 'review'}>
-              <Review active={activeTab === 'review'} />
-            </RetainedPage>
-          </div>
-
           {activeTab === 'practice' && (
             <NumericPractice
               taskNavigation={taskNavigation}
@@ -950,10 +897,6 @@ const AppInner = () => {
               onNavigateTask={openTodayTask}
             />
           )}
-
-          {activeTab === 'flashcards' && <Flashcards />}
-
-          {activeTab === 'pomodoro' && <Pomodoro />}
 
           {/* 切到别的页面时保持挂载，计时不中断 */}
           <div className={activeTab === 'drillTimer' ? '' : 'hidden'}>
@@ -963,10 +906,6 @@ const AppInner = () => {
           </div>
 
           {activeTab === 'moduleQueue' && <ModuleQueue />}
-
-          {activeTab === 'mockexam' && <MockExam />}
-
-          {activeTab === 'examReview' && <ExamReview />}
 
           {activeTab === 'uploads' && <Uploads onReviewWithHermes={seedHermesUpload} />}
 
@@ -980,7 +919,6 @@ const AppInner = () => {
                 onSeedConsumed={() => setHermesSeed(null)}
                 fullscreen={hermesFs}
                 onToggleFullscreen={() => setHermesFullscreen((v) => !v)}
-                headerExtra={<TopBarTimer onOpen={() => setActiveTab('pomodoro')} />}
               />
             </RetainedPage>
           </div>
@@ -1010,9 +948,6 @@ const AppInner = () => {
             </div>
           )}
 
-          {activeTab === 'mixer' && <Mixer />}
-
-          {activeTab === 'model' && <ModelSettings />}
           </Suspense>
         </div>
       </main>
@@ -1022,12 +957,6 @@ const AppInner = () => {
     </div>
   );
 };
-
-const App = () => (
-  <PomodoroProvider>
-    <AppInner />
-  </PomodoroProvider>
-);
 
 // ============ 今日概览卡片（接真实数据）============
 const DashboardTodayCard = ({ studyVersion }) => {

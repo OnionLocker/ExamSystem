@@ -10,7 +10,7 @@ last_updated: 2026-09-24
 
 | 问题 | 唯一权威 |
 |---|---|
-| 这道行测题怎么做、按什么步骤讲 | `productivity/gd-gongkao-coach/references/solver-canon/`（先 `00-index.md` 再打开对应模块）。与模型临场发挥冲突时口径赢 |
+| 这道行测题怎么做、按什么步骤讲 | [教学入口](../SKILL.md)中当前模块的解法卡及已有知识点页的考场标准动作 |
 | 广东省考考什么、配比多少、哪些题型不考 | `productivity/gd-gongkao-coach/references/exam-profile-authoritative.md` |
 | 某考点真题怎么问、干扰项怎么设 | `scripts/reference_style.py context`：优先 `exam.db.reference_questions` 的 `GONGKAO-STYLE` 已内化样本，缺类时回退 `/home/ubuntu/ExamSystem/data/zhenti/*.json` |
 | 出题该选哪个考点、什么权重 | `references/zhenti-kaodian-map.md` §3 + `exam.db.kaodian_profile` |

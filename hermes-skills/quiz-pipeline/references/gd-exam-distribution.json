@@ -147,23 +147,11 @@
         "variant": "implicit-assumption"
       },
       {
-        "node": "strengthen-premise",
-        "variant": "plan-compliance-premise"
-      },
-      {
-        "node": "strengthen-gap-bridge",
-        "variant": "means-goal-bridge"
+        "node": "strengthen-causal",
+        "variant": "mechanism-support"
       }
     ],
     [
-      {
-        "node": "strengthen-premise",
-        "variant": "explicit-required-premise"
-      },
-      {
-        "node": "strengthen-premise",
-        "variant": "implicit-assumption"
-      },
       {
         "node": "strengthen-premise",
         "variant": "plan-compliance-premise"
@@ -171,6 +159,10 @@
       {
         "node": "strengthen-causal",
         "variant": "except-causal-support"
+      },
+      {
+        "node": "strengthen-gap-bridge",
+        "variant": "means-goal-bridge"
       }
     ],
     [
@@ -181,10 +173,6 @@
       {
         "node": "strengthen-premise",
         "variant": "implicit-assumption"
-      },
-      {
-        "node": "strengthen-gap-bridge",
-        "variant": "means-goal-bridge"
       },
       {
         "node": "strengthen-experiment",
@@ -232,6 +220,23 @@
       "none"
     ]
   ],
+  "verbal_fill_rotation": {
+    "0": {
+      "slot": 1,
+      "tag": "语境分析-@explanation-relation",
+      "variant": "unmarked-example-explanation"
+    },
+    "2": {
+      "slot": 0,
+      "tag": "词的辨析-@morpheme-emphasis",
+      "variant": "shared-morpheme-different-focus"
+    },
+    "3": {
+      "slot": 1,
+      "tag": "语境分析-@explanation-relation",
+      "variant": "dash-following-explanation"
+    }
+  },
   "logic_gap_cycle": [
     [
       {
@@ -312,6 +317,44 @@
     ]
   ],
   "logic_gap_note": "广东真题设问缺口保底：一排座位（粤2026第62题）、补充条件推出一定成立（粤2026第54题）、翻译补前提各每3套1题；原因解释“最不能解释”10套真题有5套考（2021—2024、2026），每2套1题。加强“最不能支持”已由 strengthen_cycles 每3套1题。分析推理选非（粤2025“以下判断错误的是”）每3套1题。论证结构“所犯逻辑错误与题干最相似”（粤2021、2023、2024、2026）肯后/否前各每6套1题，合计每3套1题。",
+  "logic_family_rotation": {
+    "0": {
+      "replace": "翻译推理",
+      "tag": "真假推理-@truth-opposition",
+      "variant": "mixed-truth-count",
+      "brief": "四人各作一条完整陈述，明确两真两假。换一个事实会引起真假人数变化，答案必须依赖这个名额。"
+    },
+    "2": {
+      "replace": "论证结构",
+      "tag": "论证缺陷-@flaw-causal",
+      "variant": "gap-flaw-causal-1",
+      "brief": "设问直接辨认上述论证的主要逻辑错误，答案指出题干忽略其他因素也能导致同一结果。"
+    },
+    "3": {
+      "replace": "翻译推理",
+      "tag": "真假推理-@truth-opposition",
+      "variant": "assume-speaker-truth",
+      "brief": "设置唯一获胜或入选者及多人对结果的判断，明确恰有一人说真话。逐一核对赢家假设下的真话数后定答。"
+    },
+    "6": {
+      "replace": "翻译推理",
+      "tag": "真假推理-@truth-opposition",
+      "variant": "mixed-truth-count",
+      "brief": "四人各作一条完整陈述，明确两真两假。至少一人说的是复合命题，须判定整句话的真假。"
+    },
+    "8": {
+      "replace": "论证结构",
+      "tag": "论证缺陷-@flaw-concept",
+      "variant": "indicator-attribute-switch",
+      "brief": "设问直接辨认上述论证的主要逻辑错误，正确项明确指出题干所用指标与实际想证明的属性之间的缺口。"
+    },
+    "9": {
+      "replace": "翻译推理",
+      "tag": "真假推理-@lp-analytical-truth",
+      "variant": "conditional-chain-truth",
+      "brief": "明确真话或假话的条数。须将真假名额与复合条件连在一起推理才能定答。"
+    }
+  },
   "detail_negative_cycle": [
     true,
     false

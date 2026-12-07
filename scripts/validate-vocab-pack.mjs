@@ -15,7 +15,7 @@ import { validatePack } from '../src/studyBoost/vocabSchema.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PACK_DIR = path.join(ROOT, 'src', 'studyBoost', 'vocab-packs');
-const BASE = path.join(ROOT, 'src', 'copybook', 'words_data_clean.json');
+const BASE = path.join(ROOT, 'src', 'studyBoost', 'words_data_clean.json');
 
 const args = process.argv.slice(2);
 const files = args.length

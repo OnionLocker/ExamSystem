@@ -14,7 +14,7 @@ import itertools
 import random
 import sys
 
-from .core import LETTERS, SCALE, Svg, options_sheet, parse, png_image
+from .core import LETTERS, SCALE, Svg, options_sheet, parse, png_image, tier_of
 
 NAME = "bw_grid"
 TAG = "判断推理-图形推理-黑白块类"
@@ -75,8 +75,8 @@ MOVES = {
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in ("easy", "mid", "hard") else rng.choice(("easy", "mid", "hard"))
-    names = EASY_OPS if tier == "easy" else tuple(EXAM_OPS)
+    tier = tier_of(difficulty)
+    names = EASY_OPS if tier == "easy" else (*EASY_OPS, "第一格减去第二格的黑块")
     name = rng.choice(names)
     op = EXAM_OPS[name]
     p = rng.uniform(0.35, 0.6)
@@ -107,7 +107,7 @@ def generate(rng, difficulty):
     matrix = [[list(c) for c in r] for r in rows]
     matrix[2][2] = None
     return {"stem": STEM, "rule": name, "matrix": matrix, "options": [list(o) for o in options], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

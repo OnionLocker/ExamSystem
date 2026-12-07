@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { api, getToken } from '../api.js';
 import { orderLikeGd2026 } from './dailyPaperOrder.js';
+import { isMockPaperBatch } from './practiceModules.js';
+import { resultFromReport, submitPractice } from './practiceSubmission.js';
 import { openKnowledge } from '../knowledge/nav.js';
 import DraftPaper from './DraftPaper.jsx';
 import { paintStrokes } from './ink.js';
@@ -25,8 +27,31 @@ import MathText from './MathText.jsx';
 import { normalizeAnswer, judgeOptions } from '../answers.js';
 import { scrollHost } from './scrollHost.js';
 import { captureSnapshot, snapshotForCapture, warmUpCapture } from './captureNode.js';
+import FavoriteButton from './FavoriteButton.jsx';
+import { bindPointerPause, createDraftQueue } from './draftQueue.js';
 
 const PEN_COLOR = '#1a1a1a';
+
+const uploadDraft = async (sessionId, { qid, snap, strokes }, signal) => {
+  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  if (signal.aborted) return;
+  const blob = await captureSnapshot(snap, (ctx, w, surface) => paintStrokes(
+    ctx, strokes.filter(s => (s.surface || 'question') === surface), w,
+  ));
+  if (signal.aborted) return;
+  if (!blob) throw new Error('截图失败');
+  const put = () => api(`/api/practice/sessions/${sessionId}/drafts/${qid}`, {
+    method: 'PUT', body: blob, headers: { 'Content-Type': blob.type || 'image/jpeg' },
+  });
+  try {
+    await put();
+  } catch (error) {
+    // Safari 偶发网络错误可重试一次，服务器拒绝的请求留到交卷时再处理。
+    if (signal.aborted) return;
+    if (!(error instanceof TypeError) && !/load failed|failed to fetch/i.test(error?.message || '')) throw error;
+    await put();
+  }
+};
 
 const usesLegacyReading = strokes => (strokes || []).some(s => s.pts?.length && s.readingLayout !== 3);
 
@@ -52,6 +77,15 @@ const sessionSeconds = (spent, slot, at = Date.now()) => {
 };
 
 const answerString = (sel) => (Array.isArray(sel) ? [...sel].sort().join('') : '');
+
+const shuffleItems = (items) => {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
 
 const withToken = (url) => `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(getToken())}`;
 
@@ -191,7 +225,7 @@ const OptionRow = ({ option, state, onClick, disabled, annotation }) => {
 // 答题卡：哪些做了、哪些空着、哪些标记了，点一下直达。
 // 必须 portal 到 body —— 外层 <main> 带 backdrop-blur，会成为包含块，
 // 在它内部写 fixed inset-0 只能铺满 main、铺不满屏幕。
-const AnswerSheet = ({ questions, answers = {}, index, onJump, onClose, onSubmit, review = false }) => createPortal(
+const AnswerSheet = ({ questions, answers = {}, index, onJump, onClose, onSubmit, review = false, scrollRef }) => createPortal(
   <div className="fixed inset-0 z-[9998] flex justify-end" data-capture-ignore="1">
     <button
       type="button"
@@ -209,7 +243,7 @@ const AnswerSheet = ({ questions, answers = {}, index, onJump, onClose, onSubmit
           <XIcon size={18} />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto p-5">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-5">
         <div className="grid grid-cols-5 gap-2.5">
           {questions.map((q, i) => {
             const done = review ? Boolean(q.user_answer) : (answers[q.id] || []).length > 0;
@@ -380,8 +414,109 @@ const ScoreCard = ({ title, result, sessionId, onAnalyzeWithHermes, profileRevie
   );
 };
 
-const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck }) => {
+const FavoriteTipCard = ({ tip, onSave }) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(tip);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!tip && !editing) return null;
+
+  const startEdit = () => {
+    setDraft(tip);
+    setError('');
+    setEditing(true);
+  };
+
+  const commit = async () => {
+    const trimmed = draft.trim();
+    if (trimmed === tip) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(trimmed);
+      setEditing(false);
+    } catch (err) {
+      setError(`保存失败：${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section aria-label="收藏 Tips" className="rounded-2xl border border-[#e2ca96] bg-[#faf3e2] px-4 py-3">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-black text-[#6b5428]">
+          <Lightbulb size={14} className="text-[#9a6a14]" aria-hidden="true" />
+          收藏 Tips
+        </span>
+        {!editing && (
+          <button
+            type="button"
+            onClick={startEdit}
+            className="rounded-lg px-2 py-1 text-xs font-black text-[#6b5428] hover:bg-[#e8d5b0]"
+          >
+            编辑
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="space-y-2">
+          <textarea
+            aria-label="编辑收藏 Tips"
+            rows={3}
+            maxLength={2000}
+            autoFocus
+            disabled={saving}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setEditing(false);
+              } else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                commit();
+              }
+            }}
+            placeholder="写下这题的亮点、你的理解或易错点…"
+            className="hermes-textarea w-full resize-none rounded-xl border border-[#d6b775] bg-white p-2.5 text-sm leading-relaxed text-[#1a1a1a] outline-none focus:border-[#6b5428]"
+          />
+          {error && <p role="alert" className="text-xs font-bold text-red-700">{error}</p>}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setEditing(false)}
+              className="rounded-xl px-3 py-1.5 text-xs font-bold text-[#6b5428] hover:bg-[#e8d5b0]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={commit}
+              className="flex items-center gap-1 rounded-xl bg-[#1a1a1a] px-3 py-1.5 text-xs font-black text-white hover:opacity-90 disabled:opacity-40"
+            >
+              {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} aria-hidden="true" />}
+              保存
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="whitespace-pre-wrap break-words text-[15px] font-medium leading-relaxed text-[#3b2e13]">{tip}</p>
+      )}
+    </section>
+  );
+};
+
+const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck, favoriteTip, onSaveTip }) => {
   const opts = optionsOf(item);
+  const hasAttempt = item.user_answer !== undefined;
   const revealed = !redo || redo.checked;
   const answer = redo ? redo.answer.join('') : item.user_answer;
   const mine = new Set(normalizeAnswer(answer, item.question_type).split(''));
@@ -401,11 +536,12 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck }) => {
         <span className="rounded-full bg-[#1a1a1a] px-3.5 py-1 text-white">{typeLabelOf(item.question_type)}</span>
         {isZhenti(item) && <ZhentiMark />}
         <span>{item.sub_category}</span>
-        <span className="ml-auto tabular-nums">本题用时 {fmtDuration(item.time_spent_sec)}</span>
+        {hasAttempt && <span className="ml-auto tabular-nums">本题用时 {fmtDuration(item.time_spent_sec)}</span>}
         <button type="button" onClick={onRedo} className="rounded-xl px-3 py-2 font-bold text-[#6b5428] hover:bg-[#e8d5b0]">
           {redo && !redo.checked ? '取消重做' : '原题重做'}
         </button>
       </div>
+      {favoriteTip && <FavoriteTipCard key={`${item.question_id}:${favoriteTip}`} tip={favoriteTip} onSave={onSaveTip} />}
       <div className="text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium">
         <MathText text={item.content} />
       </div>
@@ -425,9 +561,9 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck }) => {
 
       {revealed && <>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-[#e8d5b0] bg-[#faf9f5] px-5 py-4 text-base font-bold">
-        <span>{redo ? '本次重做：' : '你的答案：'}<strong className={correct ? 'text-[#2e7d32]' : 'text-[#c62828]'}>{normalizeAnswer(answer, item.question_type) || '未作答'}</strong></span>
+        {(redo || hasAttempt) && <span>{redo ? '本次重做：' : '你的答案：'}<strong className={correct ? 'text-[#2e7d32]' : 'text-[#c62828]'}>{normalizeAnswer(answer, item.question_type) || '未作答'}</strong></span>}
         <span>正确答案：<strong className="text-[#2e7d32]">{normalizeAnswer(item.correct_answer, item.question_type)}</strong></span>
-        {redo && <span className="text-sm text-[#777]">原作答：{normalizeAnswer(item.user_answer, item.question_type) || '未作答'}</span>}
+        {redo && hasAttempt && <span className="text-sm text-[#777]">原作答：{normalizeAnswer(item.user_answer, item.question_type) || '未作答'}</span>}
       </div>
 
       <div className="rounded-2xl bg-[#f4e6c8] border border-[#f7e9b8] p-5">
@@ -475,15 +611,46 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck }) => {
   );
 };
 
-export const InlineReview = ({ items, title, onExit, summary }) => {
+export const InlineReview = ({ items, title, onExit, summary, onFavoriteChange, onTipChange }) => {
   const [index, setIndex] = useState(0);
-  const [panel, setPanel] = useState('summary');
+  const [panel, setPanel] = useState(summary ? 'summary' : null);
+  const sheetScrollTop = useRef(0);
+  const restoreSheetScroll = useCallback(node => {
+    if (!node) return;
+    node.scrollTop = sheetScrollTop.current;
+    return () => { sheetScrollTop.current = node.scrollTop; };
+  }, []);
   const [draftMode, setDraftMode] = useState(false);
   const [tool, setTool] = useState('pen');
   const [drafts, setDrafts] = useState({});
   const [redos, setRedos] = useState({});
+  const [tipsMap, setTipsMap] = useState({});
+  const [favMap, setFavMap] = useState({});
   const item = items[index];
   const qid = item?.question_id;
+  const activeTip = favMap[qid] === false
+    ? ''
+    : (tipsMap[qid] !== undefined ? tipsMap[qid] : (item?.favorite_tip || ''));
+  const handleFavoriteChange = useCallback((id, favorited, tip = '') => {
+    setFavMap(previous => ({ ...previous, [id]: favorited }));
+    setTipsMap(previous => ({ ...previous, [id]: favorited ? tip : '' }));
+    onFavoriteChange?.(id, favorited, tip);
+  }, [onFavoriteChange]);
+  const handleTipSync = useCallback((id, tip, favorited) => {
+    if (favorited !== undefined) setFavMap(previous => ({ ...previous, [id]: favorited }));
+    setTipsMap(previous => ({ ...previous, [id]: favorited === false ? '' : tip }));
+    onTipChange?.(id, favorited === false ? '' : tip);
+  }, [onTipChange]);
+  const saveInlineTip = useCallback(async (nextTip) => {
+    const data = await api(`/api/questions/${qid}/favorite`, {
+      method: 'PUT',
+      body: { tip: nextTip },
+    });
+    const stored = data.tip || '';
+    setFavMap(previous => ({ ...previous, [qid]: true }));
+    setTipsMap(previous => ({ ...previous, [qid]: stored }));
+    onTipChange?.(qid, stored);
+  }, [qid, onTipChange]);
   const strokes = drafts[qid] || [];
   const legacyReading = usesLegacyReading(strokes);
   const redo = redos[qid];
@@ -522,20 +689,29 @@ export const InlineReview = ({ items, title, onExit, summary }) => {
   return (
     <div className="h-full min-h-0 flex flex-col bg-white [@media(pointer:coarse)]:pt-[max(2rem,env(safe-area-inset-top,0px))]">
       <div className="shrink-0 flex items-center gap-2 border-b border-[#e8d5b0] px-3 py-3 sm:px-5">
-        <button type="button" onClick={onExit} aria-label="返回批次" title="返回批次"
+        <button type="button" onClick={onExit} aria-label={summary ? '返回批次' : '返回收藏列表'} title={summary ? '返回批次' : '返回收藏列表'}
           className="shrink-0 rounded-xl p-3 text-[#777] hover:bg-[#e8d5b0]">
           <ArrowLeft size={18} />
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold">{title}</p>
-          <p className="truncate text-sm text-[#888] tabular-nums" aria-live="polite">{panel === 'summary' ? `共 ${items.length} 题 · 成绩汇总` : items.length ? `${index + 1} / ${items.length} · 逐题复盘` : '逐题明细暂不可用'}</p>
+          <p className="truncate text-sm text-[#888] tabular-nums" aria-live="polite">{panel === 'summary' ? `共 ${items.length} 题 · 成绩汇总` : items.length ? `${index + 1} / ${items.length} · ${summary ? '逐题复盘' : '收藏题目'}` : '逐题明细暂不可用'}</p>
         </div>
+        {panel !== 'summary' && item && (
+          <FavoriteButton
+            key={qid}
+            questionId={qid}
+            tip={tipsMap[qid]}
+            onChange={handleFavoriteChange}
+            onTipChange={handleTipSync}
+          />
+        )}
         <div className="flex min-w-0 max-w-[75%] shrink-0 items-center overflow-x-auto [&>button]:shrink-0">
-        <button type="button" onClick={() => { if (panel === 'summary') jump(0); else setPanel('summary'); setDraftMode(false); }} disabled={!items.length && panel === 'summary'}
+        {summary && <button type="button" onClick={() => { if (panel === 'summary') jump(0); else setPanel('summary'); setDraftMode(false); }} disabled={!items.length && panel === 'summary'}
           aria-expanded={panel === 'summary'} aria-controls="review-summary"
           className="rounded-xl px-3 py-3 text-sm font-bold hover:bg-[#e8d5b0]">
           {panel === 'summary' ? '解析' : '成绩'}
-        </button>
+        </button>}
         {panel !== 'summary' && <>
         <button type="button" onClick={() => setDraftMode(value => !value)} disabled={!item}
           aria-label={draftMode ? '退出草稿纸模式' : '打开草稿纸模式'} aria-pressed={draftMode} title="草稿"
@@ -588,6 +764,7 @@ export const InlineReview = ({ items, title, onExit, summary }) => {
             <div key={item.question_id} aria-label="原题与解析" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain" data-draft-scroll="1">
               <DraftPaper surface="question" {...draftTools}>
                 <ReviewItem item={item} no={index + 1} redo={redo} onSelect={selectRedo}
+                  favoriteTip={activeTip} onSaveTip={saveInlineTip}
                   onRedo={() => { setDraftMode(false); setRedos(previous => ({ ...previous, [qid]: redo && !redo.checked ? undefined : { answer: [], checked: false } })); }}
                   onCheck={() => setRedos(previous => ({ ...previous, [qid]: { ...previous[qid], checked: true } }))} />
               </DraftPaper>
@@ -596,7 +773,7 @@ export const InlineReview = ({ items, title, onExit, summary }) => {
         </div>
       ) : <p role="status" className="p-5 text-sm text-[#777]">逐题明细暂不可用，请返回后重新打开本场练习。</p>}
       {panel === 'sheet' && <AnswerSheet review questions={items} index={index}
-        onJump={jump} onClose={() => setPanel(null)} />}
+        scrollRef={restoreSheetScroll} onJump={jump} onClose={() => setPanel(null)} />}
     </div>
   );
 };
@@ -638,8 +815,24 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
 
   const paperRef = useRef(null);
   const dirtyDraftsRef = useRef(new Set());
-  const snapshotsRef = useRef(new Map()); // qid -> 待交卷时截图上传的题面快照
+  const draftQueueRef = useRef(null);
+  const submittingRef = useRef(false);
   const [draftSaving, setDraftSaving] = useState(null); // 交卷时 { done, total }
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const queue = createDraftQueue(
+      (job, signal) => uploadDraft(sessionId, job, signal),
+      error => setErrMsg(`草稿纸后台保存失败，交卷时会重试：${error.message}`),
+    );
+    draftQueueRef.current = queue;
+    const unbind = bindPointerPause(queue);
+    return () => {
+      unbind();
+      queue.dispose();
+      if (draftQueueRef.current === queue) draftQueueRef.current = null;
+    };
+  }, [sessionId]);
 
   const current = questions[index];
   const total = questions.length;
@@ -666,17 +859,9 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
             setPhase('error');
             return;
           }
-          const s = rep.session || {};
-          const total = s.total || items.length;
-          const correct = s.correct ?? items.filter((it) => it.is_correct).length;
           setSessionId(reviewSessionId);
           setReport(rep);
-          setResult({
-            total,
-            correct,
-            accuracy: total ? Math.round((correct / total) * 100) : 0,
-            duration_sec: s.duration_sec || 0,
-          });
+          setResult(resultFromReport(rep));
           setErrMsg('');
           setPhase('finished');
           return;
@@ -703,7 +888,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           setReport(null);
           setErrMsg('');
           dirtyDraftsRef.current = new Set();
-          snapshotsRef.current = new Map();
           setEnter({ qid: sourceItems[0].id, at: document.hidden ? 0 : Date.now() });
           setPageLive(!document.hidden);
           setPhase('running');
@@ -733,21 +917,26 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           setReport(null);
           setErrMsg('');
           dirtyDraftsRef.current = new Set();
-          snapshotsRef.current = new Map();
           setEnter({ qid: items[0].id, at: document.hidden ? 0 : Date.now() });
           setPageLive(!document.hidden);
           setPhase('running');
           return;
         }
 
-        const params = new URLSearchParams({ batch_id: batchId, limit: '50' });
-        if (!String(batchId).startsWith('daily-')) params.set('random', '1');
+        const mockPaper = isMockPaperBatch(batchId);
+        const params = new URLSearchParams({ batch_id: batchId, limit: mockPaper ? '200' : '50' });
         const [qres, hist] = await Promise.all([
           api('/api/questions?' + params.toString()),
           api('/api/questions/meta/history?batch_id=' + encodeURIComponent(batchId)).catch(() => ({})),
         ]);
         if (aborted) return;
-        const items = keepMaterialGroups(qres?.items || [], batchId);
+        // 外采整卷沿用接口按 external_id 原题号排好的次序。
+        let items = qres?.items || [];
+        if (!mockPaper) {
+          items = keepMaterialGroups(items, batchId);
+          const families = new Set(items.map((q) => (q.tags?.[0] || '').split('-').slice(0, 3).join('-')));
+          if (!String(batchId).startsWith('daily-') && families.size <= 2) items = shuffleItems(items);
+        }
         if (items.length === 0) { setPhase('empty'); return; }
         const s = await api('/api/practice/sessions', { method: 'POST', body: { category: batchId } });
         if (aborted) return;
@@ -764,7 +953,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
         setReport(null);
         setErrMsg('');
         dirtyDraftsRef.current = new Set();
-        snapshotsRef.current = new Map();
         setEnter({ qid: items[0].id, at: document.hidden ? 0 : Date.now() });
         setPageLive(!document.hidden);
         setPhase('running');
@@ -860,61 +1048,27 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     strokes: currentStrokes, onStrokeEnd: pushStroke,
   };
 
-  // 离开一道题（退出草稿、切题、交卷）时只记下题面快照，不截图：截图在 iPad 上一张
-  // 要几百毫秒到一秒多、期间整页不响应，切题时跑就是"点下一题要等，再点就连跳两题"，
-  // 写字途中跑就是"再落笔没墨"。截图和上传统一在交卷时做（uploadDrafts）。
-  // 没交卷就退出，这一场连草稿本来就不保留，所以攒到交卷不会丢东西。
+  // 切题只冻结题面和这一版笔迹；截图、上传等新题显示且停笔后在后台逐张处理。
   const persistDraft = useCallback((qid) => {
-    if (!sessionId || !qid) return;
-    if ((drafts[qid] || []).length === 0) {
-      snapshotsRef.current.delete(qid);
-      return;
+    if (!sessionId || !qid || !draftQueueRef.current) return false;
+    if (!dirtyDraftsRef.current.has(qid)) return true;
+    const snap = snapshotForCapture(paperRef.current);
+    if (!snap) {
+      setErrMsg('暂时无法保存本题草稿，请稍后重试切题或交卷。');
+      return false;
     }
-    if (!dirtyDraftsRef.current.has(qid) && snapshotsRef.current.has(qid)) return;
-
-    const paper = paperRef.current;
-    const snap = snapshotForCapture(paper);
-    if (!snap) return;
+    // 清空笔迹也上传空白题面，覆盖此前已保存的旧笔迹。
+    draftQueueRef.current.enqueue({ qid, snap, strokes: [...(drafts[qid] || [])] });
     dirtyDraftsRef.current.delete(qid);
-    snapshotsRef.current.set(qid, snap);
+    return true;
   }, [sessionId, drafts]);
 
-  // 交卷时逐张截图上传，一张一张来并让出主线程，进度条才走得动。
-  // 传成功的从队列里拿掉：交卷失败重试时不重复传。
   const uploadDrafts = async () => {
-    const entries = [...snapshotsRef.current];
-    if (!sessionId || entries.length === 0) return;
-    setDraftSaving({ done: 0, total: entries.length });
-    let done = 0;
-    for (const [qid, snap] of entries) {
-      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      try {
-        const blob = await captureSnapshot(snap, (ctx, w, surface) => paintStrokes(
-          ctx, (drafts[qid] || []).filter(s => (s.surface || 'question') === surface), w,
-        ));
-        if (!blob) throw new Error('截图失败');
-        const put = () => api(`/api/practice/sessions/${sessionId}/drafts/${qid}`, {
-          method: 'PUT',
-          body: blob,
-          headers: { 'Content-Type': blob.type || 'image/jpeg' },
-        });
-        try {
-          await put();
-        } catch (e) {
-          // iPad Safari 偶发把大请求报成 Load failed，换一条连接再试一次。
-          if (!(e instanceof TypeError) && !/load failed|failed to fetch/i.test(e?.message || '')) {
-            throw e;
-          }
-          await put();
-        }
-        snapshotsRef.current.delete(qid);
-      } catch (e) {
-        setErrMsg(`草稿纸保存失败：${e?.message || '未知错误'}`);
-      }
-      done += 1;
-      setDraftSaving({ done, total: entries.length });
+    try {
+      await draftQueueRef.current?.flush((done, total) => setDraftSaving(total ? { done, total } : null));
+    } finally {
+      setDraftSaving(null);
     }
-    setDraftSaving(null);
   };
 
   // 切题过程中主线程要是被别的事卡住，用户会以为没点上再点一下，卡完两次点击连着生效，
@@ -927,8 +1081,9 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   const isStaleTap = (e) => e.timeStamp > 0 && e.timeStamp < shownAtRef.current;
 
   const toggleDraftMode = () => {
+    if (!running || submittingRef.current) return;
     if (draftMode) {
-      persistDraft(current?.id);
+      if (!persistDraft(current?.id)) return;
       setDraftMode(false);
       return;
     }
@@ -938,12 +1093,12 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
 
   // ── 导航 ──
   const goTo = useCallback((nextIndex) => {
-    if (nextIndex < 0 || nextIndex >= total || nextIndex === index) return;
+    if (!running || submittingRef.current || nextIndex < 0 || nextIndex >= total || nextIndex === index) return;
+    if (!persistDraft(current?.id)) return;
     settle(enter);
-    persistDraft(current?.id);
     setIndex(nextIndex);
     setEnter({ qid: questions[nextIndex].id, at: Date.now() });
-  }, [total, index, enter, settle, persistDraft, current?.id, questions]);
+  }, [running, total, index, enter, settle, persistDraft, current?.id, questions]);
 
   const toggleSelect = useCallback((key) => {
     const q = current;
@@ -968,23 +1123,27 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   // 退出：没交卷就不算这一次，所以把这场局部连草稿一起删掉，
   // 复盘里看到的仍然是上一次交过卷的那份
   const exitQuiz = async () => {
+    if (submittingRef.current) return;
     if (phase === 'running' && sessionId) {
       const touched = answeredCount > 0
         || Object.values(drafts).some((strokes) => (strokes || []).length > 0);
       if (touched && !confirm('这次还没交卷，退出就不算这一次，已经写的作答和草稿都会丢。确定退出？')) return;
+      draftQueueRef.current?.dispose();
       await api(`/api/practice/sessions/${sessionId}`, { method: 'DELETE' }).catch(() => {});
     }
     onExit();
   };
 
   const submitAll = async (confirmedBlank = false) => {
-    if (!sessionId || phase !== 'running') return;
+    if (!sessionId || phase !== 'running' || submittingRef.current) return;
     const blank = total - answeredCount;
     if (blank > 0 && !confirmedBlank) {
       setBlankSubmitCount(blank);
       return;
     }
     setBlankSubmitCount(0);
+    if (!persistDraft(current?.id)) return;
+    submittingRef.current = true;
 
     // 当前题最后这一段停留还没进 timeSpent（setState 是异步的），
     // 先取出这段秒数补入 payload，再结算计时区间，排除草稿上传等待。
@@ -998,11 +1157,8 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     setEnter(enterRef.current);
 
     setDraftMode(false);
-    persistDraft(current?.id);
     setPhase('grading');
     setErrMsg('');
-    // 交卷是唯一该等的地方：草稿图都在这里截、传完，复盘页里才看得到
-    await uploadDrafts();
 
     const payload = questions.map((q) => ({
       question_id: q.id,
@@ -1011,17 +1167,15 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
     }));
 
     try {
-      const res = await api(`/api/practice/sessions/${sessionId}/submit`, {
-        method: 'POST',
-        body: {
-          duration_sec: durationSec,
-          timeSegments: submittedSegments,
-          answers: payload,
-        },
+      // 先等正在上传的版本，再补齐余下和失败的草稿，全部成功才提交成绩。
+      await uploadDrafts();
+      const saved = await submitPractice(sessionId, {
+        duration_sec: durationSec,
+        timeSegments: submittedSegments,
+        answers: payload,
       });
-      setResult(res);
-      const rep = await api(`/api/practice/sessions/${sessionId}/report`).catch(() => null);
-      setReport(rep);
+      setResult(saved.result);
+      setReport(saved.report);
       setPhase('finished');
       scrollToTop(paperRef.current);
     } catch (e) {
@@ -1029,6 +1183,8 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
       enterRef.current = { qid: pendingQid, at: document.hidden ? 0 : Date.now() };
       setEnter(enterRef.current);
       setPhase('running');
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -1175,12 +1331,13 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
         className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#e8d5b0]"
         data-capture-ignore="1"
       >
-        <button onClick={exitQuiz}
+        <button onClick={exitQuiz} disabled={grading}
           className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-[#999] hover:bg-[#e8d5b0] hover:text-[#1a1a1a] transition-colors">
           <ArrowLeft size={18} />
           <span className="text-base font-black tracking-widest hidden sm:inline">退出</span>
         </button>
 
+        <FavoriteButton key={current.id} questionId={current.id} />
         <div className="flex min-w-0 flex-1 items-center gap-1 px-2">
           {draftMode && (
             <div className="flex items-center gap-1" aria-label="草稿工具栏">
@@ -1239,6 +1396,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           <button
             type="button"
             onClick={toggleDraftMode}
+            disabled={grading}
             aria-label={draftMode ? '退出草稿纸模式' : '打开草稿纸模式'}
             aria-pressed={draftMode}
             title={draftMode ? '退出草稿纸模式' : '进入草稿纸模式'}
@@ -1253,12 +1411,12 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
           <button
             type="button"
             onClick={(e) => { if (!isStaleTap(e)) goTo(index - 1); }}
-            disabled={index === 0}
+            disabled={index === 0 || grading}
             title="上一题"
-            className="shrink-0 h-11 w-10 sm:w-28 rounded-xl flex items-center justify-center gap-1.5 text-[#777] hover:bg-[#e8d5b0] hover:text-[#1a1a1a] disabled:opacity-30 transition-colors"
+            className="shrink-0 h-11 w-10 lg:w-28 rounded-xl flex items-center justify-center gap-1.5 text-[#777] hover:bg-[#e8d5b0] hover:text-[#1a1a1a] disabled:opacity-30 transition-colors"
           >
             <ArrowLeft size={16} />
-            <span className="hidden sm:inline text-base font-black">上一题</span>
+            <span className="hidden lg:inline text-base font-black">上一题</span>
           </button>
           <button
             type="button"
@@ -1269,9 +1427,9 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
             }}
             disabled={grading}
             title={isLast ? '交卷' : '下一题'}
-            className="shrink-0 h-11 w-10 sm:w-28 rounded-xl flex items-center justify-center gap-1.5 bg-[#1a1a1a] text-white hover:bg-[#2c261c] disabled:opacity-30 transition-colors"
+            className="shrink-0 h-11 w-10 lg:w-28 rounded-xl flex items-center justify-center gap-1.5 bg-[#1a1a1a] text-white hover:bg-[#2c261c] disabled:opacity-30 transition-colors"
           >
-            <span className="hidden sm:inline text-base font-black">{isLast ? '交卷' : '下一题'}</span>
+            <span className="hidden lg:inline text-base font-black">{isLast ? '交卷' : '下一题'}</span>
             {isLast ? <Flag size={16} /> : <ArrowRight size={16} />}
           </button>
 

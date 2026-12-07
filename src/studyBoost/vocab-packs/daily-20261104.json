@@ -60,33 +60,6 @@
       "exampleSource": "原创例句"
     },
     {
-      "id": "daily-20261104:畅其流、尽其用",
-      "word": "畅其流、尽其用",
-      "wordType": "collocation",
-      "explanation": "使技术、资金、人才等要素充分流动、潜能充分释放，提高创新整体效能。",
-      "usage": "要素市场化／创新生态。",
-      "examples": [
-        "数据二十条落地后，场景数据才能畅其流、尽其用。"
-      ],
-      "rivals": [
-        "要素淤积",
-        "无序空转",
-        "闲置浪费"
-      ],
-      "cloze": [
-        "改革让各类要素____，提高创新整体效能。"
-      ],
-      "source": "每日读报 2026-11-04：以改革破堵点、激活力",
-      "publicSources": [
-        {
-          "title": "以改革破堵点、激活力（人民时评）",
-          "url": "https://data.people.com.cn/rmrb/20261104/5/1df5948a16f74703b895765012d7cf9c_print.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
       "id": "daily-20261104:科技红娘",
       "word": "科技红娘",
       "wordType": "collocation",
@@ -237,33 +210,6 @@
       ],
       "cloze": [
         "珠三角____成为出口新主角。"
-      ],
-      "source": "每日读报 2026-11-04：万亿级城市挑大梁 三条主线同步发力",
-      "publicSources": [
-        {
-          "title": "万亿级城市挑大梁 三条主线同步发力",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202611/01/content_10184932.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261104:点状突破/面上成势",
-      "word": "点状突破/面上成势",
-      "wordType": "collocation",
-      "explanation": "由局部产业亮点扩展为区域整体优势与规模化态势；制造升级的阶段性跃迁。",
-      "usage": "产业成势／区域发展。",
-      "examples": [
-        "九市高技术制造普快于规上，正是点状突破/面上成势的信号。"
-      ],
-      "rivals": [
-        "只有盆景",
-        "全面铺开却无根基",
-        "单点冒进"
-      ],
-      "cloze": [
-        "制造升级要完成____的跃迁。"
       ],
       "source": "每日读报 2026-11-04：万亿级城市挑大梁 三条主线同步发力",
       "publicSources": [

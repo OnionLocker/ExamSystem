@@ -209,6 +209,67 @@ class ReasoningResume(unittest.TestCase):
         history.assert_not_called()
 
 
+class BatchTextPlanning(unittest.TestCase):
+    def test_prior_plans_rotate_variants_and_frozen_plan_reuses_them(self):
+        import datetime as dt
+        from collections import Counter
+        from daily_paper_scheduler import blueprint_of
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ledger = root / 'ledger.jsonl'
+            ledger.write_text('', encoding='utf-8')
+            with patch.dict(os.environ, {'KAOFA_LEDGER': str(ledger)}):
+                for module in ('言语理解与表达', '判断推理'):
+                    with self.subTest(module=module):
+                        blueprint = blueprint_of(module, dt.date(2026, 11, 13),
+                                                 rotation_index=0, batch_rotation=True)
+
+                        def plan(batch_id, *extra, expected=0):
+                            args = ['quiz_lite.py', '--module', module, '--batch-id', batch_id,
+                                    '--blueprint', blueprint, '--plan-only', '--db', str(root / 'unused.db'),
+                                    '--output-dir', str(root / 'out'), *extra]
+                            output = io.StringIO()
+                            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(output):
+                                self.assertEqual(quiz_lite.main(), expected, output.getvalue())
+                            return json.loads(output.getvalue())
+
+                        plans, prior = [], []
+                        for index in range(3):
+                            batch_id = f'{module}-{index}'
+                            current = plan(batch_id, *prior)
+                            self.assertEqual(current['count'], 15)
+                            directory = root / batch_id
+                            directory.mkdir()
+                            path = directory / 'plan.json'
+                            saved = current if index else {k: v for k, v in current.items() if k != 'batch_id'}
+                            path.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
+                            plans.append(current)
+                            prior.extend(('--prior-plan', str(path)))
+                        self.assertEqual(len({tuple(s.get('kaofa_variant') for s in p['slots'])
+                                              for p in plans}), 3)
+                        for current in plans:
+                            self.assertEqual(Counter(s['difficulty'] for s in current['slots']),
+                                             {'mid': 15} if module == '言语理解与表达' else {'mid': 13, 'hard': 2})
+                        if module == '言语理解与表达':
+                            self.assertEqual(len({p['slots'][0]['kaofa_variant'] for p in plans}), 3)
+                            self.assertEqual(len({p['slots'][3]['tag'] for p in plans}), 1)
+                        else:
+                            for tag in ('组合排列', '削弱题型'):
+                                variants = {s['kaofa_variant'] for p in plans for s in p['slots']
+                                            if s['difficulty'] == 'hard' and tag in s['tag']}
+                                self.assertEqual(len(variants), 3)
+
+                        last = plans[-1]
+                        restored = plan(last['batch_id'], '--plan-file', prior[-1])
+                        self.assertEqual(restored['slots'], last['slots'])
+                        self.assertEqual(restored['theme_plan'], last['theme_plan'])
+                        duplicate_prior = plan(last['batch_id'], *prior[:4], *prior[:2])
+                        self.assertEqual(duplicate_prior['slots'], last['slots'])
+                        self.assertIn('本套计划', plan(last['batch_id'], *prior[-2:], expected=1)['error'])
+            self.assertEqual(ledger.read_text(encoding='utf-8'), '')
+
+
 class HistoryChecks(unittest.TestCase):
     def setUp(self):
         self.old = stamped('old', 1)
@@ -778,7 +839,8 @@ class ScopePlan(unittest.TestCase):
             quiz_lite.write_batch(run, directory, rows, "test")
             manifest = json.loads((directory / "manifest.json").read_text())
             self.assertEqual(manifest["difficulty_tier"], "ladder")
-            self.assertEqual([s["difficulty"] for s in manifest["generation"]["batch_constraints"]["slot_plan"]],
+            # 数量关系按真题位次重排题序，slot_plan 跟着换序，difficulty 仍逐题保留
+            self.assertEqual(sorted(s["difficulty"] for s in manifest["generation"]["batch_constraints"]["slot_plan"]),
                              ["easy", "hard"])
             quiz_lite.sign(directory, run, results, [])
             self.assertTrue(verify(directory)["ok"])

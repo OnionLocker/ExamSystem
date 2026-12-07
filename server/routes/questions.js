@@ -49,6 +49,54 @@ const attachMaterials = (rows) => {
   });
 };
 
+const MAX_FAVORITE_TIP = 2000;
+
+router.get('/favorites', (_req, res) => {
+  const rows = db.prepare(`
+    SELECT q.*, f.created_at AS favorited_at, COALESCE(f.tip, '') AS favorite_tip
+    FROM question_favorites f JOIN questions q ON q.id = f.question_id
+    ORDER BY f.created_at DESC, f.question_id DESC
+  `).all();
+  res.json({ items: attachMaterials(rows) });
+});
+
+router.route('/:id/favorite')
+  .all((req, res, next) => {
+    const id = Number(req.params.id);
+    if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({ error: '题目编号无效' });
+    }
+    if (!db.prepare('SELECT id FROM questions WHERE id = ?').get(id)) {
+      return res.status(404).json({ error: '题目不存在' });
+    }
+    next();
+  })
+  .get((req, res) => {
+    const saved = db.prepare('SELECT tip FROM question_favorites WHERE question_id = ?').get(req.params.id);
+    res.json({ favorited: Boolean(saved), tip: saved?.tip || '' });
+  })
+  .put((req, res) => {
+    const hasTip = req.body && Object.prototype.hasOwnProperty.call(req.body, 'tip');
+    if (hasTip) {
+      if (typeof req.body.tip !== 'string') {
+        return res.status(400).json({ error: 'Tips 必须是文本' });
+      }
+      const tip = req.body.tip.slice(0, MAX_FAVORITE_TIP);
+      db.prepare(`
+        INSERT INTO question_favorites (question_id, tip) VALUES (?, ?)
+        ON CONFLICT(question_id) DO UPDATE SET tip = excluded.tip
+      `).run(req.params.id, tip);
+      return res.json({ favorited: true, tip });
+    }
+    db.prepare('INSERT OR IGNORE INTO question_favorites (question_id) VALUES (?)').run(req.params.id);
+    const saved = db.prepare('SELECT tip FROM question_favorites WHERE question_id = ?').get(req.params.id);
+    res.json({ favorited: true, tip: saved?.tip || '' });
+  })
+  .delete((req, res) => {
+    db.prepare('DELETE FROM question_favorites WHERE question_id = ?').run(req.params.id);
+    res.json({ favorited: false, tip: '' });
+  });
+
 // ─────────────────────────────────────────────
 // GET /api/questions
 //   ?category=   ?sub_category=   ?batch_id=
@@ -98,9 +146,13 @@ router.get('/', (req, res) => {
     .get(batch_id);
   // 资料分析一组材料绑多题：乱序会把同一份材料拆开，左边跟着跳。
   const daily = isDailyBatch(batch_id);
+  // 数量关系的配比卷（数字推理+数学运算同卷）按真题题序出，不随机打乱；专项仍可随机。
+  const quantityPaper = Boolean(batch_id) && db
+    .prepare("SELECT COUNT(DISTINCT CASE WHEN tags LIKE '%数字推理%' THEN 'dr' ELSE 'other' END) AS n FROM questions WHERE batch_id = ?")
+    .get(batch_id).n > 1;
   const order = grouped || daily
     ? 'ORDER BY material_id, id'
-    : random === '1' ? 'ORDER BY RANDOM()' : 'ORDER BY id ASC';
+    : random === '1' && !quantityPaper ? 'ORDER BY RANDOM()' : 'ORDER BY id ASC';
 
   const rows = db
     .prepare(

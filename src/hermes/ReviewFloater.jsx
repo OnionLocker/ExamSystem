@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { PictureInPicture2, X } from 'lucide-react';
 
 import MarkdownMessage from './MarkdownMessage.jsx';
+import { ScratchPaper } from './ReviewScratch.jsx';
 
 const KEY = 'hermes.reviewFloater';
 const MIN_W = 280;
@@ -41,7 +42,7 @@ export default function ReviewFloater({
   streaming,
   fontScale = 100,
   practiceSessionId,
-  scratchId,
+  surface = 'hermes-floater',
   onClose,
 }) {
   const [box, setBox] = useState(readBox);
@@ -105,12 +106,13 @@ export default function ReviewFloater({
         className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 [&_blockquote]:bg-[#e8d5b0] [&_blockquote]:border-[#d4c09a]"
         style={{ fontSize: `calc(15px * ${fontScale / 100})`, contain: 'paint' }}
       >
-        <MarkdownMessage
-          content={content}
-          streaming={streaming}
-          scratchId={scratchId}
-          practiceSessionId={practiceSessionId}
-        />
+        <ScratchPaper surface={surface}>
+          <MarkdownMessage
+            content={content}
+            streaming={streaming}
+            practiceSessionId={practiceSessionId}
+          />
+        </ScratchPaper>
       </div>
       <div
         className="absolute right-0 bottom-0 w-5 h-5 cursor-se-resize touch-none"

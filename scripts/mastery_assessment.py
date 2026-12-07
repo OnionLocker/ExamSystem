@@ -20,6 +20,10 @@ def timestamp(raw):
         return None
 
 
+def evidence_is_stale(last_seen, now):
+    return last_seen is not None and now - last_seen >= dt.timedelta(days=30)
+
+
 def validate_review(value):
     if not isinstance(value, dict):
         raise ValueError("assessment must be an object")
@@ -166,7 +170,7 @@ def assess(events, now=None):
             bucket['correct'] += int(bool(e.get('is_correct')))
     history = history_summary(first_answers)
     last_seen = evidence[-1]["when"] if evidence else timestamp(history["last_at"])
-    stale = bool(last_seen and (now - last_seen).total_seconds() >= 30 * 86400)
+    stale = evidence_is_stale(last_seen, now)
     timed = [e for e in recent if e["supports"] and e.get("is_correct")
              and e["review"].get("timing_valid") and e["review"].get("target_seconds")
              and e["review"]["execution"] != "unknown" and (e.get("elapsed_ms") or 0) > 0]

@@ -19,7 +19,7 @@ from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import polygonize, unary_union
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "attribute"
 TAG = "判断推理-图形推理-属性规律"
@@ -125,7 +125,7 @@ def _figure(rng, want):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in ("easy", "mid", "hard") else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     mode = "group" if tier != "easy" and rng.random() < 0.5 else "seq"
     prop = rng.choice(("axis", "central", "curved", "closed"))
     if mode == "seq":
@@ -145,7 +145,7 @@ def generate(rng, difficulty):
                 return None
             options.append(made[0])
         return {"stem": STEM_SEQ, "mode": mode, "prop": prop, "panels": panels, "options": options, "answer": 0,
-                "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+                "difficulty": {"easy": 2, "mid": 3}[tier]}
     figs = []
     for value in (True, True, True, False, False, False):
         made = _figure(rng, {prop: value})
@@ -166,7 +166,7 @@ def generate(rng, difficulty):
             others.add(split)
     wrong = rng.sample(sorted(others), 3)
     return {"stem": STEM_GROUP, "mode": mode, "prop": prop, "figs": figs, "options": [true_split] + wrong,
-            "answer": 0, "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "answer": 0, "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 def _split(first):

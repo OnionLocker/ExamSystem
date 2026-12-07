@@ -58,11 +58,23 @@ for part in (
     "知识债：累计错3次，连对1/2", "两轮新题未改善", "待复测", "已含本场记录",
 ):
     assert part in first, (part, first)
-assert lines[1] == f"- {FRESH}｜无画像记录：本场是首次作答", lines[1]
+assert lines[1] == f"- {FRESH}｜暂无该题型的画像记录", lines[1]
 
 # 别的场次不算本场；没有 session_id 就不判断
 assert "已含本场记录" not in render_focus(conn, [TAG], session_id=8)
 assert "已含本场记录" not in render_focus(conn, [TAG])
+
+assert "首次作答" not in render_focus(conn, [FRESH])
+# 最近活动不能刷新旧证据的时效，查询也不能覆盖上次评级。
+for days, expected in [(29, "熟练"), (30, "待评估"), (40, "待评估")]:
+    evidence_at = (dt.datetime.now(TZ) - dt.timedelta(days=days)).isoformat()
+    rating = json.dumps({"fluency_label": "熟练", "review_due": False, "last_evidence_at": evidence_at})
+    conn.execute("UPDATE kaodian_profile SET assessment_json=? WHERE kaodian=?", (rating, TAG))
+    line = render_focus(conn, [TAG])
+    assert f"熟练度：{expected}" in line
+    assert ("待复测" in line) == (days >= 30)
+    assert ("上次评级：熟练" in line) == (days >= 30)
+    assert conn.execute("SELECT assessment_json FROM kaodian_profile WHERE kaodian=?", (TAG,)).fetchone()[0] == rating
 
 # 没有画像表的新库不报错
 assert render_focus(sqlite3.connect(":memory:"), [TAG]) == ""
@@ -78,7 +90,7 @@ with tempfile.TemporaryDirectory() as tmp:
         [sys.executable, str(HERE / "learner_snapshot.py"), "--db", str(db), "--focus", TAG, FRESH, "--session-id", "7"],
         capture_output=True, text=True, check=True, env={**os.environ, "EXAM_DB": str(db)},
     ).stdout
-    assert "已含本场记录" in out and "无画像记录" in out, out
+    assert "已含本场记录" in out and "暂无该题型的画像记录" in out, out
     disk = sqlite3.connect(db)
     after = disk.execute("SELECT assessment_json FROM kaodian_profile WHERE kaodian=?", (TAG,)).fetchone()[0]
     disk.close()

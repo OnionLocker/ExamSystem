@@ -1,5 +1,7 @@
 import copy
 import unittest
+
+import seq_rules
 from unittest.mock import patch
 
 import quiz_lite
@@ -41,15 +43,45 @@ class NumberSequenceStyle(unittest.TestCase):
         self.assertEqual(quiz_quantity.sequence_stem_issues({
             'tags': ['数量关系-数字推理-机械划分-@grid-relations'], 'stem': stem}), [])
 
-    def test_grid_keeps_necessary_position_labels_but_rejects_story(self):
+    def test_grid_keeps_real_positions_but_rejects_story(self):
         tag = '数量关系-数字推理-机械划分-@grid-relations'
-        stem = ('下表给出了三组数阵中外周与中心的对应数字，其中中心数字均由外周数字按同一运算规律计算得出：\n'
-                '|位置|第一组|第二组|第三组|\n|上|2|4|5|\n|下|7|3|6|\n|左|3|6|4|\n|右|5|2|3|\n|中心|29|24|（ ）|\n问号处应填入的数字是：')
-        row = q('grid_1', tag=tag, stem=stem)
+        stem = ('下列各组数阵，问号处应填入的数字是：\n'
+                r'$$\begin{array}{ccc}&6&\\ 3&18&5\\ &4&\end{array}\quad'
+                r'\begin{array}{ccc}&9&\\ 2&53&7\\ &5&\end{array}\quad'
+                r'\begin{array}{ccc}&8&\\ 3&14&4\\ &6&\end{array}\quad'
+                r'\begin{array}{ccc}&15&\\ 4&?&3\\ &6&\end{array}$$')
+        row = _seq_row(stem, ['78', '69', '42', '21'], 'D', tag=tag)
         self.assertEqual(quiz_quantity.sequence_stem_issues(row), [])
+        self.assertEqual(quiz_lite.local_issues(row), [])
         validate_paper_hard_rules({'generation': {'batch_constraints': {'targeted_drill': True}}}, [row])
         self.assertTrue(quiz_quantity.sequence_stem_issues({**row, 'tags': [SEQ]}))
         self.assertTrue(quiz_quantity.sequence_stem_issues({**row, 'stem': '某工厂加工零件，统计生产数据如下：' + stem}))
+
+    def test_grid_position_fields_are_rejected_before_review_and_import(self):
+        stems = [
+            r'$$\begin{array}{ccccc}上&下&左&右&中心\\ 6&4&3&5&18\\ 9&5&2&7&53\\ 8&6&3&4&14\\ 15&6&4&3&?\end{array}$$',
+            r'$$\begin{array}{ccccc}\text{上}&\text{下}&\text{左}&\text{右}&\text{中心}\\ 6&4&3&5&18\end{array}$$',
+            r'$$\begin{array}{cccccc}&\mathrm{右}&\mathbf{中心}&\text{左}&\text{下}&\text{上}\\ &5&18&3&4&6\end{array}$$',
+            '|上|下|左|右|中心|\n|6|4|3|5|18|\n|15|6|4|3|?|',
+            '|位置|第一组|第二组|第三组|\n|上|2|4|5|\n|下|7|3|6|\n|左|3|6|4|\n|右|5|2|3|\n|中心|29|24|（ ）|',
+        ]
+        for stem in stems:
+            with self.subTest(stem=stem):
+                row = _seq_row(stem, ['78', '69', '42', '21'], 'D',
+                               tag='数量关系-数字推理-机械划分-@grid-relations')
+                self.assertTrue(any('表格字段' in issue for issue in quiz_lite.local_issues(row)))
+                with self.assertRaisesRegex(ValueError, '表格字段'):
+                    validate_paper_hard_rules({'generation': {'batch_constraints': {'targeted_drill': True}}}, [row])
+
+    def test_ordinary_numeric_table_and_image_grid_are_allowed(self):
+        tag = '数量关系-数字推理-机械划分-@grid-relations'
+        for stem in [
+            r'$$\begin{array}{ccccc}6&4&3&5&18\\ 9&5&2&7&53\\ 8&6&3&4&14\\ 15&6&4&3&?\end{array}$$',
+            r'$$\begin{array}{ccc}\text{左}&\text{中心}&\text{右}\\ 3&18&5\\ 2&53&7\\ 4&?&3\end{array}$$',
+        ]:
+            self.assertEqual(quiz_quantity.sequence_stem_issues({'tags': [tag], 'stem': stem}), [])
+        self.assertEqual(quiz_quantity.sequence_stem_issues({
+            'tags': [tag], 'stem': '问号处应填（ ）。', 'stem_images': ['/q-images/grid.svg']}), [])
 
     def test_pure_sequence_has_no_theme_even_with_requested_topic(self):
         for topic in (None, '农业'):
@@ -100,6 +132,79 @@ class NumberSequenceStyle(unittest.TestCase):
         broken['items'].pop()
         with self.assertRaises(ValueError):
             themes.validate_audit(broken, questions, manifest)
+
+
+def _seq_row(stem, texts, answer, tag=SEQ):
+    return {'external_id': 'seq_x', 'category': '数量关系', 'sub_category': '数字推理',
+            'tags': [tag], 'stem': stem, 'answer': answer, 'analysis': '解析' * 20,
+            'question_type': 'single', 'difficulty': 2,
+            'options': [{'key': key, 'text': text, 'images': []} for key, text in zip('ABCD', texts)]}
+
+
+class SequenceFormGate(unittest.TestCase):
+    """只拦命题硬伤，不限定考法；广东真题一条都不能被误伤。"""
+
+    def test_detached_first_term_is_rejected(self):
+        row = _seq_row('97，17，31，45，59，（    ）', ['67', '73', '71', '77'], 'B')
+        issues = seq_rules.sequence_style_issues(row)
+        self.assertTrue(any('首项游离' in issue for issue in issues), issues)
+
+    def test_first_term_can_define_the_repeated_increment(self):
+        for stem in ['12，13，25，37，49，（ ）', '14，17，31，45，59，（ ）']:
+            row = _seq_row(stem, ['46', '57', '61', '78'], 'C')
+            self.assertEqual(seq_rules.sequence_style_issues(row), [])
+            self.assertIn('整体:首项作增量', seq_rules.cross_rules(seq_rules.parse_sequence(stem)))
+
+    def test_local_only_rule_with_four_terms_is_rejected(self):
+        # 场次 682 第 4 题：只有"整数=十分位×百分位"，没有跨项规律，且只给 4 项
+        row = _seq_row('16.28，27.39，35.57，42.67，（    ）',
+                       ['54.69', '48.69', '45.68', '56.79'], 'A')
+        issues = seq_rules.sequence_style_issues(row)
+        self.assertTrue(any('单层自洽且样本不足' in issue for issue in issues), issues)
+
+    def test_more_terms_lift_local_only_question(self):
+        row = _seq_row('16.28，27.39，35.57，42.67，54.69，（    ）',
+                       ['66.7', '67.8', '68.9', '69.1'], 'A')
+        self.assertEqual(seq_rules.sequence_style_issues(row), [])
+
+    def test_batch_good_sequences_pass(self):
+        for stem, answer in [('3，4，14，4，5，22，5，7，37，6，9，（    ）', 'D'),
+                             ('27，4，125，16，343，36，（    ）', 'A'),
+                             ('$\\frac{7}{4}$，$\\frac{16}{11}$，$\\frac{27}{19}$，$\\frac{43}{31}$，'
+                              '$\\frac{65}{48}$，$\\frac{91}{68}$，（    ）', 'C')]:
+            row = _seq_row(stem, ['1', '2', '3', '4'], answer)
+            self.assertEqual(seq_rules.sequence_style_issues(row), [], stem)
+
+    def test_guangdong_real_questions_are_never_rejected(self):
+        real = [
+            '12，13，25，37，49，（ ）',                           # 粤2025第32：首项作增量
+            '1，4，27，16，125，36，（ ）',                        # 粤2025第33：隔项幂次
+            '17，27，39，（ ）',                                    # 粤2022第31：只有 3 项
+            '389，569，479，587，299，（ ）',                        # 粤2021第34：数位和恒为 20
+            '92.46，84.42，76.38，68.34，（ ）',                     # 粤2023第27：组内倍数 + 小数列等差
+            '9.19，4.27，5.35，2.43，（ ）',                         # 粤2020第28：小数列等差
+            '3，5，20，4，6，30，7，9，72，12，14，（ ）',           # 粤2026第34：11 项三重分组
+            '23，24，22，25，21，26，（ ），（ ）',                  # 粤2021第31：双空交叉
+            '1，0，1，5，4，5，9，（ ）',                            # 粤2022第30：周期差
+            '1，11，23，33，45，55，67，（ ）',                      # 粤2024第32：数位两列
+            '21.98，18.77，17.49，14.55，（ ）',                     # 粤2024第34：整数小数交叉
+        ]
+        for stem in real:
+            row = _seq_row(stem, ['1', '2', '3', '4'], 'A')
+            self.assertEqual(seq_rules.sequence_style_issues(row), [], stem)
+
+    def test_grid_and_radical_sequences_are_skipped(self):
+        grid = ('从所给的四个选项中，选出最合适的一项填入表格中，使各行均满足相同的规律。'
+                r'$$\begin{array}{ccc}4&6&5\\7&3&8\end{array}$$')
+        radical = r'$2+\sqrt{6}$，6，$5+\sqrt{13}$，$7+3\sqrt{2}$，$11+2\sqrt{6}$，（    ）'
+        for stem in (grid, radical):
+            self.assertEqual(seq_rules.sequence_style_issues(_seq_row(stem, ['1', '2', '3', '4'], 'A')), [])
+
+    def test_paper_gate_raises_on_detached_first_term(self):
+        row = _seq_row('97，17，31，45，59，（    ）', ['67', '73', '71', '77'], 'B')
+        manifest = {'generation': {'batch_constraints': {'targeted_drill': True}}}
+        with self.assertRaisesRegex(ValueError, '首项游离'):
+            validate_paper_hard_rules(manifest, [row])
 
 
 if __name__ == '__main__':

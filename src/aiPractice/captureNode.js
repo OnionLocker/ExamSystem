@@ -65,7 +65,7 @@ const freezeOptionRows = (liveRoot, cloneRoot) => {
 //
 // 截图本身（html2canvas）在 iPad 上一张要几百毫秒到一秒多，期间整页不响应：
 // 放在切题时跑，点了"下一题"要等，等不及再点一下就连跳两题；放在停笔时跑，
-// 再落笔就没墨。所以截图统一挪到交卷时（captureSnapshot）。
+// 再落笔就没墨。所以先克隆，等新题显示且停笔后再处理（captureSnapshot）。
 //
 // 克隆先不挂进文档，画布也不拷像素：一张 2x 画布十几 MB，攒上十道题 iPad 就吃不消。
 // 笔迹到截图时再按矢量重画。高度按题面（和笔迹下沿）裁：题卡是 h-full，
@@ -120,7 +120,7 @@ export const snapshotForCapture = (node, { minHeight = 0 } = {}) => {
   };
 };
 
-// 交卷时逐张截：快照挂回文档、笔迹按矢量画回第一层画布，截完就拆。
+// 后台逐张截：快照挂回文档、笔迹按矢量画回第一层画布，截完就拆。
 // paintInk(ctx, w, surface) 按每一栏的宽度与纸面重画笔迹。
 //
 // 副本必须还在视口里（只是几乎全透明）：Safari 对 left:-99999px 的节点不排 flex，

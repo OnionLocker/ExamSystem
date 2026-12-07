@@ -26,7 +26,8 @@ from fenbi_taxonomy import fenbi_l3_of, fenbi_modules
 from kaodian_profile import blank_weight
 from kaodian_taxonomy import canonicalize, parse_tags
 from scheduler_common import DB, TZ, local_today
-from quantity_exam import REFERENCE, parent, reference_slots, recent_history, daily_core
+from quantity_exam import (REFERENCE, daily_core, extension_slots, parent, recent_history,
+                           reference_slots, tier_counts)
 
 # target_seconds 是考场单题预算，只用来算“慢”；单点最多3题。
 POLICIES = {
@@ -34,6 +35,7 @@ POLICIES = {
         "scope": "数量关系-数学运算",
         "count": 20,
         "per_point": (1, 3),
+        "extension": 2,
         "target_seconds": 90,
     },
 }
@@ -400,9 +402,13 @@ def build_plan(conn, module: str, today: dt.date, *, leaves_loader=content_leave
                 score = point_state(leaf['tag'], leaf['title'], records, today, policy,
                                     state['freq'], state['debt'], state['plateau'])
                 priorities[leaf['tag']] = state['freq'] + score['priority']
+    history = recent_history(conn, today) if conn is not None else ()
+    extension = extension_slots(today, 'math', policy['extension'], history=history, seed=seed, shard=1)
+    tiers = tier_counts(today, 'extra_math')
+    for slot in extension:
+        tiers[slot['difficulty']] = tiers.get(slot['difficulty'], 0) - 1
     slots = reference_slots(today, 'extra_math', allowed=allowed, seed=seed, priorities=priorities,
-                            caps={s['tag']: s['cap'] for s in states},
-                            history=recent_history(conn, today) if conn is not None else ())
+                            caps={s['tag']: s['cap'] for s in states}, history=history, tiers=tiers)
     plan['reference_policy'] = REFERENCE['id']
     rng = random.Random(seed or f"{today}:{module}")
     counts = Counter(parent(s['tag']) for s in slots)
@@ -417,6 +423,18 @@ def build_plan(conn, module: str, today: dt.date, *, leaves_loader=content_leave
         state['leaves'] = [{**leaf, 'count': leaf_counts[leaf['tag']]} for leaf in leaves[state['tag']] if leaf_counts[leaf['tag']]]
         state["reason"] = reason_of(state, policy)
         items.extend({**slot, 'point': state['tag']} for slot in point_slots)
+    if extension:
+        # 延伸考法不属于任何真题重点，单独成一个虚拟考点，保证题量仍对得上
+        ext_point = {
+            'tag': '数量关系-数学运算-延伸考法', 'title': '延伸考法', 'count': len(extension),
+            'difficulty': extension[0]['difficulty'] if len({s['difficulty'] for s in extension}) == 1 else 'auto',
+            'freq': 0.0, 'priority': 0.0, 'source': 'extension',
+            'leaves': [{'tag': s['tag'], 'title': s.get('title') or s['tag'].split('-@')[-1], 'count': 1}
+                       for s in extension],
+            'reason': '非近三年真题的同族变式（广东同类考过），难度 easy/mid，单独统计',
+        }
+        chosen = chosen + [ext_point]
+        items.extend({**slot, 'point': ext_point['tag']} for slot in extension)
     picked = {s["tag"] for s in chosen}
     plan["points"] = chosen
     plan["others"] = [{"tag": s["tag"], "title": s["title"], "priority": s["priority"], "reason": reason_of(s, policy)}

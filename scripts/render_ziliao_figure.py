@@ -22,6 +22,10 @@ LINE_MARKERS = ("circle", "square", "triangle", "diamond")
 MAX_LINE_SERIES = len(LINE_MARKERS)
 # 饼图用黑白纹样，不用灰阶。相邻扇区以及首尾相接的两块都要能分开。
 PIE_PATTERNS = ("solid", "slash", "mosaic", "dots", "horizontal", "blank")
+# Render at 2x the narrowest supported display width; never shrink text to fit.
+IMAGE_WIDTH = 640
+TEXT_SIZE = 26
+TITLE_SIZE = 32
 
 
 def font(size: int) -> ImageFont.FreeTypeFont:
@@ -92,63 +96,97 @@ def render_table(
     unit: str = "",
     note: str = "",
 ) -> None:
-    face_title = font(22)
-    face_unit = font(15)
-    face = font(19)
-    face_note = font(14)
-    pad_x, pad_y = 14, 8
+    if not headers or any(len(row) != len(headers) for row in rows):
+        raise ValueError("表格须有表头，且每行列数一致")
+    face_title, face = font(TITLE_SIZE), font(TEXT_SIZE)
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10), BG))
-    cols = list(zip(*([headers] + rows)))
-    widths = [max(min(measure(probe, col[0], face)[0], 114),
-                  max((measure(probe, cell, face)[0] for cell in col[1:]), default=0)) + pad_x * 2 for col in cols]
-    row_h = max(measure(probe, "\u9ad8", face)[1] + pad_y * 2, 34)
-    title_h = measure(probe, title, face_title)[1] + 14 if title else 0
-    unit_h = measure(probe, unit, face_unit)[1] + 8 if unit else 0
-    note_h = measure(probe, note, face_note)[1] + 12 if note else 0
-    width = max(sum(widths) + 4, measure(probe, title, face_title)[0] + 24, measure(probe, note, face_note)[0] + 16)
-    extra = width - (sum(widths) + 4)
-    if extra > 0:
-        widths = [w + extra // len(widths) for w in widths]
-        widths[-1] += extra % len(widths)
-    header_lines = [wrap_text(probe, head, face, w - pad_x * 2) for head, w in zip(headers, widths)]
-    header_h = max(row_h, max(map(len, header_lines), default=1) * 24 + pad_y * 2)
-    height = title_h + unit_h + header_h + row_h * len(rows) + note_h + 6
+    width, margin, pad, line_h = IMAGE_WIDTH, 12, 10, 36
+    available = width - 2 * margin
+    data = [[str(c) for c in headers], *[[str(c) for c in row] for row in rows]]
+    columns = list(zip(*data))
+    numeric_widths = [
+        max((measure(probe, c, face)[0] for c in col[1:]
+             if c and all(ch in "0123456789.,%+-−—/ " for ch in c)), default=0)
+        for col in columns
+    ]
+    widths = [max(104, numeric) + 2 * pad for numeric in numeric_widths]
+
+    def layout(panels, widths, image_width, padding):
+        inner_width = image_width - 2 * margin
+        blocks = [(wrap_text(probe, title, face_title, inner_width), face_title, 44),
+                  (wrap_text(probe, unit, face, inner_width), face, line_h)]
+        layouts = []
+        y = margin + sum(len(lines) * height for lines, _, height in blocks)
+        for indices in panels:
+            sizes = [widths[j] for j in indices]
+            extra = inner_width - sum(sizes)
+            sizes = [w + extra // len(sizes) for w in sizes]
+            sizes[-1] += extra % len(sizes)
+            wrapped = [[wrap_text(probe, row[j], face, w - 2 * padding) or [""]
+                        for j, w in zip(indices, sizes)] for row in data]
+            heights = [max(map(len, row)) * line_h + 2 * padding for row in wrapped]
+            layouts.append((y, sizes, wrapped, heights))
+            y += sum(heights) + 20
+        note_lines = wrap_text(probe, note, face, inner_width)
+        return blocks, layouts, y, note_lines, y + len(note_lines) * line_h + margin
+
+    all_columns = list(range(len(headers)))
+    result = None
+    if sum(widths) <= available:
+        result = layout([all_columns], widths, width, pad)
+    else:
+        # Keep one header row whenever it fits at 12px in the narrow material view.
+        compact_pad = 6
+        max_width = 320 * TEXT_SIZE // 12
+        minimums = [max(52, numeric) + 2 * compact_pad for numeric in numeric_widths]
+        spare = max_width - 2 * margin - sum(minimums)
+        if spare >= 0:
+            preferred = [
+                max(low, min(156 if i == 0 else 104,
+                             max(measure(probe, c, face)[0] for c in col)) + 2 * compact_pad)
+                for i, (col, low) in enumerate(zip(columns, minimums))
+            ]
+            growth = sum(preferred) - sum(minimums)
+            compact_widths = preferred if growth <= spare else [
+                low + (high - low) * spare // growth for low, high in zip(minimums, preferred)
+            ]
+            compact_width = max(width, sum(compact_widths) + 2 * margin)
+            candidate = layout([all_columns], compact_widths, compact_width, compact_pad)
+            if candidate[-1] <= 480 * TEXT_SIZE // 12:
+                width, pad, result = compact_width, compact_pad, candidate
+    if result is None:
+        if any(w > available - (widths[0] if i else 0) for i, w in enumerate(widths)):
+            raise ValueError("表格数值过宽，无法在可读字号下完整展示；请合理换算单位")
+        panels, panel = [], [0]
+        for i in all_columns[1:]:
+            if sum(widths[j] for j in panel) + widths[i] > available:
+                panels.append(panel)
+                panel = [0]
+            panel.append(i)
+        panels.append(panel)
+        result = layout(panels, widths, width, pad)
+    blocks, layouts, y, note_lines, height = result
     img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
-    y = 6
-    if title:
-        tw, _ = measure(draw, title, face_title)
-        draw.text(((width - tw) // 2, y), title, fill=INK, font=face_title)
-        y = title_h
-    if unit:
-        uw, _ = measure(draw, unit, face_unit)
-        draw.text((width - uw - 8, y - 1), unit, fill=INK, font=face_unit)
-        y += unit_h
-
-    def cell(x0, y0, w, h, text, *, header=False, first=False, total=False):
-        draw.rectangle((x0, y0, x0 + w, y0 + h), outline=LINE, width=1)
-        lines = text if header else [text]
-        for index, line in enumerate(lines):
-            cw, ch = measure(draw, line, face)
-            tx = x0 + (w - cw) // 2 if header else x0 + 10 if first else x0 + w - cw - 10
-            draw.text((tx, y0 + (h - ch - 24 * (len(lines) - 1)) // 2 - 1 + index * 24), line, fill=INK, font=face)
-        if header or total:
-            draw.line((x0, y0 + h - 1, x0 + w, y0 + h - 1), fill=INK, width=2)
-
-    x = 2
-    for w, head in zip(widths, header_lines):
-        cell(x, y, w, header_h, head, header=True)
-        x += w
-    y += header_h
-    for row in rows:
-        is_total = str(row[0]).startswith("\u5408\u8ba1")
-        x = 2
-        for i, (w, text) in enumerate(zip(widths, row)):
-            cell(x, y, w, row_h, text, first=(i == 0), total=is_total)
-            x += w
-        y += row_h
-    if note:
-        draw.text((8, y + 6), note, fill=INK, font=face_note)
+    top = margin
+    for lines, f, height in blocks:
+        for line in lines:
+            draw.text((width / 2, top), line, fill=INK, font=f, anchor="mt")
+            top += height
+    for top, sizes, wrapped, heights in layouts:
+        for row_index, (row, height) in enumerate(zip(wrapped, heights)):
+            x = margin
+            for col_index, (lines, cell_width) in enumerate(zip(row, sizes)):
+                draw.rectangle((x, top, x + cell_width, top + height), outline=LINE, width=2)
+                for i, line in enumerate(lines):
+                    text_y = top + (height - len(lines) * line_h) / 2 + i * line_h
+                    anchor = "mt" if row_index == 0 else "lt" if col_index == 0 else "rt"
+                    text_x = x + cell_width / 2 if row_index == 0 else x + pad if col_index == 0 else x + cell_width - pad
+                    draw.text((text_x, text_y), line, fill=INK, font=face, anchor=anchor)
+                x += cell_width
+            top += height
+    for i, line in enumerate(note_lines):
+        draw.text((margin, y + i * line_h), line, fill=INK, font=face, anchor="lt")
     img.save(out, "PNG")
 
 
@@ -162,115 +200,125 @@ def render_bars(
     show_values: bool = True,
     compact: bool = False,
 ) -> None:
+    if not categories or not series or any(len(vals) != len(categories) for _, vals in series):
+        raise ValueError("图表须有类别与系列，且每个系列与类别数一致")
+    if any(not math.isfinite(v) for _, vals in series for v in vals):
+        raise ValueError("图表数值须为有限数")
     if len(series) > 1 and any(separator in ylabel for separator in ("/", "／")):
         raise ValueError("多系列图不得把不同单位合并写在同一纵轴；请把单位分别写入系列名称")
     if kind == "line" and len(series) > MAX_LINE_SERIES:
-        raise ValueError(f"折线图最多 {MAX_LINE_SERIES} 个系列：黑白卷面下线色相同，"
-                         "再多就无法靠点型区分；请合并系列或拆图")
-    face_title = font(22)
-    face = font(16 if compact else 18)
-    face_value = font(13)
-    left, right, top, bottom = (40 if not show_values else 64), 24, (30 if compact and not title else 70), 92
-    plot_w, plot_h = (420, 200) if compact else (700, 250)
+        raise ValueError(f"折线图最多 {MAX_LINE_SERIES} 个系列：黑白卷面下线色相同，请合并系列或拆图")
+    width, margin, line_h = IMAGE_WIDTH, 16, 36
+    face_title, face, face_value = font(TITLE_SIZE), font(TEXT_SIZE), font(TEXT_SIZE)
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10), BG))
-    title_lines = wrap_text(probe, title, face_title, left + plot_w + right - 24)
-    group_w = plot_w / max(len(categories), 1)
-    category_lines = [wrap_text(probe, category, face, group_w - 12) for category in categories]
-    bottom = max(bottom, 24 * max(map(len, category_lines), default=1) + 58)
-    top += max(0, len(title_lines) - 1) * 30
-    width, height = left + plot_w + right, top + plot_h + bottom
-    img = Image.new("RGB", (width, height), BG)
-    draw = ImageDraw.Draw(img)
-    for index, title_line in enumerate(title_lines):
-        tw, _ = measure(draw, title_line, face_title)
-        draw.text(((width - tw) // 2, 12 + index * 30), title_line, fill=INK, font=face_title)
-
     values = [v for _, vals in series for v in vals]
-    raw_min = min(values) if values else 0
-    raw_max = max(values) if values else 1
+    raw_min, raw_max = min(values), max(values)
     raw_span = max(max(0, raw_max) - min(0, raw_min), 1)
     step = nice_step(raw_span / 4)
-    # Leave room for the value labels inside the plot, including negative bars.
     padding = raw_span * 0.12
     axis_min = math.floor((raw_min - padding if raw_min < 0 else 0) / step) * step
     axis_max = math.ceil((raw_max + padding if raw_max > 0 else 0) / step) * step
     if axis_min == axis_max:
         axis_max = axis_min + step * 4
     span = axis_max - axis_min
-    n_ser = max(len(series), 1)
-    bar_w = group_w * 0.62 / n_ser
-    origin_y = top + plot_h * axis_max / span
-
-    draw.line((left, top, left, top + plot_h), fill=LINE, width=2)
-    draw.line((left, origin_y, left + plot_w, origin_y), fill=LINE, width=2)
     tick_count = max(1, round(span / step))
-    if show_values:
-        for i in range(tick_count + 1):
-            val = axis_min + step * i
-            yy = top + plot_h - plot_h * i / tick_count
-            draw.line((left - 4, yy, left, yy), fill=LINE, width=1)
-            label = f"{val:g}" if float(val).is_integer() else f"{val:.1f}"
-            lw, lh = measure(draw, label, face)
-            draw.text((left - lw - 8, yy - lh // 2), label, fill=INK, font=face)
-    if ylabel and show_values:
-        _, yh = measure(draw, ylabel, face)
-        draw.text((left, top - yh - 8), ylabel, fill=INK, font=face)
-
-    value_labels: list[tuple[float, float, float, str, bool]] = []
-    points: list[list[tuple[float, float]]] = [[] for _ in series]
-    for ci, category in enumerate(categories):
+    ticks = [f"{axis_min + step * i:g}" for i in range(tick_count + 1)]
+    left = margin + max((measure(probe, t, face)[0] for t in ticks), default=0) + 12 if show_values else margin
+    right = margin
+    plot_w, plot_h = width - left - right, 300 if compact else 380
+    if plot_w < 160:
+        raise ValueError("刻度过长，无法保留可读图面；请合理换算单位")
+    group_w = plot_w / len(categories)
+    title_lines = wrap_text(probe, title, face_title, width - 2 * margin)
+    unit_lines = wrap_text(probe, ylabel, face, width - 2 * margin) if show_values else []
+    category_lines = [wrap_text(probe, c, face, max(TEXT_SIZE, group_w - 2)) for c in categories]
+    header_h = margin + len(title_lines) * 44 + len(unit_lines) * line_h
+    n_ser = len(series)
+    bar_w = group_w * 0.62 / n_ser
+    if kind != "line" and bar_w < 4:
+        raise ValueError("柱形系列过密，无法在可读图面内区分")
+    origin_y = plot_h * axis_max / span
+    values_to_draw, points = [], [[] for _ in series]
+    for ci in range(len(categories)):
         gx = left + group_w * ci + group_w * 0.19
         for si, (_, vals) in enumerate(series):
-            val = vals[ci] if ci < len(vals) else 0
+            val = vals[ci]
             value_y = origin_y - plot_h * val / span
-            if kind == "line":
-                cx = left + group_w * ci + group_w / 2
-                points[si].append((cx, value_y))
-                value_labels.append((cx, value_y - 6, value_y + 6, f"{val:g}", True))
-                continue
-            x0 = gx + si * bar_w
-            x1 = x0 + bar_w - 3
-            y0, y1 = sorted((origin_y, value_y))
-            draw.rectangle((x0, y0, x1, y1), fill=BAR_FILLS[si % 3], outline=INK)
-            value_labels.append(((x0 + x1) / 2, y0, y1, f"{val:g}", val >= 0))
-        for line_index, category_line in enumerate(category_lines[ci]):
-            cw, _ = measure(draw, category_line, face)
-            draw.text((left + group_w * ci + (group_w - cw) / 2, top + plot_h + 10 + line_index * 24), category_line, fill=INK, font=face)
-
+            cx = left + group_w * (ci + .5) if kind == "line" else gx + (si + .5) * bar_w
+            points[si].append((cx, value_y))
+            values_to_draw.append((cx, value_y, val))
+    # Lay labels out before sizing the image so collision avoidance cannot push
+    # them into the title or out of the canvas.
+    labels, placed = [], []
+    for cx, vy, val in (values_to_draw if show_values else []):
+        label = f"{val:g}"
+        lw, _ = measure(probe, label, face_value)
+        if lw > plot_w - 8:
+            raise ValueError("数据标签过长，请合理换算单位")
+        tx = max(left + 4 + lw / 2, min(width - margin - lw / 2, cx))
+        ty = vy - 14
+        box = probe.textbbox((tx, ty), label, font=face_value, anchor="mb")
+        while any(not (box[2] + 8 < b[0] or box[0] - 8 > b[2] or box[3] + 8 < b[1] or box[1] - 8 > b[3]) for b in placed):
+            ty -= line_h
+            box = probe.textbbox((tx, ty), label, font=face_value, anchor="mb")
+        placed.append(box)
+        labels.append((tx, ty, label, box, cx, vy))
+    top = header_h + max(24, -min((b[1] for b in placed), default=0) + 12)
+    category_top = top + plot_h + 20
+    legend_top = category_top + max(map(len, category_lines), default=1) * line_h + 20
+    legend, lx, ly = [], margin, legend_top
+    for si, (name, _) in enumerate(series if show_values or len(series) > 1 else []):
+        name_lines = wrap_text(probe, name, face, width - 2 * margin - 44) or [""]
+        item_w = max(measure(probe, t, face)[0] for t in name_lines) + 60
+        if lx > margin and lx + item_w > width - margin:
+            lx, ly = margin, max(y + len(lines) * line_h + 12 for _, _, y, lines in legend)
+        legend.append((si, lx, ly, name_lines))
+        lx += item_w
+    height = max([legend_top, *[y + len(lines) * line_h for _, _, y, lines in legend]]) + margin
+    img = Image.new("RGB", (width, math.ceil(height)), BG)
+    draw = ImageDraw.Draw(img)
+    y = margin
+    for line in title_lines:
+        draw.text((width / 2, y), line, fill=INK, font=face_title, anchor="mt")
+        y += 44
+    for line in unit_lines:
+        draw.text((margin, y), line, fill=INK, font=face, anchor="lt")
+        y += line_h
+    draw.line((left, top, left, top + plot_h), fill=LINE, width=2)
+    draw.line((left, top + origin_y, left + plot_w, top + origin_y), fill=LINE, width=2)
+    if show_values:
+        for i, label in enumerate(ticks):
+            yy = top + plot_h - plot_h * i / tick_count
+            draw.line((left - 4, yy, left, yy), fill=LINE, width=1)
+            draw.text((left - 10, yy), label, fill=INK, font=face, anchor="rm")
     for si, line_points in enumerate(points):
-        if len(line_points) < 2:
-            continue
-        draw.line(line_points, fill=INK, width=3)
-        for x, y in line_points:
-            draw_line_marker(draw, x, y, si)
-
-    # Draw value labels last so bars cannot cover them. A solid backing masks grid
-    # lines, and a fixed gap keeps glyphs clear of each bar top after scaling.
-    placed: list[tuple[int, int, int, int]] = []
-    for center_x, bar_top, bar_bottom, label, positive in (value_labels if show_values else []):
-        label_y = bar_top - 6 if positive else bar_bottom + 18
-        bbox = draw.textbbox((center_x, label_y), label, font=face_value, anchor="mb")
-        while any(not (bbox[2] < box[0] or bbox[0] > box[2] or bbox[3] < box[1] or bbox[1] > box[3]) for box in placed):
-            label_y -= bbox[3] - bbox[1] + 4
-            bbox = draw.textbbox((center_x, label_y), label, font=face_value, anchor="mb")
-        backing = (bbox[0] - 2, bbox[1] - 1, bbox[2] + 2, bbox[3] + 1)
-        draw.rectangle(backing, fill=BG)
-        draw.text((center_x, label_y), label, fill=INK, font=face_value, anchor="mb")
-        placed.append(backing)
-
-    lx = left
-    ly = height - 28
-    for si, (name, _) in enumerate(series if (show_values or len(series) > 1) else []):
         if kind == "line":
-            # 图例必须复刻数据点的点型：黑白印刷下所有折线都是黑墨，只靠点型区分，
-            # 不能只画一根线（会与图中的空心方块对不上，考生无法把图例对应到折线）。
-            draw.line((lx, ly + 6, lx + 22, ly + 6), fill=INK, width=3)
-            draw_line_marker(draw, lx + 11, ly + 6, si)
+            shifted = [(x, y + top) for x, y in line_points]
+            if len(shifted) > 1:
+                draw.line(shifted, fill=INK, width=3)
+            for x, y in shifted:
+                draw_line_marker(draw, x, y, si)
         else:
-            draw.rectangle((lx, ly, lx + 16, ly + 12), fill=BAR_FILLS[si % 3], outline=INK)
-        draw.text((lx + 28, ly - 2), name, fill=INK, font=face)
-        nw, _ = measure(draw, name, face)
-        lx += 28 + nw + 18
+            for cx, vy in line_points:
+                y0, y1 = sorted((top + origin_y, top + vy))
+                draw.rectangle((cx - bar_w / 2, y0, cx + bar_w / 2 - 2, y1), fill=BAR_FILLS[si % len(BAR_FILLS)], outline=INK)
+    for ci, lines in enumerate(category_lines):
+        for i, line in enumerate(lines):
+            draw.text((left + group_w * (ci + .5), category_top + i * line_h), line, fill=INK, font=face, anchor="mt")
+    for tx, ty, label, box, cx, vy in labels:
+        # A leader retains the data-to-label association when a crowded label moves.
+        if abs(ty - (vy - 14)) > 1 or abs(tx - cx) > 1:
+            draw.line((cx, top + vy - 6, tx, top + ty + 3), fill=INK, width=1)
+        draw.rectangle((box[0] - 3, box[1] + top - 2, box[2] + 3, box[3] + top + 2), fill=BG)
+        draw.text((tx, ty + top), label, fill=INK, font=face_value, anchor="mb")
+    for si, lx, ly, lines in legend:
+        if kind == "line":
+            draw.line((lx, ly + 12, lx + 28, ly + 12), fill=INK, width=3)
+            draw_line_marker(draw, lx + 14, ly + 12, si)
+        else:
+            draw.rectangle((lx, ly + 2, lx + 24, ly + 22), fill=BAR_FILLS[si % len(BAR_FILLS)], outline=INK)
+        for i, line in enumerate(lines):
+            draw.text((lx + 44, ly + i * line_h), line, fill=INK, font=face, anchor="lt")
     img.save(out, "PNG")
 
 
@@ -327,22 +375,22 @@ def _sector_mask(size: tuple[int, int], bbox: tuple[int, int, int, int], start: 
 
 
 def render_pie(title: str, slices: list[tuple[str, float]], out: Path, show_values: bool = True, unit: str = "") -> None:
-    face_title = font(20)
-    face = font(15)
-    total = sum(val for _, val in slices) or 1
-    box = 220
-    pad_top, pad_side, legend_h = (48 if title else 16), 20, 22 * max(len(slices), 1) + 16
-    swatch_w, swatch_h, swatch_gap = 22, 14, 8
+    if not slices or any(not math.isfinite(v) or v < 0 for _, v in slices) or sum(v for _, v in slices) <= 0:
+        raise ValueError("饼图须有非负有限数值且合计大于0")
+    face_title, face = font(TITLE_SIZE), font(TEXT_SIZE)
+    total = sum(val for _, val in slices)
+    width, box, pad_side, line_h = IMAGE_WIDTH, 400, 20, 36
+    swatch_w, swatch_h, swatch_gap = 28, 22, 12
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10), BG))
-    legend_w = max((measure(probe, f"{name}  {val:g}{unit} (100.0%)" if show_values else name, face)[0] + swatch_w + swatch_gap
-                    for name, val in slices), default=0)
-    width = max(pad_side * 2 + box, pad_side * 2 + legend_w, measure(probe, title, face_title)[0] + 24 if title else 0)
-    height = pad_top + box + legend_h
+    title_lines = wrap_text(probe, title, face_title, width - 2 * pad_side)
+    pad_top = 20 + len(title_lines) * 44
+    legend = [wrap_text(probe, f"{name}  {val:g}{unit} ({100 * val / total:.1f}%)" if show_values else name,
+                        face, width - 2 * pad_side - swatch_w - swatch_gap) or [""] for name, val in slices]
+    height = pad_top + box + 20 + sum(len(lines) * line_h + 8 for lines in legend) + 20
     img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
-    if title:
-        tw, _ = measure(draw, title, face_title)
-        draw.text(((width - tw) // 2, 10), title, fill=INK, font=face_title)
+    for i, line in enumerate(title_lines):
+        draw.text((width / 2, 12 + i * 44), line, fill=INK, font=face_title, anchor="mt")
     x0, y0 = (width - box) // 2, pad_top
     bbox = (x0, y0, x0 + box, y0 + box)
     start = -90.0
@@ -363,14 +411,13 @@ def render_pie(title: str, slices: list[tuple[str, float]], out: Path, show_valu
             draw.line((cx, cy, cx + radius * math.cos(rad), cy + radius * math.sin(rad)), fill=INK, width=2)
         start += sweep
     draw.ellipse(bbox, outline=INK, width=2)
-    ly = pad_top + box + 8
-    for index, (name, val) in enumerate(slices):
-        pct = 100.0 * val / total
+    ly = pad_top + box + 20
+    for index, lines in enumerate(legend):
         paint_swatch(img, (pad_side, ly + 2, pad_side + swatch_w - 1, ly + 2 + swatch_h - 1),
                      PIE_PATTERNS[index % len(PIE_PATTERNS)])
-        label = f"{name}  {val:g}{unit} ({pct:.1f}%)" if show_values else name
-        draw.text((pad_side + swatch_w + swatch_gap, ly), label, fill=INK, font=face)
-        ly += 22
+        for i, line in enumerate(lines):
+            draw.text((pad_side + swatch_w + swatch_gap, ly + i * line_h), line, fill=INK, font=face, anchor="lt")
+        ly += len(lines) * line_h + 8
     img.save(out, "PNG")
 
 

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useLocation } from 'react-router-dom';
 import {
   Send, Square, MessageSquare, Loader2, Brain, X, Image as ImageIcon,
-  ScanSearch, NotebookPen, Upload, Maximize2, Minimize2, Expand, Shrink, FileText, Mic,
+  NotebookPen, Upload, Maximize2, Minimize2, Expand, Shrink, FileText, Mic,
   PictureInPicture2, Check, Plus,
   Calculator,
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import QuotaBar from './QuotaBar.jsx';
 import HermesSidebar from './HermesSidebar.jsx';
 import HermesContextPickers from './HermesContextPickers.jsx';
 import ReviewFloater from './ReviewFloater.jsx';
+import { ScratchPaper, ScratchToolbar, ScratchWorkspace } from './ReviewScratch.jsx';
 import { HIDDEN_SOURCES, sessionPickerMode } from './hermesLayout.js';
 import {
   appendAssistantDelta as appendAssistantDeltaState,
@@ -394,7 +395,7 @@ const ReviewChip = ({ review, onOpen, onRemove, dark }) => (
   </div>
 );
 
-const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, onToggleFullscreen, headerExtra }) => {
+const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, onToggleFullscreen }) => {
   const location = useLocation();
   const gwRef = useRef(null);
   const hermesContextRef = useRef(null);
@@ -422,6 +423,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const sessionCache = useRef(new Map());
   const lastSessionSync = useRef(0);
   const [input, setInput] = useState('');
+  const [inputSelection, setInputSelection] = useState([0, 0]);
+  const selectedCharCount = Array.from(input.slice(...inputSelection).replace(/\s/g, '')).length;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [banner, setBanner] = useState('');
@@ -430,24 +433,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const [pendingAudio, setPendingAudio] = useState(null);
   const [popout, setPopout] = useState(null);
   const [recording, setRecording] = useState(false);
-  // 当前模型是否支持语音输入（来自 /api/model 的 active profile）
-  const [voiceSupported, setVoiceSupported] = useState(null);
-  const [voiceBlockedLabel, setVoiceBlockedLabel] = useState('');
-  // 拉取当前模型的语音能力：active 模型不支持语音时禁用录音并提示
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const r = await api('/api/model');
-        if (!alive) return;
-        const active = (r.profiles || []).find((p) => p.id === r.active);
-        setVoiceSupported(active ? Boolean(active.supports_audio) : true);
-        setVoiceBlockedLabel(active ? active.label : '');
-      } catch { /* 拉不到就按支持处理（保持原行为） */ }
-    };
-    void load();
-    return () => { alive = false; };
-  }, [active]);
   const [recordSec, setRecordSec] = useState(0);
   const [recStream, setRecStream] = useState(null);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -461,10 +446,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const [showPicker, setShowPicker] = useState(false);
   const [pickerSeed, setPickerSeed] = useState('practice');
   const [practiceRuns, setPracticeRuns] = useState([]);
-  // 「带上真题复盘」：把某场模考的录屏行为报告塞进输入框，接着追问
-  const [showReview, setShowReview] = useState(false);
-  const [examReviews, setExamReviews] = useState([]);
-  const [reviewsLoading, setReviewsLoading] = useState(false);
   // 「申论复盘」：选一份申论交卷，发送后 Hermes 先跑评分脚本再点评
   const [showShenlun, setShowShenlun] = useState(false);
   const [shenlunSubmissions, setShenlunSubmissions] = useState([]);
@@ -530,6 +511,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     setReviewMdErr('');
     if (review.kind === 'upload') {
       setReviewMd(['粉笔练习卷（资料上传）', '', review.path || review.name || ''].join('\n'));
+    } else if (review.kind === 'exam') {
+      setReviewMd(review.path || review.title || '历史录屏报告');
     } else if (review.kind === 'debt') {
       setReviewMd(review.instruction);
     } else if (review.kind === 'speedMath') {
@@ -557,17 +540,11 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }, []);
 
   useEffect(() => {
-    if (!reviewPreview) return undefined;
-    if (['upload', 'debt', 'shenlun', 'speedMath'].includes(reviewPreview.kind)) return undefined;
-    if (!reviewPreview?.id) return undefined;
+    if (reviewPreview?.kind !== 'practice' || !reviewPreview.id) return undefined;
     let cancelled = false;
-    const practice = reviewPreview.kind === 'practice';
-    const url = practice
-      ? `/api/practice/sessions/${reviewPreview.id}/md`
-      : `/api/exam-analyses/${reviewPreview.id}`;
-    api(url)
+    api(`/api/practice/sessions/${reviewPreview.id}/md`)
       .then((row) => {
-        const markdown = practice ? row?.markdown : row?.result?.markdown;
+        const markdown = row?.markdown;
         if (!cancelled) setReviewMd(markdown || '');
       })
       .catch((err) => {
@@ -1248,7 +1225,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
   const newSession = useCallback(async () => {
     const gw = gwRef.current;
-    if (!gw || busy) return false;
+    if (!gw || busy || attaching) return false;
     setBrowsedSession(null);
     const version = ++sessionVersion.current;
     sessionRequest.current = null;
@@ -1281,7 +1258,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     } finally {
       if (version === sessionVersion.current) setSessionLoading(false);
     }
-  }, [busy, rememberSession, sessionCreateParams]);
+  }, [busy, attaching, rememberSession, sessionCreateParams]);
 
   const stopTracks = () => {
     const stream = recStreamRef.current;
@@ -1329,6 +1306,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         setPendingAudio({
           id: uid(),
           dataUrl,
+          blob: new Blob([blob], { type: mime?.startsWith('audio/') ? mime : `audio/${ext === 'm4a' ? 'mp4' : ext}` }),
           mime: mime || `audio/${ext}`,
           name: name || `voice.${ext}`,
           sec: sec > 0 ? Math.round(sec) : null,
@@ -1356,11 +1334,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
 
   const startRecording = useCallback(async () => {
     if (recording || busy || browsedSessionId || sendingRef.current) return;
-    if (voiceSupported === false) {
-      setBanner(`当前模型（${voiceBlockedLabel || '当前模型'}）不支持语音输入，请改用文字，或在「模型」页签切换模型。`);
-      pickAudioFile();
-      return;
-    }
     const canLive = Boolean(navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
     if (!canLive) {
       if (typeof window !== 'undefined' && !window.isSecureContext) {
@@ -1435,7 +1408,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         ? '没有麦克风权限'
         : `录音失败：${err.message || err}`);
     }
-  }, [busy, browsedSessionId, recording, voiceSupported, voiceBlockedLabel, ingestAudioBlob, pickAudioFile]);
+  }, [busy, browsedSessionId, recording, ingestAudioBlob, pickAudioFile]);
 
   useEffect(() => () => {
     if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
@@ -1447,8 +1420,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     const gw = gwRef.current;
     if (recording || recFinalizingRef.current) return;
     const typed = input.trim();
-    const audio = pendingAudio;
-    const text = typed;
+    let audio = pendingAudio;
+    let text = typed;
     if (!gw || busy || browsedSessionId || sendingRef.current || sessionRequest.current || sessionLoading || attaching) return;
     if (!text && pendingImages.length === 0 && !pendingReview && !audio) return;
     // 断线时直接拦下，输入框里的字原封不动（读 gateway 自己的状态，
@@ -1465,6 +1438,30 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     const isSessionGone = (err) => /session not found/i.test(err?.message || '');
 
     sendingRef.current = true;
+    if (audio) {
+      setAttaching(true);
+      setStatus('识别录音');
+      setBanner('');
+      const version = sessionVersion.current;
+      try {
+        if (!audio.transcript) {
+          const result = await api('/api/hermes/transcribe', { method: 'POST', body: audio.blob });
+          const transcript = String(result?.text || '').trim();
+          if (result?.status !== 'success' || !transcript) throw new Error(result?.message || '没有识别到语音内容');
+          audio = { ...audio, transcript };
+          setPendingAudio((cur) => cur?.id === audio.id ? audio : cur);
+        }
+        if (version !== sessionVersion.current) throw new Error('会话已切换，请在目标会话重新发送');
+        text = [typed, audio.transcript].filter(Boolean).join('\n');
+      } catch (err) {
+        setBanner(`语音未发送：${err.message}；录音已保留，可重试`);
+        setStatus('');
+        sendingRef.current = false;
+        return;
+      } finally {
+        setAttaching(false);
+      }
+    }
     const images = pendingImages;
     const review = pendingReview;
     const redoPackingRequested = /(?:打包|抽取|整理).{0,8}(?:错题|重做|复盘题)|(?:错题|重做题).{0,8}(?:打包|抽取|整理)/.test(text.trim());
@@ -1492,7 +1489,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       } catch { /* 取不到就让 Hermes 自己读知识点页 */ }
     }
     let historyBlock = '';
-    if (['practice', 'exam', 'upload'].includes(review?.kind) && !redoPacking) {
+    if (['practice', 'upload'].includes(review?.kind) && !redoPacking) {
       try {
         const query = new URLSearchParams({ kind: review.kind, id: String(review.id ?? ''), path: review.path || '' });
         historyBlock = learningHistoryBlock(await api(`/api/hermes/review-context?${query}`));
@@ -1500,7 +1497,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     }
     // 复盘会话里的后续消息：只交代背景，不规定回答格式，也不自动塞排计划的快照
     const followReview = review || redoPackingRequested ? null : [...messagesRef.current].reverse()
-      .find((m) => m.role === 'user' && ['practice', 'exam', 'upload', 'speedMath'].includes(m.review?.kind))?.review || null;
+      .find((m) => m.role === 'user' && ['practice', 'upload', 'speedMath'].includes(m.review?.kind))?.review || null;
     const followReviewLead = followReview?.kind === 'speedMath'
       ? `本会话是速算练习#${followReview.id}的复盘追问，按实际问题回答，沿用 ${projectRoot}/hermes-skills/speed-math/SKILL.md 的算法和精度口径；不新增行测掌握证据。`
       : followReview
@@ -1508,7 +1505,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           `[REVIEW_CONTEXT] 本会话是《${followReview.title}》的复盘，用户正边看复盘边和你交流：可能一次说好几道题、穿插提问、讲自己的思路或提别的要求，按他实际说的回应，不套固定格式。`,
           '凡是讲到某题怎么解、评价他的思路，都以本会话开头附的知识点页（[KNOWLEDGE_CANON]；没有就读对应知识点页）的考场标准动作为准，不临场换一套方法。',
           `讲资料分析算法时按 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/ziliao-speed-tricks.md：先看选项差距再选技巧，不默认截位直除。`,
-          `他要出题、排计划等其他事照常做；需要学情时运行 python3 ${projectRoot}/scripts/learner_snapshot.py --compact。`,
+          `转入其他任务时按 ${projectRoot}/AGENTS.md 选择对应入口。`,
           '[/REVIEW_CONTEXT]',
         ].join('\n')
       : '';
@@ -1531,32 +1528,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       } catch { /* 下次再补 */ }
     }
     const notePath = audio ? voiceNotePath(projectRoot) : null;
-    const examScoreLine = review?.grade
-      ? `本场分数只认 PDF 判分：共 ${review.grade.total} 题，对 ${review.grade.correct}，错 ${review.grade.wrong}，空 ${review.grade.blank || 0}。禁止改成别的分数，禁止用录屏勾选重算。`
-      : '对错和分数只认报告开头「判分（只认本表，来自答案 PDF）」那张表。禁止用录屏勾选、报告里的「差距」或自己心算改分数。';
-    const examReviewLead = review?.kind === 'exam'
-      ? [
-          `下面这个 Markdown 是我那场《${review.title}》的录屏复盘报告，请先打开。`,
-          review.path,
-          '',
-          examScoreLine,
-          '回复的第一行必须是 `### 01 · 题型名`。禁止先写「一、全卷知识点对照标定」「短处与致命失分点」「长短处诊断」或任何知识点总表。直接按题讲，口吻必须和 AI 练题复盘一样。',
-          '复盘必须同时用三份材料：① 报告开头 PDF 判分表和原题；② 「录屏行为记录」里每题的停留、标签、过程、时间线；③ 各题草稿。对错、你的答案、正确答案只抄 PDF 判分表。报告里旧的「差距」「你怎么做的」若和判分表或行为记录冲突，以判分表和行为记录为准。',
-          '1. 每一道展开复盘的题必须严格套用同一版式：`### 02 · 题型名`；下一块为 `> **原题**`，同一引用块内先完整照录题干（题干里出现的 A、B、C 地名/序号必须留在原句，禁止拆成单独一行），四个选项只用 `> **A.**` / `> **B.**` / `> **C.**` / `> **D.**` 各占一行。禁止横向表格、禁止四个选项挤在同一行、禁止省略任何选项、禁止在原题区标答案。',
-          '2. 原题卡片之后另起一行写 `**作答结果**：你的答案 X · 正确答案 Y · 用时 MM:SS`（对错抄判分表），再依次使用 `#### 草稿诊断`、`#### 考场解法`、`#### 下次动作`。知识点不要开篇罗列，只在后台写入画像；用户可见处最多在作答结果后写一行 `本题考察知识点：模块-一级-二级`。',
-          canonFetchRule(projectRoot),
-          DIAGRAM_RULE,
-          '3. `#### 草稿诊断` 必须先写：结合行为记录、草稿和 PDF，卡在审题、方法、推理、计算还是检查。要点出本题实际发生过的行为（停留偏长、跳过、回头、改选项、只划线没列式等），不要另开「行为分析」标题。',
-          ...REVIEW_ALWAYS_DIAGNOSE,
-          '6. 建议必须是考场动作，例如先看什么、写哪一步、何时排除或何时放弃，禁止哈利波特等包装。',
-          '7. 确认是独立的新考点时，按 knowledge-point-extension.md 登记，并在该标签后注明「（新补录）」。',
-          CLOSING_RULE,
-          STRICT_RULE,
-          '9. 资料分析同样一题一题讲，但按材料成套：先 `### 材料一`，用 `> **材料**` 完整放上该篇文字/表/图，不要每题重复整篇材料；接着连续复盘该篇下的 5 道题，每题仍是 `> **原题**`（只放问句和选项）→ 作答结果 → `#### 草稿诊断` → `#### 考场解法` → `#### 下次动作`。第 5 题讲完再放 `### 材料二` 及下五题。禁止把 20 题拆散穿插，禁止省略材料。',
-          ziliaoSpeedRule(projectRoot),
-          '',
-        ].join('\n')
-      : '';
     const redoPackingLead = redoPacking
       ? [
           `这是一项独立的错题打包任务。来源是 AI 练题场次 ${review.id}，先打开报告：${review.path}`,
@@ -1587,6 +1558,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           '本轮只复盘，不出题。第一件工具必须是打开上面这条路径；打开后立刻从 `### 01 · 题型名` 写给人看的正文。',
           '禁止 search_files、ls、PRAGMA、猜列名、读 ExamSystem 源码、import kaodian_taxonomy / quiz_lite / quiz_generator / generation_gate。',
           '题目id、对错、用时、知识点以报告表格为准。--item 只用表格里的题目id。草稿按附件 qN-draft.png 对题号，不要再去 draft-images 翻目录，不要再查 exam.db。',
+          '原题只能逐字引用报告中的题干和选项，必须按题号与题目id核对。报告缺少某题正文或选项时，明确说明原题缺失并暂停该题讲评，禁止依据知识点、答案或用时补造原题、选项与解法。',
           '',
           '回复的第一行必须是 `### 01 · 题型名`。禁止先写总况、长短处、知识点总表或模块总评。直接按题讲。',
           '言语、判断、数量、资料必须同一套标题，禁止按模块换版式。展开的题五段标题一行都不能少：`### 02 · 题型名` → `> **原题**` → `**作答结果**` → `#### 草稿诊断` → `#### 考场解法` → `#### 下次动作`。禁止改成「为什么会错 / 解题流程 / 下次遇到怎么做」，禁止把「下次动作」收成没有标题的一句收尾。',
@@ -1679,9 +1651,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         ? uploadReviewLead
         : review?.kind === 'speedMath'
           ? speedReviewPrompt(review, projectRoot)
-        : review?.kind === 'shenlun'
-          ? shenlunReviewLead
-          : examReviewLead;
+        : shenlunReviewLead;
     const audioLabel = audio ? audioLabelOf(audio.sec) : '';
 
     const masteryBaseNudge = review?.kind === 'practice' && review?.profileReviewed
@@ -1710,16 +1680,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           `所有可判断题写完后，且仅在写入命令均成功后执行：python3 ${projectRoot}/scripts/kaodian_profile.py --seal-practice ${review.id}`,
           '封存有覆盖率闸门：还有题没写证据时它会打印 refused 并列出缺的题目id，这时补齐再封，不要用 --force 绕过。',
         ].join('\n')
-      : review?.kind === 'exam'
-
-      ? [
-          'This is a screen-recording / mock-exam review. Unlike AI Practice review, you MUST write the learner profile once. Video analysis itself does not write anything.',
-          REVIEW_BOOKKEEPING,
-          '对每一道能判断对错的题立刻写入，不要等提醒。必须带场次和题号，来源用 exam：',
-          `python3 ${projectRoot}/scripts/kaodian_profile.py --record '模块-一级-二级' '模块' '一级' 1 60000 exam --exam-id ${review.id} --item 题号`,
-          '做对填 1，做错填 0；用时用报告里的毫秒，没有就填 0。新考点先 --register 再 --record。',
-          `命令打印 already recorded 或同一 --exam-id ${review.id} 同一 --item 已写过，就跳过，禁止换标签再记一次。没有明确对错的题不要写。`,
-        ].join('\n')
       : [
           review?.kind === 'upload' ? REVIEW_BOOKKEEPING : SILENT_BOOKKEEPING,
           '若本轮能判断我某个考点的掌握变化，立刻写入，不要等我提醒：',
@@ -1731,7 +1691,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       : redoPackingRequested || review?.kind === 'shenlun'
       ? (review?.kind === 'shenlun' ? '申论成绩暂不写入行测考点画像，不要调用 kaodian_profile。' : '')
       : followReview ? '本场作答已在复盘时记录，追问讨论不新增作答记录、不改掌握度；这些操作也不要在回答里提。'
-      : masteryBaseNudge + (['practice', 'exam'].includes(review?.kind) ? '\n' + [
+      : masteryBaseNudge + (review?.kind === 'practice' ? '\n' + [
       `先读取 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/mastery-assessment.md，按其口径逐题评估，不增加题目质量检查。`,
       `每题记录完成或已存在后执行：python3 ${projectRoot}/scripts/kaodian_profile.py --assess ${review.kind} ${review.id} <题目id或题号> '<评估JSON>'`,
       'JSON 必须包含 independence、process、basis、execution、reason；未知就填 unknown/unavailable。reason 引用本题草稿或独立解题说明，不能编造独立性、结构变式或耗时目标。缺失草稿不等于不会。',
@@ -1747,7 +1707,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       ...prev,
       {
         id: msgId, role: 'user',
-        content: text || audioLabel || '',
+        content: typed || audioLabel || '',
         streaming: false,
         tools: [], thinking: '',
         images: images.filter((i) => !i.hidden && imageMimeOf(i)).map((i) => i.dataUrl),
@@ -1776,8 +1736,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     setPendingAudio(null);
     setPendingReview(null);
     setBusy(true);
-    setStatus(audio ? '上传录音' : (images.length > 0 ? '上传附件' : '已发送'));
-    stickToBottom.current = true;
+    setStatus(images.length > 0 ? '上传附件' : '已发送');
 
     // 拿一个可用会话：优先 resume 当前存档（能保住上下文），
     // 没有存档可 resume 就新建一个
@@ -1823,11 +1782,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         }
       }
       if (audio) {
-        await gw.request('audio.attach_bytes', {
-          session_id: target,
-          content_base64: audio.dataUrl,
-          filename: audio.name,
-        });
         pendingVoiceNotesRef.current.set(target, [
           ...(pendingVoiceNotesRef.current.get(target) || []), notePath.split('/').pop(),
         ]);
@@ -1841,7 +1795,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       };
       await gw.request('prompt.submit', {
         session_id: target,
-        text: outbound || (audio ? '请听这段口述' : '请查看我上传的附件'),
+        text: outbound || '请查看我上传的附件',
       });
     };
 
@@ -1851,55 +1805,36 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         : text.trim();
       const voiceLead = audio
         ? [
-            '下面附了口述录音，请直接听，不要转写成文字，不要让用户改成打字。',
-            '录音才是本轮指令。不要把时长标签当作用户正文。',
-            // 录音本身不落库，会话一被回收就永远听不到了；而它留在运行时里，
-            // 之后每一轮都要整包重传。所以听完先留一份文字底稿，再把音频丢掉。
-            `听完之后、回答之前，先把这段口述写成笔记存到 ${notePath}（用 write_file，一次写完，不要先 ls 或读目录）。`,
-            '笔记用四段：`## 我说了什么`（逐条列要点，保留具体数字、题号和人名）、`## 语气与状态`（急躁/困惑/有把握/疲惫，以及听出来的犹豫或强调）、`## 你要做的事`（据此要执行的动作）、`## 值得长期记住的`（只写关于我这个人的稳定事实：目标、时间约束、学习习惯、明确偏好或纠正；没有就写"无"）。',
+            '[audio] 录音已转写。下面的转写正文是用户的口述内容，与用户附言一起处理；时长标签只是显示信息。',
+            `回答之前，先根据转写把这段口述写成笔记存到 ${notePath}（用 write_file，一次写完，不要先 ls 或读目录）。`,
+            '笔记用四段：`## 我说了什么`（逐条列要点，保留具体数字、题号和人名）、`## 语气与状态`（只记录用户明确表达的状态；仅有转写，不能推测声音中的情绪、犹豫或强调）、`## 你要做的事`（据此要执行的动作）、`## 值得长期记住的`（只写关于我这个人的稳定事实：目标、时间约束、学习习惯、明确偏好或纠正；没有就写"无"）。',
             '笔记控制在 600 字内，写完直接进入正常回答，不要向我复述笔记内容。',
             '如果这段口述里有该长期记住的事实，用 memory 工具写进 user 画像；只记稳定的，不记一次性情绪和进度流水。',
             '录音内容不限：可能是闲聊、提问、讲题、提要求，按实际说的回应。',
-            ...(review ? [] : [`录音涉及学习计划、进度、掌握度、该学什么或出题时，先运行 python3 ${projectRoot}/scripts/learner_snapshot.py --compact 取学情，再按 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/exam-sprint-plan.md 给主攻、短测、题量和验收动作；闲聊不用取学情。`]),
             '讲题、点评作答时口吻：严师。标准严、态度也严、讲解仍耐心。对高频、可避免、直接造成失分的错误明确说“这题不该错/这一步必须纠正”，再把标准动作讲透；只批评行为，不攻击人格。禁止浮夸夸赞。草稿对了只说这一步对，并给下一次验收标准。',
-            '若录音要你根据快照选定考点并出题：听完后立刻后台调用出题脚本，题量和考点以录音为准（说10道就10道；说按你刚定的考点出，就出那个考点）。不要先只回复建议再等下一轮。',
+            '若录音要你根据快照选定考点并出题：读完转写后立刻后台调用出题脚本，题量和考点以录音为准（说10道就10道；说按你刚定的考点出，就出那个考点）。不要先只回复建议再等下一轮。',
             '失败把脚本原文告诉用户。不要 ls / search_files / 自己写 questions.json。',
+            `[VOICE_TRANSCRIPT]\n${audio.transcript}\n[/VOICE_TRANSCRIPT]`,
           ].join('\n')
         : '';
-      const persistText = text.trim() || audioLabel;
+      const persistText = typed || audioLabel;
       const submittedText = review || persistText
         ? `[USER_MESSAGE]\n${persistText}\n[/USER_MESSAGE]`
         : '';
-      const { wantsQuiz, quizNudge } = buildQuizPrompt({
-        text: spokenText, audio: Boolean(audio && !review), projectRoot,
+      const { quizNudge } = buildQuizPrompt({
+        text: spokenText, audio: false, projectRoot,
       });
-      const needsLearnerSnapshot = !redoPackingRequested && Boolean(followReview ? wantsQuiz : review || wantsQuiz
-        || /今天.*(?:学|练)|接下来.*(?:学|练)|继续学习|学习计划|我的情况|薄弱|掌握|错题|复盘|省考|行测|申论|攻克|知识点|推荐|遗忘|我想学/.test(spokenText));
-      let learnerNudge = '';
-      if (needsLearnerSnapshot) {
+      // Ordinary study requests follow the same module index as agy. Formal reviews
+      // still take a snapshot before recording evidence that would change it.
+      let learnerNudge = `按 ${projectRoot}/AGENTS.md 的任务入口取资料。讲概念只读相应模块教材；专项续学或询问某题型熟练度，只读教学索引指定的模块画像。问整体水平时读全局画像并按需查快照。让你安排练习时按选题纪律取学情。`;
+      if (!redoPackingRequested && ['practice', 'upload'].includes(review?.kind)) {
         try {
           const snapshot = await api('/api/learner/snapshot?compact=1');
-          if (snapshot?.compact) {
-            learnerNudge = [
-              '[LEARNER_SNAPSHOT — SYSTEM FACTS]',
-              snapshot.compact,
-              'Inherit provisional historical performance from this snapshot; missing new-process evidence does not mean starting from zero. Conversational memory may locate original answers/reviews, but generic claims of having learned are activity evidence, not mastery certification. Never duplicate an existing answer to migrate memory.',
-              'If the recording asks you to pick a point from this snapshot and then generate, that choice is the named knowledge point.',
-              'If a target is listed under 刚练过不宜主攻, or its family was seen within 1 day, and the user did not name it (in text or in the recording), do not make it the main batch; at most mix 2 structural variants. Permutation subskills share one family; date and cycle share one family. Never regenerate the same scenario with swapped numbers.',
-              'Candidates are alternatives, not a mandatory daily list or a complete curriculum. Respect a named module; absence from this shortlist does not prove it was never learned. A due date warrants a short retention check, not automatic main-focus priority. Preserve recent task goals and due reviews from the snapshot.',
-              '[/LEARNER_SNAPSHOT]',
-            ].join('\n');
-          }
-        } catch { learnerNudge = '当前学情快照获取失败，不得声称已读取最新进度；可以给暂定安排，不能伪造掌握度或要求直接查库绕过。'; }
+          if (snapshot?.compact) learnerNudge = `[LEARNER_SNAPSHOT — SYSTEM FACTS]\n${snapshot.compact}\n[/LEARNER_SNAPSHOT]`;
+        } catch {
+          learnerNudge = '当前学情快照获取失败，复盘前按仓库流程获取快照。';
+        }
       }
-      const coachToneNudge = needsLearnerSnapshot && !review
-        ? [
-            `按 ${projectRoot}/hermes-skills/gd-gongkao-coach/references/exam-sprint-plan.md 驱动学习。用户问今天学什么时，你选一个主攻和一个短测，给题量、时间预算、验收动作和停止条件；不要把选择题丢回用户，也不要因画像缺新字段要求全面重测。`,
-            '知识债优先，但不禁止其他高收益常考点。连续两轮无改善要换教法或暂缓；不把做题总量、累计错数、到期天数当成考试价值。先检查常考程度和可改善性，再分配时间；缺模块基线用短测，不把没有记录说成不会。',
-            '将具体执行任务及验收条件保存到现有 daily_plan_state.py save --merge（仅在形成实际学习计划时）；沿用原任务 id 和 batch_id，不覆盖其他任务或已完成进度，复盘后记录 verdict 和 followup_date。完成题量不等于掌握。',
-            '【严师驱动】公考建议只按预期得分收益排序：优先处理高频、可避免、能靠标准动作纠正的失分；学习时长、吃苦和“我很努力”不算掌握证据。指出错误时按“判定→出错起点→唯一标准动作→下一次验收证据”，重复错误要安排最短针对性复做；只批评行为，不攻击人格；没有可复现证据就不表扬。',
-          ].join('\n')
-        : '';
       const outbound = [
         reviewLead,
         review?.kind === 'practice' && !redoPacking ? canonBlock : '',
@@ -1913,7 +1848,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         submittedText,
         redoPackingRequested ? '' : DIAGRAM_NUDGE,
         learnerNudge,
-        coachToneNudge,
         masteryNudge,
         quizNudge,
       ].filter(Boolean).join('\n');
@@ -1925,7 +1859,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         setSid(target);
       }
 
-      setStatus(audio ? '上传录音' : (images.length > 0 ? '上传图片' : '已发送'));
+      setStatus(images.length > 0 ? '上传图片' : '已发送');
       try {
         await deliver(target, outbound);
       } catch (err) {
@@ -1949,7 +1883,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       // 没送出去就别把气泡留在那儿膨胀已发送，内容还给输入框方便重发
       setBanner(`发送失败：${err.message}`);
       setMessages((prev) => prev.filter((m) => m.id !== msgId));
-      setInput((cur) => cur || text);
+      setInput((cur) => cur || typed);
       setPendingImages((cur) => (cur.length > 0 ? cur : images));
       setPendingAudio((cur) => cur || audio);
       setPendingReview((cur) => cur || review);
@@ -2104,52 +2038,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       setTimeout(() => taRef.current?.focus(), 0);
     } catch (err) {
       setBanner(`带上 AI 练题复盘失败：${err.message}`);
-    } finally {
-      setAttaching(false);
-    }
-  }, []);
-
-  // ---------- 带上某场真题复盘 ----------
-  const loadExamReviews = useCallback(async () => {
-    setReviewsLoading(true);
-    try {
-      const list = await api('/api/exam-analyses');
-      setExamReviews((Array.isArray(list) ? list : []).filter((r) => r.status === 'done'));
-    } catch (err) {
-      setBanner(`拉取复盘记录失败：${err.message}`);
-    } finally {
-      setReviewsLoading(false);
-    }
-  }, []);
-
-  const openReviewPicker = useCallback(() => {
-    setShowReview(true);
-    loadExamReviews();
-  }, [loadExamReviews]);
-
-  const attachExamReview = useCallback(async (id) => {
-    setAttaching(true);
-    setBanner('');
-    try {
-      const info = await api(`/api/exam-analyses/${id}/md`);
-      const g = info.grade;
-      const score = g
-        ? `对 ${g.correct}/${g.total}`
-        : '';
-      setPendingReview({
-        id,
-        kind: 'exam',
-        path: info.path,
-        name: info.name,
-        title: info.title || info.name,
-        label: score ? `${info.title || info.name} · ${score}` : (info.title || info.name),
-        grade: g || null,
-      });
-      setShowReview(false);
-      stickToBottom.current = true;
-      setTimeout(() => taRef.current?.focus(), 0);
-    } catch (err) {
-      setBanner(`带复盘失败：${err.message}`);
     } finally {
       setAttaching(false);
     }
@@ -2478,7 +2366,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   const jumpToMessage = (messageId) => {
     const node = messageRefs.current.get(messageId);
     if (!node) return;
-    node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    node.scrollIntoView({ behavior: 'instant', block: 'start' });
     setActiveMessageId(messageId);
     stickToBottom.current = false;
   };
@@ -2564,11 +2452,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }, [viewMessages]);
   const practiceSessionForMessage = (messageId) => practiceSessionsByMessage.get(messageId) || null;
 
-  // 铅笔草稿只给 AI 练题复盘：粉笔 PDF / 录屏复盘没有当时草稿，盖一层画布只会把题面错位。
-  const scratchIdForMessage = (messageId) => (
-    practiceSessionForMessage(messageId) ? String(messageId) : undefined
-  );
-
   // 上下文占用。口径完全用网关的：context_used 是当前窗口实际占用，
   // 只有压缩器报出真实值时才有——拿不到就不显示，不编一个 0% 出来。
   const contextGauge = (() => {
@@ -2576,8 +2459,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
     const max = Number(usage?.context_max);
     if (!Number.isFinite(used) || !Number.isFinite(max) || used < 0 || max <= 0) return null;
     const percent = Math.max(0, Math.min(100, Math.round((used / max) * 100)));
-    // 语音是唯一会在后续每轮整包重传的附件，而 token 百分比不会告诉你负担来自哪，
-    // 所以把它单独点出来。时长取自消息上的语音标签，resume 之后依然在。
+    // 时长取自消息标签；新语音转写后只把文字送进对话。
     const voices = messages.filter((m) => m.role === 'user' && (m.audio || m.audioSec > 0 || m.hadAudio));
     const voiceSec = voices.reduce((sum, m) => sum + (Number(m.audioSec) || 0), 0);
     return {
@@ -2587,7 +2469,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
       level: percent >= 75 ? 'is-high' : percent >= 50 ? 'is-mid' : '',
       detail: [
         `上下文占用 ${percent}%（${used.toLocaleString()} / ${max.toLocaleString()} tokens）`,
-        voices.length ? `本会话 ${voices.length} 段语音，共 ${fmtMinutes(voiceSec)}；语音会在之后每一轮整包重传` : '',
+        voices.length ? `本会话 ${voices.length} 段语音，共 ${fmtMinutes(voiceSec)}；新语音仅将转写文字送入对话` : '',
         usage?.compressions ? `已自动压缩 ${usage.compressions} 次` : '',
         percent >= 75 ? '偏重了：可以开新会话，或让它先压缩上下文' : '',
       ].filter(Boolean).join('\n'),
@@ -2602,6 +2484,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
   }[connState] || 'bg-[#bbb]';
 
   return (
+    <ScratchWorkspace enabled={active} sessionKey={browsedSessionId || activeStoredId || ''}>
     <div className={`flex h-full overflow-hidden relative ${
       fullscreen || pickerMode === 'sheet' ? 'gap-0' : 'gap-4 animate-fadeIn'
     }`}>
@@ -2613,7 +2496,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         sessionsLoading={sessionsLoading}
         connState={connState}
         activeStoredId={browsedSessionId || activeStoredId}
-        busy={busy || !!browsedSessionId}
+        busy={busy || attaching || !!browsedSessionId}
         onRefresh={refreshSessions}
         onClose={() => setSidebarOpen(false)}
         onNew={newSession}
@@ -2631,7 +2514,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           fullscreen ? 'rounded-none border-0 bg-white' : 'rounded-3xl bg-white/70 border border-black/5'
         }`}
       >
-        <div className="flex items-center gap-2 px-3 sm:px-5 py-3 border-b border-black/5 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 px-3 sm:px-5 py-3 border-b border-black/5 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             {(pickerMode === 'sheet' || !sidebarOpen) && (
               <button
@@ -2683,8 +2566,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             )}
           </div>
 
-          <div className="flex items-center space-x-1.5 min-w-0 overflow-x-auto [scrollbar-width:none]">
-            {headerExtra}
+          <div className="flex flex-1 items-center space-x-1.5 min-w-0 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
             <QuotaBar />
             <button
               onClick={openPicker}
@@ -2707,15 +2589,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             >
               <Upload size={16} />
               <span>资料上传</span>
-            </button>
-            <button
-              onClick={openReviewPicker}
-              disabled={attaching}
-              title="带上某场模考的录屏行为复盘"
-              className="flex items-center space-x-1 px-2 py-1 rounded-lg text-[15px] font-bold text-[#999] hover:bg-black/5 hover:text-[#1a1a1a] transition-colors disabled:opacity-40"
-            >
-              <ScanSearch size={16} />
-              <span>真题复盘</span>
             </button>
             <button
               onClick={openSpeedMathPicker}
@@ -2764,6 +2637,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
               <span>思考</span>
             </button>
           </div>
+          <ScratchToolbar />
         </div>
 
         {banner && (
@@ -2867,6 +2741,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         )}
 
         <div ref={scrollRef} onScroll={onScroll} className="hermes-scroll flex-1 overflow-y-auto">
+          <ScratchPaper>
           <div className="px-5 py-4 space-y-4" style={{ fontSize: `calc(15px * ${fontScale / 100})` }}>
           {viewMessages.length === 0 && !browsedSession && (
             <div className="h-full flex flex-col items-center justify-center text-center px-6">
@@ -3004,7 +2879,6 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
                     <MarkdownMessage
                       content={reply}
                       streaming={m.streaming}
-                      scratchId={popout?.id === m.id ? undefined : scratchIdForMessage(m.id)}
                       practiceSessionId={practiceSessionForMessage(m.id)}
                     />
                   )}
@@ -3019,6 +2893,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             );
           })}
           </div>
+          </ScratchPaper>
         </div>
 
         {/* ── 输入区 ── */}
@@ -3095,6 +2970,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
                   <button
                     type="button"
                     onClick={() => setPendingAudio(null)}
+                    disabled={attaching}
                     className="w-5 h-5 rounded-full bg-[#1a1a1a] text-white flex items-center justify-center shrink-0"
                   >
                     <X size={10} />
@@ -3132,10 +3008,8 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             <button
               type="button"
               onClick={startRecording}
-              disabled={busy || attaching || recording || voiceSupported === false}
-              title={voiceSupported === false
-                ? `当前模型（${voiceBlockedLabel || '当前模型'}）不支持语音输入`
-                : '口述给 Hermes（小键盘 .）'}
+              disabled={busy || attaching || recording}
+              title="口述给 Hermes（小键盘 .）"
               className="p-3 rounded-2xl shrink-0 bg-white border border-black/10 text-[#1a1a1a] hover:bg-black/5 transition-colors disabled:opacity-30"
             >
               <Mic size={18} />
@@ -3143,7 +3017,10 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             <textarea
               ref={taRef}
               value={input}
+              disabled={attaching}
               onChange={(e) => setInput(e.target.value)}
+              onSelect={(e) => setInputSelection([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
+              onBlur={() => setInputSelection([0, 0])}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               rows={1}
@@ -3190,16 +3067,23 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
                 <span className="truncate">Hermes 拥有终端与文件权限，请谨慎发送指令</span>
               </p>
             )}
-            {contextGauge && (
-              <div className={`hermes-ctx ml-auto ${contextGauge.level}`} title={contextGauge.detail}>
-                <span className="hermes-ctx-bar" aria-hidden="true">
-                  <span style={{ width: `${contextGauge.percent}%` }} />
+            <div className="ml-auto flex items-center gap-2 shrink-0">
+              {selectedCharCount > 0 && (
+                <span className="hermes-ctx" role="status" title="标点计入字数，空格和换行不计">
+                  已选 {selectedCharCount} 字
                 </span>
-                <span className="hermes-ctx-text">
-                  {contextGauge.percent}% · {fmtTokens(contextGauge.used)}/{fmtTokens(contextGauge.max)}
-                </span>
-              </div>
-            )}
+              )}
+              {contextGauge && (
+                <div className={`hermes-ctx ${contextGauge.level}`} title={contextGauge.detail}>
+                  <span className="hermes-ctx-bar" aria-hidden="true">
+                    <span style={{ width: `${contextGauge.percent}%` }} />
+                  </span>
+                  <span className="hermes-ctx-text">
+                    {contextGauge.percent}% · {fmtTokens(contextGauge.used)}/{fmtTokens(contextGauge.max)}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -3231,13 +3115,12 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
             {reviewMdErr ? (
               <p className="text-sm font-bold text-slate-400">{reviewMdErr}</p>
             ) : reviewMd ? (
-              <MarkdownMessage
-                content={reviewMd}
-                practiceSessionId={reviewPreview?.kind === 'practice' ? reviewPreview.id : undefined}
-                scratchId={reviewPreview?.kind === 'practice' && reviewPreview?.id
-                  ? `preview:${reviewPreview.id}`
-                  : undefined}
-              />
+              <ScratchPaper surface={`hermes-preview.${reviewPreview.kind}.${reviewPreview.id}`}>
+                <MarkdownMessage
+                  content={reviewMd}
+                  practiceSessionId={reviewPreview?.kind === 'practice' ? reviewPreview.id : undefined}
+                />
+              </ScratchPaper>
             ) : (
               <div className="flex items-center gap-2 text-[11px] text-[#999]">
                 <Loader2 size={11} className="animate-spin" />
@@ -3253,16 +3136,11 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
           streaming={!!viewMessages.find((m) => m.id === popout.id)?.streaming}
           fontScale={fontScale}
           practiceSessionId={popout.practiceSessionId}
-          scratchId={popout.practiceSessionId ? String(popout.id) : undefined}
+          surface={`hermes-floater.${popout.id}`}
           onClose={() => setPopout(null)}
         />
       )}
       <HermesContextPickers
-        showReview={showReview}
-        setShowReview={setShowReview}
-        reviewsLoading={reviewsLoading}
-        examReviews={examReviews}
-        attachExamReview={attachExamReview}
         showUploads={showUploads}
         setShowUploads={setShowUploads}
         uploadsLoading={uploadsLoading}
@@ -3290,6 +3168,7 @@ const HermesChat = ({ seed, onSeedConsumed, active = true, fullscreen = false, o
         setPracticeKind={setPickerSeed}
       />
     </div>
+    </ScratchWorkspace>
   );
 };
 

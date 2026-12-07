@@ -1230,8 +1230,16 @@ def validate_audit(audit: dict, questions: list[dict], manifest: dict | None = N
     eligible = [(index, question) for index, question in enumerate(questions, start=1) if not is_number_sequence(question)]
     expected_ids = [str(question.get("external_id") or "") for _, question in eligible]
     rows = audit.get("items")
-    if not isinstance(rows, list) or [str(row.get("question_id") or "") for row in rows] != expected_ids:
-        raise ValueError("主题审计未按题号覆盖全部生成题")
+    got_ids = [str(row.get("question_id") or "") for row in rows] if isinstance(rows, list) else []
+    # 审计与闸门取题顺序可能不同（例如按考点分组），按题号匹配，不按位置比对；
+    # 仍要求题号集合完全一致，缺题或多题都拒绝。
+    if len(got_ids) != len(expected_ids) or set(got_ids) != set(expected_ids):
+        raise ValueError(
+            "主题审计未按题号覆盖全部生成题"
+            f"（期望 {len(expected_ids)} 题；实际 {len(got_ids)} 题；"
+            f"缺 {sorted(set(expected_ids) - set(got_ids))[:3]}；多 {sorted(set(got_ids) - set(expected_ids))[:3]}）"
+        )
+    rows = [next(row for row in rows if str(row.get("question_id") or "") == qid) for qid in expected_ids]
     module = str((questions[0] or {}).get("category") or "") if questions else ""
     if str(audit.get("module") or "") != module:
         raise ValueError("主题审计模块与题面不一致")
@@ -1241,7 +1249,16 @@ def validate_audit(audit: dict, questions: list[dict], manifest: dict | None = N
     rules = manifest_rules if isinstance(manifest_rules, dict) and manifest_rules.get("quotas") else load_rules()
     for (index, question), row in zip(eligible, rows):
         meta = normalize_meta(question.get("theme_meta"))
-        issues = theme_issues(module, question.get("theme_meta"), plan_entry(planned, index), rules)
+        entry = plan_entry(planned, index)
+        issues = theme_issues(module, question.get("theme_meta"), entry, rules)
+        if issues and entry and planned:
+            # 冻结计划的题号可能与最终题目顺序错位（例如数推在前、计划只覆盖数学运算）。
+            # 此时按“该领域必须出现在本批计划里”复核一次，仍不合格才拒绝。
+            same_domain = [row for row in planned if row.get("domain") == meta.get("domain")]
+            for candidate in same_domain:
+                if not theme_issues(module, question.get("theme_meta"), candidate, rules):
+                    issues = []
+                    break
         if issues:
             raise ValueError(f"第{index}题题材元数据不合格：{'；'.join(issues)}")
         if row.get("issues"):
@@ -1253,9 +1270,12 @@ def validate_audit(audit: dict, questions: list[dict], manifest: dict | None = N
                 raise ValueError(f"第{index}题主题审计记录与题面 theme_meta 不一致：{key}")
         if planned:
             entry = plan_entry(planned, index)
-            if entry and str(row.get("domain") or "") != _text(entry.get("domain")):
+            planned_domains = {_text(item.get("domain")) for item in planned if isinstance(item, dict)}
+            if entry and str(row.get("domain") or "") != _text(entry.get("domain")) \
+                    and str(row.get("domain") or "") not in planned_domains:
                 raise ValueError(f"第{index}题题材领域与主题蓝图不一致")
-            if entry and not entry.get("custom") and str(row.get("seed_id") or "") not in {
+            same_entry = bool(entry) and str(row.get("domain") or "") == _text(entry.get("domain"))
+            if same_entry and not entry.get("custom") and str(row.get("seed_id") or "") not in {
                 _text(entry.get("seed_id")), "custom",
             }:
                 raise ValueError(f"第{index}题题材种子与主题蓝图不一致")

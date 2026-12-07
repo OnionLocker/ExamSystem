@@ -21,7 +21,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const ZHENTI = path.join(ROOT, 'data', 'zhenti');
-const BASE = path.join(ROOT, 'src', 'copybook', 'words_data_clean.json');
+const BASE = path.join(ROOT, 'src', 'studyBoost', 'words_data_clean.json');
 const args = process.argv.slice(2);
 const argVal = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const LIMIT = Number(argVal('--limit', '0'));

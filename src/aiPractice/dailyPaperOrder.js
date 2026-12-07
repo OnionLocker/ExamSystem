@@ -31,10 +31,11 @@ export function orderLikeGd2026(items) {
   }
   if (key === '判断推理'
     && items.filter(q => paperFamily(q) === '翻译推理').length === 1
-    && items.filter(q => paperFamily(q) === '削弱题型').length === 2) {
-    // The daily rotation replaces the second translation slot with weakening.
+    && items.filter(q => paperFamily(q) === '加强题型').length === 4) {
+    // 2026-11-09 及以前的日练把第二个翻译位换成削弱；这类旧卷按旧模板还原，
+    // 新模板（翻译2、加强3）直接按 pattern 排。
     const first = pattern.indexOf('翻译推理');
-    pattern = pattern.map((family, i) => family === '翻译推理' && i !== first ? '削弱题型' : family);
+    pattern = pattern.map((family, i) => (family === '翻译推理' && i !== first ? '加强题型' : family));
   }
   if (key === '言语理解与表达' && !items.some(q => paperFamily(q) === '词句理解题')) {
     // The daily rotation fills the word-and-sentence slot with a second ordering, detail or main-idea item.

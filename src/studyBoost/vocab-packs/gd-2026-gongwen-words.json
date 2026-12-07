@@ -1,0 +1,1058 @@
+{
+  "pack_id": "gd-2026-gongwen-words",
+  "generator": "Codex 教研整理（2026-11-06）",
+  "created_at": "2026-11-06",
+  "mode": "append",
+  "notes": "第二批：从 2026 年广东省政府工作报告、省“十五五”规划纲要、省高质量发展大会讲话及省政府办公厅、省直部门公开文件中提取的高频实词与固定表述。例句、设问与辨析为原创；每条的 publicSources 指向公开发布原文。",
+  "entries": [
+    {
+      "id": "gd2026:兜底",
+      "word": "兜底",
+      "wordType": "word",
+      "explanation": "为最困难、最基础的群体或环节提供最后一道保障，确保底线不失守。",
+      "usage": "侧重制度性的最终保障，常作“兜底性”定语；与“托底”近义，“托底”更强调把底线托住。",
+      "rivals": [
+        "托底",
+        "保底",
+        "保障"
+      ],
+      "examples": [
+        "越是经济下行压力加大，越要加强普惠性、基础性、兜底性民生建设。"
+      ],
+      "cloze": [
+        "社会保障体系要织密织牢，为困难群众的基本生活____。"
+      ],
+      "collocations": [
+        "兜底性民生建设",
+        "兜住底线",
+        "政策兜底"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:托底",
+      "word": "托底",
+      "wordType": "word",
+      "explanation": "把底线托住、防止跌落，多用于应急、价格、救助等容易失守的领域。",
+      "usage": "侧重“托住不让掉下去”，对象多为通信、价格、救助；“兜底”更强调制度层面的最终保障。",
+      "rivals": [
+        "兜底",
+        "保障",
+        "保底"
+      ],
+      "examples": [
+        "应急通信托底保障能力提升后，“断路、断网、断电”条件下的通信依然畅通。"
+      ],
+      "cloze": [
+        "面对极端天气，要提升应急通信的____保障和快速抢修能力。"
+      ],
+      "collocations": [
+        "托底保障",
+        "价格托底",
+        "托底线"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "现代化应急体系建设“十五五”规划（国发〔2026〕15号）",
+          "url": "https://www.gov.cn/zhengce/content/202606/content_7071451.htm",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:抓实",
+      "word": "抓实",
+      "wordType": "word",
+      "explanation": "把工作抓紧并落到实处，强调抓出实际结果。",
+      "usage": "与“抓细”常连用：“抓实”重结果落实，“抓细”重环节细致；“抓紧”重时间上的不松劲。",
+      "rivals": [
+        "抓细",
+        "抓紧",
+        "落实"
+      ],
+      "examples": [
+        "各级领导干部要真抓实干，把既定部署一项一项抓实。"
+      ],
+      "cloze": [
+        "任务已经明确，关键是以钉钉子精神一抓到底、____抓到位。"
+      ],
+      "collocations": [
+        "抓实抓细",
+        "抓实见效",
+        "抓在手上"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:抓细",
+      "word": "抓细",
+      "wordType": "word",
+      "explanation": "把工作抓到细处、抓到具体环节，不放过细节。",
+      "usage": "侧重环节和细节的精细化，常与“抓实”“抓小”并列；“抓实”侧重结果落地。",
+      "rivals": [
+        "抓实",
+        "抓小",
+        "落细"
+      ],
+      "examples": [
+        "健康中国建设要抓细抓好各项基础性、源头性工作。"
+      ],
+      "cloze": [
+        "基层治理千头万绪，只有把每一件小事____，才能把矛盾化解在萌芽状态。"
+      ],
+      "collocations": [
+        "抓细抓实",
+        "落细落小",
+        "抓细抓小"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "习近平在全国卫生与健康大会上的重要讲话（2026年10月12日至13日）",
+          "url": "https://www.gov.cn/yaowen/liebiao/202610/content_7083088.htm",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:提质",
+      "word": "提质",
+      "wordType": "word",
+      "explanation": "提高质量，使发展、服务或产品在品质上台阶。",
+      "usage": "侧重质量提升，常与“增效”“扩容”“升级”并列，不直接表示数量增加。",
+      "rivals": [
+        "增效",
+        "扩容",
+        "升级"
+      ],
+      "examples": [
+        "两业协同发展，推动产业发展提质增效，形成供需平衡的现代化产业体系。"
+      ],
+      "cloze": [
+        "消费市场既要扩规模，更要在____升级上下功夫。"
+      ],
+      "collocations": [
+        "提质增效",
+        "扩容提质",
+        "提质升级"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:增效",
+      "word": "增效",
+      "wordType": "word",
+      "explanation": "提高效率、增加效益，使投入产出比更优。",
+      "usage": "侧重效率和效益，常与“提质”连用；“提质”侧重质量本身。",
+      "rivals": [
+        "提质",
+        "提效",
+        "增益"
+      ],
+      "examples": [
+        "农业社会化服务要促进良田良种良机良法集成增效。"
+      ],
+      "cloze": [
+        "数字化转型不能只堆设备，更要让数据在降本____中真正发挥作用。"
+      ],
+      "collocations": [
+        "提质增效",
+        "降本增效",
+        "集成增效"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:扩容",
+      "word": "扩容",
+      "wordType": "word",
+      "explanation": "扩大规模、容量或覆盖范围。",
+      "usage": "侧重数量、规模、容量的扩大，常与“提质”对举，形成“扩容提质”的固定搭配。",
+      "rivals": [
+        "提质",
+        "扩量",
+        "扩容提质"
+      ],
+      "examples": [
+        "广东推动商品消费扩容提质升级，加快培育新型消费。"
+      ],
+      "cloze": [
+        "优质教育资源要合理____，让更多孩子在家门口上好学。"
+      ],
+      "collocations": [
+        "扩容提质",
+        "扩容升级",
+        "市场扩容"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:下沉",
+      "word": "下沉",
+      "wordType": "word",
+      "explanation": "重心向下、向基层延伸，或资源、权力向低层级转移。",
+      "usage": "侧重重心下移，对象常为资源、财力、服务、市场；“下移”更中性、使用范围更窄。",
+      "rivals": [
+        "下移",
+        "上浮",
+        "下沉赋能"
+      ],
+      "examples": [
+        "广东优化调整省与市县共享收入分成比例，有效推动财力下沉。"
+      ],
+      "cloze": [
+        "要让优质医疗资源真正____到县镇村，方便群众就近就医。"
+      ],
+      "collocations": [
+        "财力下沉",
+        "资源下沉",
+        "下沉市场"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:闭环",
+      "word": "闭环",
+      "wordType": "word",
+      "explanation": "各环节首尾相接、形成完整回路，可跟踪、可追溯。",
+      "usage": "强调环节完整、有始有终；“贯通”强调打通阻隔、全线连通，两者常搭配使用。",
+      "rivals": [
+        "贯通",
+        "衔接",
+        "全链条"
+      ],
+      "examples": [
+        "通过灾害调查评估、问题整改、追责问责形成闭环管理。"
+      ],
+      "cloze": [
+        "监督不能一阵风，要形成发现问题、整改落实、跟踪问效的____。"
+      ],
+      "collocations": [
+        "闭环管理",
+        "闭环服务",
+        "形成闭环"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "广东省紧密型县域医疗卫生共同体高质量发展行动方案（2026—2028年）（粤办函〔2026〕297号）",
+          "url": "https://www.gd.gov.cn/zwgk/wjk/qbwj/ybh/content/post_4971251.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:贯通",
+      "word": "贯通",
+      "wordType": "word",
+      "explanation": "全线连通、打通，使上下游或各环节不再阻隔。",
+      "usage": "侧重打通阻隔、连成一体；“闭环”侧重形成回路、可追溯。",
+      "rivals": [
+        "闭环",
+        "打通",
+        "衔接"
+      ],
+      "examples": [
+        "支持龙头企业组建产业联盟，贯通上下游，联动大中小。"
+      ],
+      "cloze": [
+        "科技成果转化要打通前端研发、中端熟化、后端应用，实现一体____。"
+      ],
+      "collocations": [
+        "贯通上下游",
+        "一体贯通",
+        "贯通全域"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:锚定",
+      "word": "锚定",
+      "wordType": "word",
+      "explanation": "牢牢锁定目标、方向，不偏离、不松劲。",
+      "usage": "多用于目标、定位，带有“咬定目标不放松”的意味；“锁定”更中性，只表示确定。",
+      "rivals": [
+        "锁定",
+        "聚焦",
+        "对标"
+      ],
+      "examples": [
+        "广东锚定走在前列的总目标，激活改革、开放、创新三大动力。"
+      ],
+      "cloze": [
+        "新的一年，全省要____高质量发展首要任务，一张蓝图绘到底。"
+      ],
+      "collocations": [
+        "锚定目标",
+        "锚定方向",
+        "锚定总目标"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:精准",
+      "word": "精准",
+      "wordType": "word",
+      "explanation": "精确、准确，指向明确、施策对路。",
+      "usage": "侧重“准”，常与“施策、滴灌、匹配、指导”搭配；“精细”侧重“细”，指管理颗粒度小。",
+      "rivals": [
+        "精细",
+        "精确",
+        "精准施策"
+      ],
+      "examples": [
+        "供给端精准匹配需求端，使生产、分配、流通、消费各环节有机衔接。"
+      ],
+      "cloze": [
+        "惠企政策不能大水漫灌，要____滴灌到最需要的企业。"
+      ],
+      "collocations": [
+        "精准施策",
+        "精准滴灌",
+        "精准匹配"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:牵引",
+      "word": "牵引",
+      "wordType": "word",
+      "explanation": "带动、拉动，像牵引绳一样引导方向和资源。",
+      "usage": "侧重方向性带动，常与“战略需求”“制造业”搭配；“撬动”侧重以小博大、以少量投入带动更多资源。",
+      "rivals": [
+        "撬动",
+        "带动",
+        "引领"
+      ],
+      "examples": [
+        "要以制造业之强牵引服务业之优，以服务业之优增进制造业之强。"
+      ],
+      "cloze": [
+        "高校学科设置要更好对接国家战略需求，发挥战略____作用。"
+      ],
+      "collocations": [
+        "战略牵引",
+        "需求牵引",
+        "牵引带动"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:撬动",
+      "word": "撬动",
+      "wordType": "word",
+      "explanation": "用较小的力量或投入带动更大的资源、效应。",
+      "usage": "常与资金、投资、杠杆搭配，强调“以小带大”；“牵引”侧重方向性带动。",
+      "rivals": [
+        "牵引",
+        "带动",
+        "撬动作用"
+      ],
+      "examples": [
+        "更好发挥政府投资的引导撬动作用，带动社会资本参与。"
+      ],
+      "cloze": [
+        "一笔专项资金，通过贴息方式____了数倍社会投资。"
+      ],
+      "collocations": [
+        "撬动作用",
+        "撬动资金",
+        "杠杆撬动"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "广东省国民经济和社会发展第十五个五年规划纲要（粤府〔2026〕24号）",
+          "url": "https://www.gdlgb.gov.cn/xwdt/gdxw5/content/post_107439.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:重塑",
+      "word": "重塑",
+      "wordType": "word",
+      "explanation": "重新塑造，使原有形态、格局发生根本改变。",
+      "usage": "侧重形态、格局的整体改变；“重构”侧重结构关系的重新组织，二者常连用。",
+      "rivals": [
+        "重构",
+        "再造",
+        "改变"
+      ],
+      "examples": [
+        "人工智能正在重塑生产生活范式，深刻改变产业形态。"
+      ],
+      "cloze": [
+        "新消费场景不断涌现，正在____人们的消费习惯。"
+      ],
+      "collocations": [
+        "重塑格局",
+        "重塑优势",
+        "重塑形态"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "广东省国民经济和社会发展第十五个五年规划纲要（粤府〔2026〕24号）",
+          "url": "https://www.gdlgb.gov.cn/xwdt/gdxw5/content/post_107439.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:重构",
+      "word": "重构",
+      "wordType": "word",
+      "explanation": "重新构建结构、关系或体系。",
+      "usage": "侧重结构、关系的重新组织，多用于产业、体系、流程；“重塑”侧重形态与格局。",
+      "rivals": [
+        "重塑",
+        "重组",
+        "再造"
+      ],
+      "examples": [
+        "广州加快重构产业发展新优势，深圳建设好新时代经济特区。"
+      ],
+      "cloze": [
+        "面对全球产业链调整，广东正加快____产业链供应链布局。"
+      ],
+      "collocations": [
+        "重构优势",
+        "重构体系",
+        "产业重构"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:协同",
+      "word": "协同",
+      "wordType": "word",
+      "explanation": "各方配合、协调一致地行动。",
+      "usage": "侧重配合关系，常作“协同发展”“协同育人”；“联动”侧重彼此带动、连锁反应。",
+      "rivals": [
+        "联动",
+        "协调",
+        "协同发展"
+      ],
+      "examples": [
+        "积极推动科技创新与科学普及协同发展。"
+      ],
+      "cloze": [
+        "粤港澳三地要在规则衔接、机制对接上加强____。"
+      ],
+      "collocations": [
+        "协同发展",
+        "协同育人",
+        "区域协同"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "广东省全民科学素质行动规划纲要实施方案（2026—2030年）",
+          "url": "https://www.gd.gov.cn/zwgk/wjk/qbwj/yf/content/post_4959566.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:联动",
+      "word": "联动",
+      "wordType": "word",
+      "explanation": "相互关联、彼此带动，一方变化引起另一方变化。",
+      "usage": "侧重双向带动、连锁反应，常作“联动发展”“五外联动”；“协同”侧重配合一致。",
+      "rivals": [
+        "协同",
+        "联动发展",
+        "互动"
+      ],
+      "examples": [
+        "广东抓好“五外联动”，稳步推进制度型开放。"
+      ],
+      "cloze": [
+        "广州、深圳要深化双城____，形成战略协同效应。"
+      ],
+      "collocations": [
+        "联动发展",
+        "双城联动",
+        "上下联动"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:攻坚",
+      "word": "攻坚",
+      "wordType": "word",
+      "explanation": "集中力量攻克难点、啃硬骨头。",
+      "usage": "侧重攻克难题，对象多为关键核心技术、脱贫、改革难点；“发力”侧重投入力量、加大力度，不必然有难点。",
+      "rivals": [
+        "发力",
+        "克难",
+        "攻关"
+      ],
+      "examples": [
+        "在关键材料、关键元器件、关键设备等领域聚力攻坚。"
+      ],
+      "cloze": [
+        "关键核心技术要不来、买不来，必须靠集中力量____。"
+      ],
+      "collocations": [
+        "攻坚克难",
+        "聚力攻坚",
+        "攻坚战"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "黄坤明在广东省高质量发展大会上的讲话实录（2026年2月24日）",
+          "url": "https://www.gd.gov.cn/gdywdt/gdyw/content/post_4859054.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:发力",
+      "word": "发力",
+      "wordType": "word",
+      "explanation": "集中力量、加大力度推进某项工作。",
+      "usage": "侧重力量投入和推进强度，常与“全面”“持续”“精准”搭配；“攻坚”侧重攻克难点。",
+      "rivals": [
+        "攻坚",
+        "加力",
+        "聚力"
+      ],
+      "examples": [
+        "“十五五”时期是夯实基础、全面发力的关键时期。"
+      ],
+      "cloze": [
+        "扩内需、稳外贸，需要政策在供给和需求两端同时____。"
+      ],
+      "collocations": [
+        "全面发力",
+        "精准发力",
+        "持续发力"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:落地",
+      "word": "落地",
+      "wordType": "word",
+      "explanation": "政策、项目、措施从纸面落到实际，真正实施到位。",
+      "usage": "侧重从部署到实施的过程；“见效”侧重已经产生效果，二者常连用为“落地见效”。",
+      "rivals": [
+        "见效",
+        "落实",
+        "落地见效"
+      ],
+      "examples": [
+        "吸引全球知名科技服务机构、更多科技服务业态落地发展。"
+      ],
+      "cloze": [
+        "好政策不能停在文件里，要打通最后一公里，确保____生根。"
+      ],
+      "collocations": [
+        "落地见效",
+        "落地生根",
+        "项目落地"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "广东省加快推进科技服务业高质量发展的若干措施",
+          "url": "https://gdstc.gd.gov.cn/zwgk_n/tzgg/content/post_4966536.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:见效",
+      "word": "见效",
+      "wordType": "word",
+      "explanation": "产生效果、见到成效。",
+      "usage": "侧重结果已经显现；“落地”侧重实施过程，二者常搭配为“落地见效”。",
+      "rivals": [
+        "落地",
+        "奏效",
+        "成效"
+      ],
+      "examples": [
+        "湾区标准、湾区认证等落地见效，198项高频政务服务事项实现跨境通办。"
+      ],
+      "cloze": [
+        "改革举措要看长远，不能指望立竿见影、短期____。"
+      ],
+      "collocations": [
+        "落地见效",
+        "见效快",
+        "初见见效"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:韧劲",
+      "word": "韧劲",
+      "wordType": "word",
+      "explanation": "坚韧不拔、持久用力的劲头。",
+      "usage": "侧重意志品质和持久力，常与“冲劲、干劲、拼劲”并列；“韧性”侧重承受冲击和恢复的能力。",
+      "rivals": [
+        "韧性",
+        "干劲",
+        "拼劲"
+      ],
+      "examples": [
+        "广东干部群众振奋起冲劲、干劲、拼劲、韧劲，坚持永争第一。"
+      ],
+      "cloze": [
+        "面对外部环境变化，广东经济展现出强大的____和活力。"
+      ],
+      "collocations": [
+        "有韧劲",
+        "韧劲十足",
+        "发展韧劲"
+      ],
+      "category": "广东公文高频实词",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "十五运会和残特奥会广东赛区暨广东代表团总结大会（2026年1月6日）",
+          "url": "https://www.gdjct.gd.gov.cn/ttxw/content/post_208737.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:稳中求进",
+      "word": "稳中求进",
+      "wordType": "collocation",
+      "explanation": "在保持稳定的前提下争取进步，是经济工作的总基调。",
+      "usage": "常作“工作总基调”，强调“稳”是前提、“进”是方向；与“以进促稳”互为补充。",
+      "rivals": [
+        "以进促稳",
+        "稳中向好",
+        "稳扎稳打"
+      ],
+      "examples": [
+        "广东坚持稳中求进工作总基调，推动经济实现质的有效提升和量的合理增长。"
+      ],
+      "cloze": [
+        "做好全年经济工作，要坚持____工作总基调，既稳住基本盘，又培育新动能。"
+      ],
+      "collocations": [
+        "稳中求进工作总基调",
+        "稳中求进、以进促稳"
+      ],
+      "category": "广东公文高频固定表述",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:量力而行",
+      "word": "量力而行",
+      "wordType": "collocation",
+      "explanation": "按照自身力量的大小行事，不勉强、不冒进。",
+      "usage": "强调尊重实际、把握限度，常与“尽力而为”连用，构成民生工作的辩证表述。",
+      "rivals": [
+        "尽力而为",
+        "实事求是",
+        "量入为出"
+      ],
+      "examples": [
+        "保障和改善民生要坚持尽力而为、量力而行。"
+      ],
+      "cloze": [
+        "上项目要____，不能脱离财力铺摊子。"
+      ],
+      "collocations": [
+        "尽力而为、量力而行",
+        "量力而行、尽力而为"
+      ],
+      "category": "广东公文高频固定表述",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:尽力而为",
+      "word": "尽力而为",
+      "wordType": "collocation",
+      "explanation": "尽最大努力去做，强调主观上全力以赴。",
+      "usage": "与“量力而行”对举：前者讲态度和力度，后者讲限度和可持续。",
+      "rivals": [
+        "量力而行",
+        "全力以赴",
+        "尽心尽力"
+      ],
+      "examples": [
+        "民生建设要坚持尽力而为、量力而行，把好事办好、实事办实。"
+      ],
+      "cloze": [
+        "对群众急难愁盼，要____、能办即办，同时把握好可持续的边界。"
+      ],
+      "collocations": [
+        "尽力而为、量力而行",
+        "尽力而为地办好"
+      ],
+      "category": "广东公文高频固定表述",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    },
+    {
+      "id": "gd2026:真抓实干",
+      "word": "真抓实干",
+      "wordType": "collocation",
+      "explanation": "实实在在地抓、踏踏实实地干，强调作风务实、务求实效。",
+      "usage": "常与“埋头苦干”“担当作为”并列，多用于干部作风语境；“苦干实干”偏重吃苦耐劳。",
+      "rivals": [
+        "埋头苦干",
+        "担当作为",
+        "务实笃行"
+      ],
+      "examples": [
+        "全省真抓实干、埋头苦干，奋力推动高质量发展不断取得丰硕成果。"
+      ],
+      "cloze": [
+        "蓝图已经绘就，接下来要____，把各项部署落到实处。"
+      ],
+      "collocations": [
+        "真抓实干、埋头苦干",
+        "真抓实干见实效"
+      ],
+      "category": "广东公文高频固定表述",
+      "source": "2026年广东公文高频用词整理",
+      "exampleSource": "原创例句",
+      "quizKinds": [
+        "meaning",
+        "reverse",
+        "cloze",
+        "usage"
+      ],
+      "publicSources": [
+        {
+          "title": "2026年广东省政府工作报告",
+          "url": "https://www.gdjr.gov.cn/gdjr/jrzx/gzdt/content/post_40867.html",
+          "kind": "出处原文"
+        }
+      ]
+    }
+  ]
+}

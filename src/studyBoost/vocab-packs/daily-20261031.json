@@ -60,33 +60,6 @@
       "exampleSource": "原创例句"
     },
     {
-      "id": "daily-20261031:创牌超越代工",
-      "word": "创牌超越代工",
-      "wordType": "collocation",
-      "explanation": "以自主品牌与附加值提升取代单纯代工生产、依赖低价接单的路径。",
-      "usage": "产业升级／品牌建设／外贸转型对策。",
-      "examples": [
-        "从接单代工到创牌超越代工，镇里的灯具厂才有议价权。"
-      ],
-      "rivals": [
-        "低价代工",
-        "贴牌依赖",
-        "放弃制造空谈品牌"
-      ],
-      "cloze": [
-        "以“____”超越“代工”，以“价值创新”代替“低价竞争”。"
-      ],
-      "source": "每日读报 2026-10-31：从广交会看中国气派",
-      "publicSources": [
-        {
-          "title": "从广交会看中国气派（人民观点）",
-          "url": "https://paper.people.com.cn/rmrb/pc/content/202610/30/content_30188493.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
       "id": "daily-20261031:价值创新",
       "word": "价值创新",
       "wordType": "collocation",
@@ -102,33 +75,6 @@
       ],
       "cloze": [
         "以“创牌”超越“代工”，以“____”代替“低价竞争”。"
-      ],
-      "source": "每日读报 2026-10-31：从广交会看中国气派",
-      "publicSources": [
-        {
-          "title": "从广交会看中国气派（人民观点）",
-          "url": "https://paper.people.com.cn/rmrb/pc/content/202610/30/content_30188493.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261031:全产业链供给能力",
-      "word": "全产业链供给能力",
-      "wordType": "collocation",
-      "explanation": "展品背后贯通芯片、算法、制造、运维等环节的体系化供给能力。",
-      "usage": "现代化产业体系／制造业当家。",
-      "examples": [
-        "客商要的不只是样机，更是全产业链供给能力。"
-      ],
-      "rivals": [
-        "单品摆样",
-        "环节断裂",
-        "只会组装"
-      ],
-      "cloze": [
-        "如今的展台，展示的已不只是一种产品，而是____。"
       ],
       "source": "每日读报 2026-10-31：从广交会看中国气派",
       "publicSources": [
@@ -291,60 +237,6 @@
       ],
       "cloze": [
         "广交会____，架起了商贸枢纽，解答了“我们在哪里做成生意”的问题。"
-      ],
-      "source": "每日读报 2026-10-31：奏响广东联通世界“三重奏”",
-      "publicSources": [
-        {
-          "title": "奏响广东联通世界“三重奏”",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/29/content_10184696.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261031:天下货行广东",
-      "word": "天下货行广东",
-      "wordType": "collocation",
-      "explanation": "亚太等商品顺畅进入广东、充实供给并倒逼产业升级的双向开放态势。",
-      "usage": "双向开放／供给优化／APEC合作。",
-      "examples": [
-        "天下货行广东，丰富了餐桌，也倒逼本地农业提质。"
-      ],
-      "rivals": [
-        "只出不进",
-        "只进不出",
-        "贸易壁垒高筑"
-      ],
-      "cloze": [
-        "APEC____，拓展了制度通道，解答了“我们如何持续更好地合作”的问题。"
-      ],
-      "source": "每日读报 2026-10-31：奏响广东联通世界“三重奏”",
-      "publicSources": [
-        {
-          "title": "奏响广东联通世界“三重奏”",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/29/content_10184696.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261031:换了赛道、变了气质",
-      "word": "换了赛道、变了气质",
-      "wordType": "collocation",
-      "explanation": "广货由价格与批量优势转向创新、智能、绿色、品牌优势的升级表述。",
-      "usage": "产业转型／新质生产力／广货升级。",
-      "examples": [
-        "传统玩具厂换了赛道、变了气质，靠智能硬件重新出海。"
-      ],
-      "rivals": [
-        "原地踏步",
-        "只换包装",
-        "放弃制造"
-      ],
-      "cloze": [
-        "今天的广货已经____——正从单纯价格优势向创新优势、智能优势、绿色优势、品牌优势全面升级。"
       ],
       "source": "每日读报 2026-10-31：奏响广东联通世界“三重奏”",
       "publicSources": [

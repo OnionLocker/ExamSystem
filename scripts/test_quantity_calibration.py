@@ -4,8 +4,11 @@ import contextlib
 import io
 import sys
 import json
+from pathlib import Path
 from unittest.mock import patch
+import dsh_kit
 import quiz_lite
+import quiz_quantity
 from test_quiz_lite import FakeModel, blind_ok, examiner_ok, question
 from quiz_quantity import CALIBRATION_POLICY, TRAINING_POLICY, STEM_POLICY, analysis_math_issues, training_slots, reference_for, reference_questions, quantity_review_issues, quantity_stem_issues, writer_prompt
 import test_quantity_auto_gate as legacy
@@ -92,7 +95,31 @@ class QuantityCalibration(unittest.TestCase):
         prompt = writer_prompt(run, [], [], {})
         self.assertIn('删除后不影响理解、条件或答案的背景句', prompt)
         self.assertIn('shortest_solution', prompt)
-        self.assertIn('mid目标允许实际easy或mid', prompt)
+        self.assertIn('整卷档位数量用于报告，不触发追档重写', prompt)
+
+    def test_quantity_kit_delivers_shared_rules_and_hard_evidence_fields(self):
+        slots = [{**self.slot, 'difficulty': tier} for tier in ('hard', 'mid')]
+        questions = [{**question(i), 'external_id': f'kit_{i:02d}'} for i in (1, 2)]
+        kit = dsh_kit.build_kit(
+            self.fixture.directory / 'kit',
+            {'module': '数量关系', 'batch_id': 'kit', 'slots': slots},
+            slots, questions, [{'claims': []}, {'claims': []}], questions, {}, False)
+        hard_fields = {'insight', 'steps', 'classes', 'extra_unknowns'}
+        for task in kit['tasks']:
+            prompt = Path(task['prompt']).read_text()
+            payload = json.loads(Path(task['input']).read_text())
+            if task['role'] == 'blind':
+                self.assertIn(quiz_quantity.BLIND, prompt)
+                self.assertNotIn(quiz_quantity.REVIEW_CHECK, prompt)
+                for row in payload['questions']:
+                    self.assertTrue({'answer', 'analysis', 'declared_difficulty'}.isdisjoint(row))
+            else:
+                self.assertIn(quiz_quantity.REVIEW_CHECK, prompt)
+                rows = json.loads(Path(task['template']).read_text())['questions']
+                self.assertTrue(hard_fields.issubset(rows[0]['quantity_check']))
+                self.assertTrue(hard_fields.isdisjoint(rows[1]['quantity_check']))
+            for old_rule in ('90~110', '低于 60 字', '须有两个相互制约', '任何一位审核认为hard'):
+                self.assertNotIn(old_rule, prompt)
 
     def use_training(self):
         self.fixture.manifest['generation']['exam_difficulty_policy'] = TRAINING_POLICY

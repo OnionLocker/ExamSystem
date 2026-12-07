@@ -14,11 +14,11 @@
 //   - 横竖屏切换 / 内容重排后还能贴着题目走；
 //   - 撤销就是 pop 一笔，不用记快照。
 
-import { useCallback, useEffect, useRef } from 'react';
-import { directTouchPoints, scrollHostBy, scrollHostUnderPoints } from './scrollHost.js';
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
+import { directTouchPoints, scrollHost, scrollHostBy, scrollHostUnderPoints } from './scrollHost.js';
 import {
   DEFAULT_PEN_MAX_W, DEFAULT_PEN_MIN_W, HL_COLOR,
-  canvasScale, clearCanvas, paintStroke, penDot, penSegment, penStyle,
+  canvasScale, canvasWindow, clearCanvas, paintStroke, penDot, penSegment, penStyle,
 } from './ink.js';
 
 // "这台设备在用 Pencil" 记在本地：组件重挂载、页面刷新之后还得算数，
@@ -67,6 +67,9 @@ const DraftLayer = ({
   surface,
   penMinW = DEFAULT_PEN_MIN_W,
   penMaxW = DEFAULT_PEN_MAX_W,
+  strokeWidth,
+  highlighterColor = HL_COLOR,
+  viewportOnly = false,
 }) => {
   const canvasRef = useRef(null);
   const ctxRef = useRef(null);
@@ -74,11 +77,12 @@ const DraftLayer = ({
   // 收笔时再落到底层。底层不用跟着每个点清屏重画。
   const inkRef = useRef(null);
   const inkCtxRef = useRef(null);
-  const sizeRef = useRef({ w: 0, h: 0 });
+  const sizeRef = useRef({ w: 0, h: 0, top: 0 });
   const rectRef = useRef(null);
   const liveRef = useRef(null);
   const lastPenAtRef = useRef(0);
   const lastEndRef = useRef(null);
+  useEffect(() => { lastEndRef.current = null; }, [tool, color, strokeWidth, highlighterColor]);
   // Apple Pencil 一出现，手指就不再落墨。两指滚动另走触摸事件。
   const penSeenRef = useRef(loadPenSeen());
 
@@ -145,53 +149,89 @@ const DraftLayer = ({
     }
     ctx.save();
     penStyle(ctx, live.c);
-    if (live.pts.length === 1) penDot(ctx, live.pts[0], w, penMinW, penMaxW);
-    for (let k = 0; k < live.pts.length - 1; k += 1) penSegment(ctx, live.pts, k, w, penMinW, penMaxW);
+    if (live.pts.length === 1) penDot(ctx, live.pts[0], w, live.minW ?? penMinW, live.maxW ?? penMaxW);
+    for (let k = 0; k < live.pts.length - 1; k += 1) penSegment(ctx, live.pts, k, w, live.minW ?? penMinW, live.maxW ?? penMaxW);
     ctx.restore();
   };
+  const redrawLive = useEffectEvent(renderLive);
 
   useEffect(() => {
     redrawRef.current = redraw;
   }, [redraw]);
 
-  // 尺寸跟随容器：iPad 是 2x 屏，位图不乘 DPR 线条会发虚
+  // 长聊天只栅格化当前可见纸面，坐标仍按整张纸计算，避免整页缩图后再放大。
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const paper = canvas.parentElement;
 
     const fit = () => {
-      const w = canvas.offsetWidth;
-      const h = canvas.offsetHeight;
-      if (!w || !h) return;
+      const w = viewportOnly ? paper.clientWidth : canvas.offsetWidth;
+      const paperHeight = paper.offsetHeight;
+      if (!w || !paperHeight) return;
+      const host = viewportOnly ? scrollHost(canvas) : null;
+      const clip = host?.getBoundingClientRect();
+      const rect = paper.getBoundingClientRect();
+      const { top, height: h } = viewportOnly
+        ? canvasWindow(rect.top, paperHeight, Math.max(0, clip ? clip.top + host.clientTop : 0),
+          Math.min(window.innerHeight, clip ? clip.top + host.clientTop + host.clientHeight : window.innerHeight))
+        : { top: 0, height: canvas.offsetHeight };
+      if (!h) return;
+      if (viewportOnly) {
+        for (const layer of [canvas, inkRef.current]) {
+          layer.style.top = `${top}px`;
+          layer.style.height = `${h}px`;
+          layer.style.bottom = 'auto';
+        }
+        if (liveRef.current) rectRef.current = rect;
+      }
       const dpr = canvasScale(w, h, window.devicePixelRatio || 1);
       const nextW = Math.round(w * dpr);
       const nextH = Math.round(h * dpr);
-      sizeRef.current = { w, h };
-      if (canvas.width === nextW && canvas.height === nextH) return;
-      canvas.width = nextW;
-      canvas.height = nextH;
+      const previous = sizeRef.current;
+      sizeRef.current = { w, h, top };
+      if (canvas.width === nextW && canvas.height === nextH && previous.top === top && previous.w === w) return;
+      if (canvas.width !== nextW) canvas.width = nextW;
+      if (canvas.height !== nextH) canvas.height = nextH;
       const ctx = canvas.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, -top * dpr);
       ctxRef.current = ctx;
       const ink = inkRef.current;
       if (ink) {
-        ink.width = nextW;
-        ink.height = nextH;
+        if (ink.width !== nextW) ink.width = nextW;
+        if (ink.height !== nextH) ink.height = nextH;
         // desynchronized：支持的浏览器跳过合成队列直接上屏，笔尖延迟少一帧（Safari 会忽略）
         const inkCtx = ink.getContext('2d', { desynchronized: true });
-        inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        inkCtx.setTransform(dpr, 0, 0, dpr, 0, -top * dpr);
         inkCtxRef.current = inkCtx;
       }
       redrawRef.current();
+      redrawLive();
     };
 
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(canvas);
-    return () => ro.disconnect();
+    let frame = 0;
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; fit(); });
+    };
+    const ro = new ResizeObserver(schedule);
+    ro.observe(viewportOnly ? paper : canvas);
+    if (viewportOnly) {
+      ro.observe(paper.parentElement);
+      const host = scrollHost(canvas);
+      if (host) ro.observe(host);
+      document.addEventListener('scroll', schedule, { capture: true, passive: true });
+      window.addEventListener('resize', schedule);
+    }
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+    };
     // 只在挂载时装一次：redraw 的身份每提交一笔就变，跟着它走的话
     // 每写一笔都要拆装一次 ResizeObserver，白花销。重绘改走 ref 取最新的。
-  }, []);
+  }, [viewportOnly]);
 
   // 刚提交的那一笔是边写边落在画布上的，画面已经是对的，没必要清屏重来一遍 ——
   // 而那次重绘偏偏发生在用户已经起下一笔的时刻，纯属添乱。撤销、清空、换题
@@ -241,6 +281,14 @@ const DraftLayer = ({
     }
     if (live) onStrokeEnd?.(live);
   };
+
+  const finishPendingStroke = useEffectEvent(() => {
+    if (liveRef.current) endStroke();
+  });
+  useEffect(() => {
+    if (!active) finishPendingStroke();
+    return () => finishPendingStroke();
+  }, [active]);
 
   // iPadOS 的「随手写」(Scribble) 会在系统层截走快速连续的 Pencil 落笔事件。
   // touchmove 上非被动的 preventDefault 才能把笔画留在页面里。两指滚动也挂在这组
@@ -327,7 +375,8 @@ const DraftLayer = ({
 
   // 画布位置在落笔时量一次：写字过程中页面不会动，每个采样点都量会逼浏览器同步排版
   const pointOf = (e) => {
-    const rect = rectRef.current || canvasRef.current.getBoundingClientRect();
+    const origin = viewportOnly ? canvasRef.current.parentElement : canvasRef.current;
+    const rect = rectRef.current || origin.getBoundingClientRect();
     const w = rect.width || 1;
     return [(e.clientX - rect.left) / w, (e.clientY - rect.top) / w, Number(pressureOf(e).toFixed(2))];
   };
@@ -341,7 +390,7 @@ const DraftLayer = ({
     if (liveRef.current) endStroke();
     liveIdRef.current = e.pointerId;
     liveTsRef.current = e.timeStamp || 0;
-    rectRef.current = canvasRef.current.getBoundingClientRect();
+    rectRef.current = (viewportOnly ? canvasRef.current.parentElement : canvasRef.current).getBoundingClientRect();
 
     const kind = kindOf();
     const pt = pointOf(e);
@@ -352,7 +401,12 @@ const DraftLayer = ({
     const linked = bridge && prev && prev.k === kind
       && performance.now() - prev.t < BRIDGE_MS
       && Math.hypot((pt[0] - prev.pt[0]) * w, (pt[1] - prev.pt[1]) * w) < BRIDGE_PX;
-    liveRef.current = { k: kind, c: kind === 'hl' ? HL_COLOR : color, pts: linked ? [prev.pt, pt] : [pt] };
+    liveRef.current = {
+      k: kind, c: kind === 'hl' ? highlighterColor : color, pts: linked ? [prev.pt, pt] : [pt],
+      ...(strokeWidth == null ? {} : kind === 'pen'
+        ? { minW: strokeWidth * penMinW / penMaxW, maxW: strokeWidth }
+        : { width: strokeWidth }),
+    };
     // 单点也要留个墨点，不然轻点一下什么都没有
     if (kind === 'er') {
       const ctx = ctxRef.current;
@@ -403,7 +457,7 @@ const DraftLayer = ({
       if (!ctx) return;
       ctx.save();
       penStyle(ctx, live.c);
-      penSegment(ctx, live.pts, live.pts.length - 2, w, penMinW, penMaxW);
+      penSegment(ctx, live.pts, live.pts.length - 2, w, live.minW ?? penMinW, live.maxW ?? penMaxW);
       ctx.restore();
     }
   };
@@ -455,6 +509,7 @@ const DraftLayer = ({
     <>
     <canvas
       ref={canvasRef}
+      aria-label="草稿绘画区域"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

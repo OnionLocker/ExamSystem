@@ -103,7 +103,7 @@ try {
   assert.deepEqual(searchWords(' 高屋见甄 '), searchWords('高屋建瓴'));
   assert.equal(normalizeWordSearch('__proto__'), '__proto__');
   assert.equal(lookupWord('高屋见甄'), null, 'typo is not a vocabulary entry');
-  const baseWords = JSON.parse(readFileSync(new URL('../src/copybook/words_data_clean.json', import.meta.url)));
+  const baseWords = JSON.parse(readFileSync(new URL('../src/studyBoost/words_data_clean.json', import.meta.url)));
   for (const entry of foundation.entries) {
     const previous = baseWords.find(w => w.word === entry.word && w.usable !== false);
     if (previous) assert.equal(lookupWord(entry.word).id, previous.id, `${entry.word}: preserve existing history identity`);

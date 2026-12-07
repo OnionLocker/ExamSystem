@@ -3,6 +3,7 @@
 > 目的：把「出题流程本身的缺陷」与「出题人应该只做本职」讲清楚，供改进者在独立上下文里把流程改得更通用、少人工干预。
 > 来源：一次真实的 DSH 出题（判断推理 · 真假推理 10 题 + 原因解释 10 题）全程踩坑记录。
 > 2026-10-23 二次修订：按 `scripts/quiz_lite.py` 实测核对（临时库回归），修正首版中 B-1 / B-2 / B-5 的错误结论。
+> 2026-11-13命题质量更新：本文为踩坑与维护建议记录，不是全部已生效的验收规则。数量和文字逻辑的内容质量以 [冲刺规范](sprint-question-quality.md) 及对应模块文档为准；下文B-17的“hard必须跨段联立”建议已撤回，不用于新题命题或派审，不增加 `cross_stage_coupling` 字段。
 
 ---
 
@@ -60,6 +61,33 @@
 
 ## 2. 改进 backlog（待维护轨落地）
 
+### 2026-11-08：`--balance-options` 打乱后破坏数值选项单调（已落地）
+
+- **问题**：两套数量并行实测（`20261108_dsh_数量_pA01/pB01`，30 题）打乱前纯数值选项 0 题非单调，执行 `--balance-options` 后 **17 题非单调**（如 6/7/9/8、1358/5813/3581/8531）。这与 `dsh-quantity.md`「数值选项 A→D 要么升序要么降序」直接冲突：`local_issues` 实际不检查数值单调，闸门也不拦，考官只在 style 维度看，两套仍全量入库。
+- **根因**：`quiz_verbal.balance_answer_letters` 对任意单选按答案分布换位，没有「数值选项按大小定序后已无可打散空间」的概念；数量的答案分布本质上只能由写题时选值决定。
+- **落地动作**：`quiz_verbal.letters_movable` 对数量/资料的纯数值选项返回 False（新增 `_numeric_options`：无中文、含数字、只由数值/算式字符组成）。答案分布改为写题端按档位分配，规则写进 `dsh-quantity.md` 与 `agent-mode.md`。新增回归 `test_numeric_quantity_and_ziliao_options_are_never_reordered`，并改写原「数值选项也要摊平」的用例。
+- **验收标准**：数量批次入库后所有纯数值选项组单调；答案分布约束由写题端保证。
+- **验收结果**：A 套 15 题重跑 `--balance-options`，14 道数值题的答案与选项顺序全部未变、非单调题数 0；仅第 12 题（选项是「甲赤道仪/乙望远镜/丙导星相机/丁滤光片」文字）按预期换位。
+
+### 2026-11-08：无真题参照不再拦截整批规划（已落地）
+
+- **问题**：`daily_paper_scheduler.blueprint_of('数量关系', 2026-11-08)` 产出的 15 题蓝图含 `数量关系-数学运算-分段计算问题-@tiered-reverse` 扩展槽，`--plan-only` 0.4 秒报错「该考法缺少基础/常规中等真题参照」，整份蓝图不可用。
+- **根因**：`training_slots` 对所有槽位硬性要求同考点真题参照；但延伸考法（`EXTENSIONS`）定义上就是「近三年未考」，不可能配到同考点真题，数学运算又没有数字推理那样的同类回退，于是自我矛盾。用户 2026-11-08 明确：这里不需要硬性拦截。
+- **落地动作**：`training_slots` 在完全无参照时不再抛错，改为记 `reference_scope: 'none'` 并**原样保留**槽位 brief（brief 里已带知识点页示例）；`quantity_review_issues` 对 `reference_scope=none` 跳过 `reference_id` 比对与「参照为较难」检查，其余证据字段照常要求；`REVIEW_CHECK` 与 `dsh_kit` 的考官说明注明无参照时 `reference_id` 留空、`difficulty_comparison` 改写成相对知识点页动作与常规难度的增减。
+- **验收标准**：每日数量蓝图都能直接通过 `--plan-only`，不需要人工替换槽位。
+- **验收结果**：2026-11-08 原始蓝图（含 `分段计算-@tiered-reverse`）`--plan-only` 直接返回 `status=planned`、15 题，该槽 `reference_scope=none` 且 brief 未改写。回归：`test_math_operation_without_any_reference_is_planned_without_an_anchor`；另有 `test_missing_reference_still_fails_for_slots_that_never_declared_none` 保证没有该字段的冻结旧批次缺参照时仍报错，不静默放行。
+- **连带修掉的两处（同一次 5 题冒烟批次实测暴露）**：
+  - `quiz_lite.stamp()` 直接写 `reference_for(slot)['id']`，无参照时 `TypeError: 'NoneType' object is not subscriptable`，`--dsh-claims` 直接失败。改为无参照时 `gd_quantity_reference_id` 留空串（该字段只做簿记，闸门不校验，题材轮换里按假值跳过）。
+  - `quiz_quantity.analysis_math_issues()` 把被 `$…$` 切开的算式当成完整算式：`合计8+1+$\frac{1}{2}$=9.5` 被判成「0.5 实为却写 9.5」，假警报拦截派审。改为前一字符是运算符时跳过该段的结论比对，并加回归 `test_expression_split_by_math_markup_is_not_reported_as_a_mismatch`（同样的片段单独成句时仍抓错）。
+
+### 2026-11-08：每日蓝图的档位与考法实际难度不一致（已落地）
+
+- **问题**：同日蓝图把 `排列组合问题-@position-restriction`（参照广东2026-42）排在 easy，盲解官评 mid、考官评 easy，闸门按「easy 槽须两位都评 easy」退回该题，整批无法入库。
+- **根因**：档位直接继承参照真题的 `difficulty` 标签，而 2026-42 标为 easy 与实际动作不符——「预留必要间隔后压缩计数」属于两档口径里的「一个额外独立转换」，不是常规一步。
+- **落地动作**：`gd-quantity-sprint-reference.json` 把 2026-42 由 easy 改 mid，并在条目里加 `difficulty_note` 记录复评依据（同日实测题盲解 mid、考官 easy，按更严的一侧归档）。**没有放宽闸门**：easy 槽仍要求两位审核都评 easy，mid 槽仍允许实际 easy。
+- **验收标准**：档位与 brief 描述的解法负担不矛盾；不再出现「按 brief 写出来的题一定评 mid、却被塞进 easy 槽」的整批退回。
+- **验收结果**：改后该参照只进 mid 槽，mid 槽接受实际 easy，同类冲突不再复现；`test_quantity_calibration`、`test_quiz_verbal`、`test_quantity_auto_gate`、`test_daily_schedulers`、`test_quiz_lite`、`test_dsh_kit`、`test_daily_review_plan`、`test_number_sequence_style` 共 217 项全部通过。
+
 ### 2026-11-05：数量日练较难槽与新策略冲突（已落地）
 
 - **问题**：`daily-20261105-shuliangzt-a845c763d18b4458b6dc` 的数学运算第2、3题多轮盲解均评为mid，按hard槽拒收。修复前数字推理5题已签收、数学运算8题通过，整套未合并；第7题原先easy不符mid的内容问题已通过重出解决。
@@ -106,7 +134,7 @@
 - **改进动作**：提供 `--dsh-assemble`，读各子 agent 输出文件，按题号合并并做字段完整性检查。
 - **验收标准**：出题 agent 不再手写 review.json 结构。
 
-### B-7 【低】plan-only 与 import 之间变式权重漂移
+### B-7 【已落地 2026-11-10】plan-only 与 import 之间变式权重漂移
 
 - **问题**：变式分配还受近 30 天账本与近 90 天正确率加权；若两次调用之间有新批次入库或用户作答，同一蓝图可能分到不同变式，而闸门只核 `ok=true`，不比对变式名。
 - **改进动作**：review.json 可携带 plan 的 `kaofa_variant` 列表，导入时比对，不一致明确报"变式分配已变化，请重跑 --plan-only"。
@@ -119,6 +147,137 @@
 - **当前批兜底**：将首次计划的逐题 `tag/count/difficulty/kaofa_variant` 写成显式 blueprint，再用正式入口 `--plan-only` 核对考点、变式与题材蓝图逐题一致；用该 blueprint 重取 claims，确认与既有审核清单一致后预检及入库。未改题目、审核判断、系统代码或闸门。
 - **改进动作**：沿用 B-7，支持冻结并复用首次计划，发现漂移须明确报错。
 - **验收标准**：连续生成同考点多批时，前批入库不会静默改变后批已写题目的变式归属；显式 blueprint 能稳定重现原计划。
+- **落地（2026-11-10）**：`scripts/quiz_lite.py` 新增 `--plan-file`：`--dsh-claims / --dsh-check / --dsh-import` 传该参数时直接沿用 `plan.json` 的 `slots`（含每题 `kaofa_variant`）与 `theme_plan`，不再重算；同时校验 plan 的 `module` / `batch_id` 与本次调用一致。DSH 侧流程改为 `--plan-only > W/plan.json`，之后每次调用都带 `--plan-file W/plan.json`。实测同一套连跑两次，`slots+theme_plan` 指纹一致且与文件相同。
+
+### B-8 【已落地 2026-11-10】题材分配在 plan 与 claims 之间随历史漂移
+
+- **问题**：`themes.build_plan` 的候选池会剔除已用场景，每入库一套，后面各套的 `theme_plan` 整批变化；`--dsh-claims` 默认重建 plan，于是题按 A 题材写、闸门按 B 题材判（`domain`/`seed_id` 不一致），而题目内容本身没有问题。症状是整批 15 题同时报“主题领域/种子与整批蓝图不一致”。
+- **叠加问题**：多套并行时若只按 `(domain, scene)` 去重，仍会在入库被 `(domain, seed_id)` 判重拒绝——同一 seed 出现在两套里，后入库那套整题退回；只换场景文字救不了。
+- **落地**：① B-7 的 `--plan-file` 同时冻结 `theme_plan`，claims/check/import 三次调用看到同一份题材蓝图；② 多套预检按 `(domain, scene)` 与 `(domain, seed_id)` 双键去重；③ 撞车时只把该题换成同领域未用 `seed_id`（`plan.json` 与题目 `theme_meta.seed_id` 同步改），不动题干。
+- **验收标准**：12 套并行时 claims/check/import 的题材蓝图完全一致；跨套无 `(domain, seed)` 碰撞；不再出现整批题材不符。
+
+### B-9 【低】资料分析专项不支持跨主标签的 5 题自定义槽位
+
+- **问题**：用户给定“Q1 增量倍数 / Q2 基期 / Q3 双比重差 / Q4 隔年 / Q5 综合”这类 5 题结构时，
+  `ziliao_material_pipeline.py --tag` 只能锁一个主标签（同标签下题型轮转），`ziliao_agent_paper.py --blueprint`
+  只开放难度；整卷配额又要求平均类≥2 道，无法原样表达。
+- **当前批兜底**：用 `ziliao_dsh_paper.py` 的 `M0x-plan.json` 手工冻结 5 个槽位（kind/family/tag/brief/judge 字段），
+  再按 DSH 自写资料流程 `check --paper` → kit 双审 → `assemble` → `check --require-review` → `import`，
+  未改代码、未手跑闸门。批次 `20261110_dsh_ziliao_复合增长_01`（4 篇×5 题）。
+- **改进动作**：`ziliao_material_pipeline.py` 支持 `--slots @file`（5 个 kind/tag/brief），
+  或 `ziliao_agent_paper.py --blueprint` 开放 slots；专项标记的整卷配额按实际槽位校验。
+- **验收标准**：同一 5 题结构可经正式入口一次生成并入库，无需手写 plan。
+
+### B-10 【中】subagent 默认 cwd 在 SSH 工作区把绝对路径解析成本地盘符
+
+- **问题**：2026-11-11 四套数量并行时，`subagent` 不传 `cwd` 会把会话工作目录 `/home/ubuntu/ExamSystem`
+  解析成 `C:\home\ubuntu\ExamSystem`，子 agent 一启动就报 `working-directory: directory does not exist`，
+  套长派审直接失败。显式传 workspace 锚点路径（`C:\Users\<user>\.dsh\ssh-workspace-anchors\...`）后恢复。
+- **当前批兜底**：套长在派子 agent 时一律显式传 `cwd`，未改任何代码。
+- **改进动作**：`subagent` / `subagent_fork` 在 SSH 工作区按远端路径解析默认 cwd，或启动失败时回退到父级 cwd。
+- **验收标准**：不传 `cwd` 派出的子 agent 在 SSH 工作区能正常读写同一份远端文件。
+
+### B-11 【低】审核子 agent 输出 JSON 里未转义 LaTeX 反斜杠，assemble 解析失败
+
+- **问题**：盲解官写出的 `blind_g1.out.json` 含 `\cdots`、`\div` 等未加倍的反斜杠，`json.loads` 报
+  `Invalid \escape`，`dsh_kit.py assemble` 随之中断。数量/资料题解析里公式多，命中概率高。
+- **当前批兜底**：套长按“单反斜杠加倍”做纯格式修复后 assemble 通过，并逐条核对判定内容与该 agent 回传结论一致，
+  未改动任何结论。
+- **改进动作**：`dsh_kit.py assemble` 读入审核输出时容错（先按原文解析，失败则对孤立反斜杠加倍后重试），
+  修不动的再报错；或子 agent 输出模板里显式要求双反斜杠。
+- **验收标准**：含 `\frac`、`\cdots` 的审核输出可直接 assemble，无需人工修格式。
+
+### B-12 【中】整卷缺“easy 题量上限”守卫，mid 槽落 easy 会把整卷难度系统性拉低
+
+- **问题**：槽位级只校验“mid 槽允许 easy、easy 槽必须 easy”，没有整卷级守卫。
+  2026-11-11 四套 15 题数量卷设计配额 6~7 easy，落库实际 **9 / 10 / 9 / (p01 待定)** 道 easy：
+  p02 第 5、12、14 题与 p04 第 11、14 题申报 mid，两位审核都判 easy，按“中等槽如实保留、禁止为凑档位加条件”
+  只能放行，整卷 easy 占比因此从 40% 漂到 60%~73%。
+- **成因**：mid 槽的命题口径写成“一个额外独立条件”约束力不足，写题方容易写成单条件直算；
+  审核照实判 easy 是正确行为，问题在命题端与缺整卷守卫。
+- **改进动作**：① `--plan-only` 的 mid 槽 brief 明确写“须两个约束同时用上才可解，解析须说明第二个条件不可省”；
+  ② `--dsh-check` / import 增加整卷计数守卫：实际 easy 数超过蓝图 easy+1 时报 `too_easy`，由派单方决定补题而不是自动加条件。
+- **验收标准**：声明 6~7 easy 的 15 题卷，落库 easy 不超过 8；超出时预检阶段直接点名而不是入库后才发现。
+- **临时兜底已验证（2026-11-11 第三轮）**：不强改代码也能收敛——在 BRIEF 里加一段“落档守卫”脚本（按 easy/mid 取低、hard 取高算落档，
+  要求 easy ≤7 且 mid ≥6 且 hard ≥2，不达标 exit 1 禁止 `--dsh-import`），配合逐槽加压写法与 hard 口径，
+  两套实测均落 **7E/6M/2H**（合计 46.7%/40%/13.3%，对真题 44/45/11）。
+  残留：每套仍有 1 道 mid 落 easy（靠同套另一题补位凑够 mid 数），说明守卫守的是整卷配额、不是逐槽；
+  要逐槽达标需把守卫改成“每个 mid 槽必须落 mid”，难度更高。
+
+### B-13 【中】入库后题目顺序与槽位顺序不一致
+
+- **问题**：2026-11-11 六套数量卷实测，`--dsh-import` 落库后按 `id` 序读出的题目顺序与 `plan.json` 的 `slots` 顺序不一致，
+  位次相同只有 1–4/15（集合完全一致，标签与题干内容对应正确）。审核阶段 `review.json` 的题号是对的，只有落库顺序被打乱。
+- **影响**：卷面不再按设计的“由易到难”排布；任何按题号做的复盘、难度比对、考点清单都会错位
+  （本次两次汇总都因此报错过题号，改用 tag 对齐才对上）。
+- **当前批兜底**：复盘与统计一律按 `tags` 匹配槽位，不按 id 序。
+- **改进动作**：`import_batch` 按 `plan.json` 的槽位顺序写库并记录 `slot_index`；或入库后按 slot 重建 `order_index` 供卷面读取。
+- **验收标准**：任意批次按 id 序读出的题目顺序与 `plan.json` 槽位顺序一致。
+
+### B-14 【中】数字推理末级考法跨套无重复熔断
+
+- **问题**：四套并行时，同一末级考法（三三分组 `@triple-grouping`）在四套里各出现一次，且都写成
+  `a×b±常数` 的同一模板，考生做完第一套即可猜到后三套规律。规划层的“考点错开”只做到父考点层面，
+  末级考法与写法没有程序约束。
+- **当前批兜底**：派单方在蓝图里手工做末级考法互斥（两套 10 个数推考法两两不重复），
+  并在 BRIEF 写死“常数修正判不合格”，交卷前用自查脚本核对超纲词/字数/选项单调/字母分布。
+- **改进动作**：`--plan-only` 对同批次多套统计末级 `tag` 使用次数，超过 1 次直接换变式；
+  `--dsh-check` 对数推题解析做“常数修正”启发式检测。
+- **验收标准**：同批 N 套的数推末级考法无重复；三三分组类题目的修正项必须与组内元素挂钩。
+
+### B-15 【高】硬档只认“同考法的较难真题锚”，把压轴锁死在 5 个考法上
+
+- **问题**：`scripts/quiz_quantity.py::hard_reference` 要求 hard 槽的锚题与槽位**同 tag（同考法）**，
+  找不到就 `raise ValueError('较难槽位没有可锚的较难真题参照')`。全库较难题只有 5 道，落在 5 个末级上：
+  数推 `multiple-modify`、工程 `multischeme-equation`、行程 `multi-encounter-circular`、概率 `classical`、
+  排列组合 `grouping-order-reduction`。于是**任何 15 题卷的 2 道压轴只能从这 5 个里出**，
+  多套并行时压轴必然反复用同一考法——这正是“同一个框架换数字”在上限端的来源。
+- **为什么说这是代理变量误用**：“难”的来源是条件数、约束耦合、分段/分类讨论次数，不是考法本身。
+  最值、统筹、几何、钟表、牛吃草这些考法完全可以写出同等难度的题，只是近三年没出过较难原题，
+  就被判成“不能出压轴”。同类推演（举一反三）在命题上是成立的。
+- **为什么原来这么写**：2026-11-10 恢复 hard 通道时，为防止 hard 退化成“数字更大的中档题”，
+  用“同考法有 hard 原题”当难度下限的代理指标——方向对，但代理选窄了。
+- **当前批兜底**：压轴只从上述 5 个末级里选；多套并行时轮换这 5 个，并通过换情境、加分段工序区分。
+  本轮 t01/t02 的压轴仍是 `multiple-modify` + `series` / `multischeme-equation`。
+- **改进动作（最小改动）**：
+  1. `hard_reference` 增加跨考法回退：同 tag 无 hard 时，取同大类（数推/数算）任一 hard 真题作**难度下限**，
+     返回 `scope='hard-cross'`，不再抛错；
+  2. `_hard_slot` 在 `scope='hard-cross'` 时 `brief = floor`（只保留“条件耦合/分类讨论/分段求界次数不少于参照”
+     的硬指标句），**不拼接参照的“只考：…”**，考法动作由槽位自己的 catalog 末级定义提供；
+  3. 考官 `quantity_check` 的 `difficulty_comparison` 改为“跨考法难度下限比对：步数/约束数/分类次数 vs 锚题”，
+     `reference_id` 记跨考法锚。
+- **验收标准**：`@extreme-heding`、`@three-sets-venn`、`@faulty-clock-rate` 这类近三年无较难原题的考法
+  也能出 hard 槽，且考官能给出具体的“不少于锚题”的步数与约束数比对；压轴不再集中在那 5 个考法。
+
+### B-16 【中】盲解对 mid 槽的 hard 是一票否决，噪音会整批卡死
+
+- **问题**：easy 槽已明确取消“盲解判 hard 即否决”（代码注释：同一批题两轮盲解 easy 数从 9 掉到 4，
+  评级噪声会变成返修）；但 **mid 槽仍是硬否决**——“盲解档位不得高于申报档”。
+  2026-11-11 t02 实测：Q4 题面从 R2 起一字未改，考官连续 5 次判 mid、盲解连续 4 次判 mid，
+  第 6 轮盲解偶然判 hard，`--dsh-check` 直接 14/15，整批不能入库；重派同一组即回 mid。
+- **代价**：一次 1/6 概率的噪声否决，逼出一个额外轮次（本轮 t02 共 7 轮）。
+- **改进动作**：mid 槽的盲解判 hard 降为**提示**（写入 precheck_warnings 不拦截），
+  或改为“盲解与考官都判 hard 才否决”——与 easy 槽口径对齐。
+- **验收标准**：同一份 mid 题面重复派审 6 次，盲解档位在 mid/hard 间抖动时不再阻断入库。
+
+### B-17 【中】hard 的真正门槛是“跨段/跨条件的联立”，不是步数
+
+- **问题**：2026-11-11 t02 的工程多方案 hard 槽，前四版全部判 mid，直到第 5 版引入
+  “总工期 → 反解在场天数 → 反解效率”的三段联立才判 hard。考官的判词是
+  “阶段时段与工作量直给 = mid”——**哪怕已经做了三次反解，只要各段数据独立给出，就还是一元一次**。
+- **影响**：写题方按“多阶段、反求效率”去理解 hard，会反复写成 mid，白烧轮次（t02 在这一题上耗了 5 轮）。
+- **改进动作**：`--plan-only` 给 hard 槽的 brief 时，除了“不少于参照的耦合次数”，明确写
+  “至少一个跨段约束（总工期、交接点、总量守恒）必须与另一段的条件联立，缺此判 mid”；
+  考官 `quantity_check` 增加一项 `cross_stage_coupling`：指出本题的跨段约束在哪一句。
+- **验收标准**：工程/行程类 hard 槽，考官能逐题指出联立的是哪两段、靠哪个总量接通。
+
+### B-18 `--balance-options` 只换位“X项/选X”式称呼，裸字母解析原地不动（2026-11-13，逻辑判断_p10）
+
+- **现象**：15 题统一打散字母后，解析里写成“C 说明…”“D 指出…”“A 讲的是…”“可见 B 是必需的前提”的句子没有随选项换位，仍指旧字母；考官按新选项核对，判解析与标答自相矛盾。本套首轮因此退回 5 题（2/6/7/8/10），全部是同一根因，题目关系与答案本身没有错。
+- **边界**：“X 项……”“因此选 X”等写法能被换位，“X 说明/X 指出/X 是/X 把/X 的…”等裸字母不能。作者自然写法很容易混用，程序预检不报，直到考官逐句核查才暴露。
+- **临时做法（本批已用）**：只改解析称呼为“X项”形式，不动题面/选项/答案，重新合并并再跑一次 `--balance-options`；`--dsh-claims` 重取后按 repair 走下一轮。
+- **改进动作**：换位器扩展为“任意 `[ABCD]` 后接空白或标点且上下文指代选项”的识别，或作者卡明确“引用选项一律写 X项”；`--dsh-claims` 增加预检：解析中出现的裸字母与 answer 映射不一致时给出 warning。
+- **验收标准**：打散字母后随机抽 5 题，解析所有选项称呼与最终选项内容一一对应；预检能报出裸字母残留。
 
 ---
 

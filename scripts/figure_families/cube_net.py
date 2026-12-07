@@ -17,7 +17,7 @@ import sys
 
 import numpy as np
 
-from .core import LETTERS, Svg, by, options_sheet, parse
+from .core import LETTERS, Svg, by, options_sheet, parse, tier_of
 from .geom import ROTATIONS, apply, chamfer, cross, dot, neg, rodrigues, sample
 
 NAME = "cube_net"
@@ -170,12 +170,11 @@ def _norm_view(view):
 TIER_PLAN = {
     "easy": (3, ("swap+opposite", "turn+opposite")),
     "mid": (4, ("swap+turn", "swap+opposite", "turn+turn", "turn+opposite")),
-    "hard": (5, ("swap+turn", "turn+turn")),
 }
 
 
 def generate(rng, difficulty, moves=MOVES):
-    tier = difficulty if difficulty in TIER_PLAN else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     chiral_n, plans = TIER_PLAN[tier]
     cells = rng.choice(NETS)
     chiral = [g for g in GLYPHS if period(g) > 1]
@@ -218,7 +217,7 @@ def generate(rng, difficulty, moves=MOVES):
         return None
     return {"stem": STEM, "net": {f"{c[0]},{c[1]}": list(v) for c, v in net.items()},
             "cells": [list(c) for c in sorted(cells)], "options": [{s: list(v) for s, v in o.items()} for o in options],
-            "answer": 0, "plan": plan, "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "answer": 0, "plan": plan, "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

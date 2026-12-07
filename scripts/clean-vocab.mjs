@@ -11,8 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SRC = path.resolve('src/copybook/words_data_enriched.json');
-const OUT = path.resolve('src/copybook/words_data_clean.json');
+const SRC = path.resolve('src/studyBoost/words_data_enriched.json');
+const OUT = path.resolve('src/studyBoost/words_data_clean.json');
 
 const raw = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 

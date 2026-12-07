@@ -74,22 +74,38 @@ def paper_plans(batch_dir: Path) -> list[dict]:
 
 
 def command_plan(args) -> int:
+    from kaofa_variants import planned_variant_counts
     from ziliao_agent_paper import THEME_POOL, REGIONS
-    from ziliao_blueprint import build_blueprint, format_blueprint, pick_themes
+    from ziliao_blueprint import build_blueprint, format_blueprint, pick_themes, plan_slot
 
     output_dir = Path(args.out or ROOT / "data" / "manual-ziliao-dsh").resolve()
     batch_id = args.batch_id
     out = output_dir / batch_id
     db = Path(args.db).resolve()
-    blueprint = build_blueprint(seed=batch_id, tier=args.difficulty, output_dir=output_dir, db=db)
+    blueprint_path = out / "paper-blueprint.json"
+    frozen = blueprint_path.is_file()
+    if frozen:
+        blueprint = read_json(blueprint_path)
+        if blueprint["seed"] != batch_id or blueprint["tier"] != args.difficulty:
+            raise SystemExit(f"{blueprint_path} 与当前批次号或难度不一致，请沿用冻结参数")
+    else:
+        prior_plans = tuple(getattr(args, "prior_plan", ()))
+        planned = planned_variant_counts(prior_plans, "资料分析", batch_id)
+        blueprint = build_blueprint(seed=batch_id, tier=args.difficulty, output_dir=output_dir, db=db,
+                                    planned_counts=planned, prior_plans=prior_plans)
+        temporary = blueprint_path.with_suffix(".tmp")
+        write_json(temporary, blueprint)
+        temporary.replace(blueprint_path)
     rng = random.Random(batch_id)
     themes = pick_themes(THEME_POOL, set(blueprint["recent_themes"]), rng)
     regions = ["广东省"] + rng.sample(REGIONS[1:], 3)
-    slots = [s for s in blueprint["slots"]]
+    slots = [plan_slot(s) for s in blueprint["slots"]]
     out.mkdir(parents=True, exist_ok=True)
     (out / "images").mkdir(exist_ok=True)
-    write_json(out / "paper-blueprint.json", blueprint)
     for index, mtype in enumerate(blueprint["material_types"]):
+        path = out / f"M0{index + 1}-plan.json"
+        if frozen and path.is_file():
+            continue
         plan = {
             "id": f"M0{index + 1}", "track": "gd", "difficulty": args.difficulty,
             "format": tracks.MATERIAL_TYPES[mtype]["format"],
@@ -104,7 +120,9 @@ def command_plan(args) -> int:
             "figure_shape": tracks.MATERIAL_TYPES[mtype]["figure_shape"],
             "chart_tasks": [],
         }
-        write_json(out / f"M0{index + 1}-plan.json", plan)
+        temporary = path.with_suffix(".tmp")
+        write_json(temporary, plan)
+        temporary.replace(path)
     print(format_blueprint(blueprint, themes))
     print(f"batch_dir={out}")
     return 0
@@ -199,6 +217,14 @@ def validate_content(batch_dir: Path, *, render: bool = True, need_review: bool 
         question.setdefault("data_source", "text")
         if str(question.get("material_id") or "") != (material or {}).get("external_id"):
             issues.setdefault(qid, []).append("material_id 与所属篇不符")
+        if slot.get("kind") == "chart_match" or question.get("family") == "chart_match":
+            options = question.get("options") or []
+            missing = [str(o.get("key")) for o in options
+                       if not any((batch_dir / str(p)).exists() for p in (o.get("images") or []))]
+            if len(options) != 4 or missing:
+                issues.setdefault(qid, []).append(
+                    f"图表匹配题的选项图缺失{'、'.join(missing) or '全部'}；四个选项都要渲染成图并写进 images，"
+                    "不能只留“图A/图B”文字占位")
         tags = question.get("tags") or []
         try:
             validate_ai_primary_tag(str(tags[0]) if tags else "", "资料分析")
@@ -360,39 +386,96 @@ def verify_signed(batch_dir: Path, receipt: dict) -> dict:
             "version": receipt.get("version")}
 
 
-BLIND_SYSTEM = """你是资料分析盲解官，只看材料与题目独立计算，不看答案、不看验算清单。
-要求：每题给出答案字母；steps 写关键算式与取数来源（哪一行、哪一个字段、哪一年），不要只写结论；
-如果两个选项都成立写 MULTI 并在 steps 说明；条件不足写 UNSOLVABLE；
-actual_difficulty 按实际作答步数如实评 easy/mid/hard，并写 difficulty_reason。"""
+BLIND_SYSTEM = """gd-ziliao-core-20261113-r6
+你是资料分析盲解官，只看材料、题目与实际图片独立作答，不看标答、验算、作者设计、预期难度或旧审核。
+每题给答案字母；steps 简短分写“定答路径：”与“唯一性验算：”。前者写最短可靠解、必要取数位置及时期/对象/单位、关键关系与足够精度，注明何时已能定答；直接题直接定位。主动尝试上下界、共同大小、消项、替代来源及少数图形差异，不把作者长解当必经步骤。
+后者核验全部四项与设问是否唯一对应；“正确的是”恰一项为真，“错误的是”恰一项为假，计数/组合题按实际陈述核验。多个选项符合设问写MULTI；确实不足以定答写UNSOLVABLE。上下界足以定答时正常作答，不把缺确数当无解。
+核验整数与舍入比例相容、同对象同指标的期间和分母；残差须分清确数、上下界及未知归属，不能假定类别穷尽互斥。指出前题结果复用，不能算新增加工。
+有图必须读取PNG，核对图文数据、单位与图例，按min(320/原宽,高度上限/原高,1)缩放，材料高度上限480、选项320，实际字体缩放后至少12px；记录原尺寸及缩放图可辨性，可在本轮审核目录生成缩放图实测；不能用后台精确数值代替读图，未读取/不可辨须明确报告。
+actual_difficulty如实评easy/mid/hard，difficulty_reason只按定答所需的定位、范围辨认、关系、比较和精度说明；不以步骤数、条件数、全项验算量拔高难度。正常直接题与可靠短解可以合格。"""
 
-EXAMINER_SYSTEM = """你是资料分析考官。先自己按材料复算，再核对答案与解析，不以出题人的验算为准。
-逐题核对：① 答案是否唯一正确；② 四个选项是否互斥、单位是否一致；③ 区间式选项的正确值是否落在其区间内且离边界≥2%，
-每个干扰项的错法数值是否落在它自己标注的区间里；④ 解析是否给每个干扰项写出可复算的错法算式（漏乘(1+r)、
-基期现期倒置、取错主体或年份、分母取错等），有没有"计算失误"这类搪塞；⑤ 综合判断题是否恰好一项与设问相反。
-任一实质问题返回 REJECT 并在 analysis_check 写明是哪一项、错在哪。"""
+EXAMINER_SYSTEM = """gd-ziliao-core-20261113-r6
+你是资料分析独立考官，先从材料、题面和实际图片复算，再核对标答、解析及本篇plan；不以作者calc为准，不读盲解步骤或旧结论。
+每题analysis_check简短分写“定答路径／唯一性验算／解析依据／考法实现”。重建最短充分解，尝试上下界、消项、替代来源、少数图形差异和前题复用；复用结果不算新增加工。difficulty_reason只按必要定位、范围、关系、比较和精度评easy/mid/hard，不把四项核验量、条件数或人为拆步当难度。
+逐项核验有且仅有一个选项符合设问：“正确的是”恰一项为真，“错误的是”恰一项为假，计数/组合题逐条核查。核对单位、期别、对象、分母、整数与舍入比例相容。数值选项须有序，键/解析/算式同步；区间正确值须落在正确区间，与各非零有限端点的相对差abs(值−端点)/abs(端点)≥2%（非2个百分点），每个错法数值也须落在对应区间。
+正式解析的每个等式、范围断言和错项归因须有材料依据；错项给本题可复算的错误路径或具体原文依据，不用“计算失误”搪塞。类别未穷尽互斥时不能把残差当确数；上下界足以定答可通过，但解析把界写成确数仍须REJECT。自己另找到正确短解不能替错误解析放行。
+核对plan中的冻结考法、question_plan和reading_profile。正常基础题和自然短解可以合格；材料不自洽、缺条件、多解、错误解析或考法退化等实质问题必须REJECT并列具体题号/原句，禁止建议修后仍给PASS。
+有图须实际读取PNG，核对结构化数值及单位/图例，记录路径、原尺寸及缩放图可辨性；缩放为min(320/原宽,高度上限/原高,1)，材料高度上限480、选项320，实际字体缩放后至少12px，可在本轮审核目录生成缩放图实测；缺图、不可辨或未验证不能PASS，不用后台数据代替视觉区分。
+本轮首个审核题的analysis_check另附简短篇级结论：本轮可见题是否重复关系、真实图文依赖与训练价值、前题复用及计划满足/缺口；仅见子集时明确范围，不替未见题签整篇覆盖。"""
 
 
 def command_kit(args) -> int:
     fragment = Path(args.fragment).resolve()
     out = Path(args.out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
     data = read_json(fragment)
     material = data["material"]
     questions = data["questions"]
     calcs = data.get("calculations") or {}
+    mid = str(material.get("external_id") or "")
+    paper_id = mid.rsplit("-", 1)[-1]
+    if paper_id not in {"M01", "M02", "M03", "M04"}:
+        raise SystemExit(f"材料external_id无法识别所属篇：{mid}")
+    plan_path = next((parent / f"{paper_id}-plan.json" for parent in fragment.parents
+                      if (parent / f"{paper_id}-plan.json").is_file()), None)
+    if plan_path is None:
+        raise SystemExit(f"缺少本篇冻结计划 {paper_id}-plan.json；须位于审核fragment的所属批次父目录")
+    plan = read_json(plan_path)
+    if plan.get("id") != paper_id:
+        raise SystemExit(f"冻结计划id与材料所属篇不符：{plan_path}")
+    batch_dir = plan_path.parent
+    slots = plan.get("slots") or []
+    requirements = []
+    for question in questions:
+        qid = question["external_id"]
+        parsed = _parse_qid(qid)
+        if (not parsed or qid.rsplit("-", 1)[0] != mid
+                or not 1 <= parsed[1] <= len(slots)):
+            raise SystemExit(f"题号无法映射到本篇冻结槽位：{qid}")
+        slot = slots[parsed[1] - 1]
+        requirements.append({"id": qid, **{k: slot[k] for k in ("kaofa_variant_name", "brief") if k in slot}})
+
     public = {"material": {k: material[k] for k in ("external_id", "content", "figure") if k in material},
               "questions": [{"id": q["external_id"], "stem": q["stem"],
                              "options": [{k: v for k, v in o.items() if k in ("key", "text", "figure")}
                                          for o in q["options"]]}
                             for q in questions]}
+    image_paths = []
+
+    def attach_images(target: dict, source: dict, filename: str) -> None:
+        paths = source.get("images") or []
+        if not isinstance(paths, list):
+            raise SystemExit(f"images须为路径列表：{filename}")
+        if not paths and (source.get("figure") or {}).get("kind") not in (None, "none"):
+            paths = [f"images/{filename}"]
+        for relative in paths:
+            path = (batch_dir / relative).resolve()
+            if not path.is_relative_to(batch_dir) or path.suffix.lower() != ".png" or not path.is_file():
+                raise SystemExit(f"缺少本任务已渲染PNG或路径不在批次内：{path}；请先渲染并核对images")
+            if str(path) not in image_paths:
+                image_paths.append(str(path))
+        if paths:
+            target["images"] = paths
+
+    kind = (material.get("figure") or {}).get("kind")
+    attach_images(public["material"], material, f"{paper_id.lower()}-{kind}.png")
+    for row, question in zip(public["questions"], questions):
+        for option, original in zip(row["options"], question["options"]):
+            kind = (original.get("figure") or {}).get("kind")
+            attach_images(option, original, f"{question['external_id']}-{original['key']}-{kind}.png")
+
     exam = {"material": public["material"],
             "questions": [{**row, "answer": q["answer"], "explanation": q["explanation"],
                            "calc": calcs.get(q["external_id"])}
-                          for row, q in zip(public["questions"], questions)]}
+                          for row, q in zip(public["questions"], questions)],
+            "plan": {**{k: plan[k] for k in ("id", "question_plan", "reading_profile") if k in plan},
+                     "slots": requirements}}
     blind_template = {"answers": [{"id": q["external_id"], "answer": "", "steps": "",
                                    "actual_difficulty": "", "difficulty_reason": ""} for q in questions]}
     exam_template = {"items": [{"id": q["external_id"], "verdict": "", "actual_difficulty": "",
                                 "difficulty_reason": "", "analysis_check": ""} for q in questions]}
+    image_note = ("本任务PNG绝对路径（须实际读取）：\n" + "\n".join(f"- {p}" for p in image_paths)
+                  if image_paths else "本任务无PNG，按纯文字材料审核。")
+    out.mkdir(parents=True, exist_ok=True)
     for role, payload, template, system in (
             ("blind", public, blind_template, BLIND_SYSTEM),
             ("examiner", exam, exam_template, EXAMINER_SYSTEM)):
@@ -400,7 +483,8 @@ def command_kit(args) -> int:
         write_json(out / f"{role}.template.json", template)
         (out / f"{role}.prompt.md").write_text(
             system.strip() + "\n\n"
-            f"只读本任务文件 {out / (role + '_input.json')}；不读源码、真题或其他批次。\n"
+            f"只读本任务输入 {out / (role + '_input.json')}、模板及下列PNG；不读源码、真题或其他批次。\n"
+            f"{image_note}\n"
             f"按模板 {out / (role + '.template.json')} 的结构一次性写入 {out / (role + '.out.json')}，"
             f"只填模板字段，题号不得增减。\n", encoding="utf-8")
     print(json.dumps({"kit": str(out), "paper": material.get("external_id"),
@@ -448,6 +532,8 @@ def main() -> int:
     plan.add_argument("--out", help="输出根目录")
     plan.add_argument("--db", default=str(ROOT / "data" / "exam.db"))
     plan.add_argument("--difficulty", default="mid", choices=tracks.TIERS)
+    plan.add_argument("--prior-plan", action="append", type=Path, default=[],
+                      help="同批已冻结的前序 paper-blueprint.json，可重复传参")
     plan.set_defaults(func=command_plan)
     check = sub.add_parser("check", help="机械校验 content.json")
     check.add_argument("--dir", required=True)

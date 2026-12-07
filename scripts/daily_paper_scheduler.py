@@ -2,7 +2,7 @@
 """每日真题样式卷调度：判断推理 15 题、言语理解与表达 15 题、数量真题样式 15 题。
 
 按 2024–2026 真题与五套模考调整内部轮换（不含图形推理 5 道与科学推理）：
-  - 判断推理：加强4 + 原因解释3 + 组合排列2 + 论证结构3，翻译/削弱按2/1、1/2、1/2轮换
+  - 判断推理：15 题，以广东原卷题位为基线，普通翻译和结构题位轮入真假推理及论证缺陷；组合排列第2题、削弱第2题为 hard 压轴
   - 言语：逻辑填空5 + 中心理解4 + 词句理解1 + 语句填空2 + 细节1 + 标题1 + 排序1
   - 数量真题样式：数字推理5 + 数学运算10（两组各自生成后拼成一套 15 题）
 
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from quantity_exam import reference_slots, recent_history
+from quantity_exam import REFERENCE as QUANTITY_REFERENCE, extension_slots, reference_slots, recent_history, tier_counts
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -36,6 +36,7 @@ from scheduler_common import (  # noqa: E402
     local_today,
     new_batch_id,
 )
+import quiz_verbal  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_FILE = Path("/tmp/examsystem-daily-paper.lock")
@@ -57,6 +58,15 @@ VERBAL_SLOTS = [
     *[(f"言语理解与表达-{'语句表达' if family.startswith('语句') else '片段阅读'}-{family}", 1)
       for family in PAPER_LAYOUTS['言语理解与表达'][5:]],
 ]
+# 同一空数下可互换的命题动作。名言、精神表述等专门配额仍由日期/套序控制。
+VERBAL_BATCH_FILL_ALTERNATIVES = {
+    'severity-degree-match': ('tone-intensity', 'neutral-versus-evaluative', 'positive-negative-color'),
+    'turn-marker-after-blank': ('turn-marker-before-blank', 'not-but-contrast', 'surface-essence-contrast'),
+    'modifier-head-collocation': ('verb-object-collocation', 'subject-predicate-collocation',
+                                  'policy-fixed-collocation'),
+    'multi-blank-object-chain': ('policy-fixed-collocation',),
+    'parallel-clause-correspondence': ('not-only-but-also-progress',),
+}
 PAPERS = {
     "判断推理": {"slug": "panduan", "slots": JUDGMENT_SLOTS},
     "言语理解与表达": {"slug": "yanyu", "slots": VERBAL_SLOTS},
@@ -109,18 +119,61 @@ def already_done(conn, module: str, slug: str, day: dt.date) -> bool:
     return module != '数量关系' and status in ("imported", "completed")
 
 
-def blueprint_of(module: str, day: dt.date | None = None) -> str:
-    slots = paper_slots(module, day)
+def blueprint_of(module: str, day: dt.date | None = None, *, rotation_index: int | None = None,
+                 batch_rotation: bool = False) -> str:
+    slots = paper_slots(module, day, rotation_index=rotation_index, batch_rotation=batch_rotation)
     return json.dumps({"slots": slots}, ensure_ascii=False)
 
 
-def paper_slots(module: str, day: dt.date | None = None, *, history=None) -> list[dict]:
+def quantity_batch_blueprints(day: dt.date, count: int, *, start_rotation_index: int) -> list[dict]:
+    """按套序规划同批数量卷，让下一套能看到本批已选考法。"""
+    if type(count) is not int or count < 1:
+        raise ValueError('套数须为正整数')
+    if type(start_rotation_index) is not int or start_rotation_index < 0:
+        raise ValueError('start_rotation_index 须为非负整数')
+    history = recent_history(DB, day)
+    planned_counts = Counter()
+    blueprints = []
+    for index in range(start_rotation_index, start_rotation_index + count):
+        slots = paper_slots('数量关系', day, history=history, rotation_index=index,
+                            planned_counts=planned_counts)
+        blueprints.append({'slots': slots})
+        for slot in slots:
+            planned_counts[slot['tag']] += slot['count']
+    return blueprints
+
+
+def paper_slots(module: str, day: dt.date | None = None, *, history=None,
+                rotation_index: int | None = None, planned_counts=None,
+                batch_rotation: bool = False) -> list[dict]:
     day = day or local_today()
     offset = (day - dt.date.fromisoformat(DISTRIBUTION['start'])).days
+    if rotation_index is not None:
+        if type(rotation_index) is not int or rotation_index < 0:
+            raise ValueError('rotation_index 须为非负整数')
+        offset = rotation_index
     if module == '数量关系':
         if history is None:
             history = recent_history(DB, day)
-        return reference_slots(day, 'sequence', history=history) + reference_slots(day, 'math', history=history)
+        # 15 题卷：数推 5 = 4 真题 + 1 延伸；运算 10 = 9 真题 + 1 延伸；整卷档位配比不变。
+        def _quantity(kind):
+            seed = f'{day}:{kind}:{rotation_index}' if rotation_index is not None else None
+            extension = extension_slots(day, kind, 1, history=history, seed=seed,
+                                        planned_counts=planned_counts)
+            tiers = (dict(QUANTITY_REFERENCE['tier_cycles'][kind][offset % len(QUANTITY_REFERENCE['tier_cycles'][kind])])
+                     if rotation_index is not None else tier_counts(day, kind))
+            # DSH整卷仍须满足原有两道压轴下限，数推无压轴时由运算承接。
+            if rotation_index is not None and kind == 'math':
+                sequence = QUANTITY_REFERENCE['tier_cycles']['sequence']
+                missing = max(0, 2 - tiers.get('hard', 0) - sequence[offset % len(sequence)].get('hard', 0))
+                tiers['hard'] += missing
+                tiers['mid'] -= missing
+            for slot in extension:
+                tiers[slot['difficulty']] -= 1
+            return reference_slots(day, kind, history=history, tiers=tiers, seed=seed,
+                                   planned_counts=planned_counts) + extension
+
+        return _quantity('sequence') + _quantity('math')
     slots = [{'tag': tag, 'count': count, 'difficulty': 'mid'} for tag, count in PAPERS[module]['slots']]
     if module == '言语理解与表达':
         # 轮换三年观察到的 1/3/1、2/2/1、3/2/0（单/双/三空），不默认只考关联词。
@@ -132,19 +185,32 @@ def paper_slots(module: str, day: dt.date | None = None, *, history=None) -> lis
             ('成语实词综合', 'double-blank-idioms'),
             ('语境分析-@parallel-succession', 'triple-parallel-sequence' if blanks[4] == 3 else 'parallel-clause-correspondence'),
         ]
+        fill_rotation = DISTRIBUTION['verbal_fill_rotation'].get(str(offset % 6))
+        if fill_rotation:
+            fills[fill_rotation['slot']] = (fill_rotation['tag'], fill_rotation['variant'])
         idioms = DISTRIBUTION['fill_idiom_cycles'][offset % len(DISTRIBUTION['fill_idiom_cycles'])]
         words = {'all': '各空均填四字成语', 'some': '至少一空填四字成语，其余可为实词', 'none': '填常见实词'}
         slots = [{'tag': f'言语理解与表达-逻辑填空-{tag}', 'count': 1, 'difficulty': 'mid',
                   'kaofa_variant': variant,
                   'brief': f'恰为{n}空，{words[kind]}；允许一空定位后核对其余空，保留一次必要语境比较。'}
                  for (tag, variant), n, kind in zip(fills, blanks, idioms)] + [s for s in slots if '逻辑填空' not in s['tag']]
+        if batch_rotation:
+            for slot in slots[:len(fills)]:
+                variant = slot['kaofa_variant']
+                alternatives = VERBAL_BATCH_FILL_ALTERNATIVES.get(variant)
+                if alternatives:
+                    slot['kaofa_variant'] = [variant, *alternatives]
+            if idioms[3] == 'some':
+                slots[3]['kaofa_variant'] = ['double-blank-idioms', 'idiom-content-word-mix', 'association-and-idiom']
         for slot in slots:
             if slot['tag'].endswith('-词句理解题'):
                 slot['tag'] = DISTRIBUTION['reading_cycle'][offset % len(DISTRIBUTION['reading_cycle'])]
         sizes = DISTRIBUTION.get('sentence_order_cycle') or [6]
         for k, slot in enumerate(s for s in slots if s['tag'].endswith('-语句排序题')):
             size = sizes[(offset + k) % len(sizes)]
-            slot['brief'] = f'本题用{size}个完整句子排序，每个编号是一个完整句；正确次序不得按编号自然顺序排列。'
+            subject_chars = quiz_verbal.ORDER_STEM_CHARS.get(size, 220)
+            slot['brief'] = (f'本题用{size}个完整句子排序，每个编号是一个完整句，句群（含设问）总字数不少于'
+                             f'{subject_chars}字；正确次序不得按编号自然顺序排列。')
         quote_days = DISTRIBUTION.get('quote_fill_cycle') or [False]
         sentence_fills = [s for s in slots if s['tag'].endswith('-语句填空题')]
         if sentence_fills and quote_days[offset % len(quote_days)]:
@@ -165,12 +231,11 @@ def paper_slots(module: str, day: dt.date | None = None, *, history=None) -> lis
             slot = next(s for s in slots if s['tag'].endswith('-中心理解题') and not s.get('kaofa_variant'))
             slot['brief'] = '设问用“根据这段文字，作者最有可能认同的是”，选项为观点句，须与作者立场的对象、力度和边界一致。'
     elif module == '判断推理':
-        if offset % 3 != 0:
-            # 三套真题平均翻译约1.3、削弱约1.7；保留加强4、解释3、匹配2、平行3。
-            translations = [s for s in slots if s['tag'].endswith('-翻译推理')]
-            translations[-1]['tag'] = '判断推理-逻辑判断-削弱题型'
         cycle = DISTRIBUTION['strengthen_cycles'][offset % len(DISTRIBUTION['strengthen_cycles'])]
-        for slot, spec in zip((s for s in slots if s['tag'].endswith('-加强题型')), cycle):
+        strengthen = [s for s in slots if s['tag'].endswith('-加强题型')]
+        if len(cycle) != len(strengthen):
+            raise ValueError('加强轮换须逐一对应蓝图题位，不能静默丢弃考法')
+        for slot, spec in zip(strengthen, cycle):
             slot['tag'] += '-@' + spec['node']
             slot['kaofa_variant'] = spec['variant']
         gaps = DISTRIBUTION.get('logic_gap_cycle') or [[]]
@@ -178,6 +243,33 @@ def paper_slots(module: str, day: dt.date | None = None, *, history=None) -> lis
             slot = next(s for s in slots if s['tag'].endswith('-' + spec['family']) and not s.get('kaofa_variant'))
             slot['tag'] += '-@' + spec['node']
             slot['kaofa_variant'] = spec['variant']
+        rotation = DISTRIBUTION['logic_family_rotation'].get(str(offset % 12))
+        if rotation:
+            tag = '判断推理-逻辑判断-' + rotation['replace']
+            slot = next(s for s in reversed(slots) if s['tag'] == tag)
+            slot.update(tag='判断推理-逻辑判断-' + rotation['tag'],
+                        kaofa_variant=rotation['variant'], brief=rotation['brief'])
+        # 2026-11-10：每套两道压轴（组合排列第2题、削弱第2题），其余 mid。
+        weaken_groups = ('weaken-causal', 'weaken-experiment', 'weaken-measure', 'weaken-gap-bridge')
+        seen = Counter()
+        for slot in slots:
+            family = slot['tag'].split('-')[2]
+            seen[family] += 1
+            if family == '组合排列' and seen[family] == 2:
+                slot['difficulty'] = 'hard'
+                slot['tag'] = '判断推理-逻辑判断-组合排列-单题-@arr-matrix-grid'
+                slot['kaofa_variant'] = 'ranking-identity-grid'
+                if batch_rotation:
+                    slot['kaofa_variant'] = ['ranking-identity-grid', 'three-dimension-grid', 'time-person-place-grid']
+            elif family == '削弱题型' and seen[family] == 2:
+                slot['difficulty'] = 'hard'
+                slot['tag'] = '判断推理-逻辑判断-削弱题型-@weaken-absolute'
+                slot['kaofa_variant'] = 'absolute-decision-necessary-condition'
+                if batch_rotation:
+                    slot['kaofa_variant'] = ['absolute-decision-necessary-condition',
+                                             'absolute-decision-collaboration-gap', 'absolute-decision-longterm-cost']
+            elif family == '削弱题型':
+                slot['tag'] = f'判断推理-逻辑判断-削弱题型-@{weaken_groups[offset % len(weaken_groups)]}'
     return slots
 
 

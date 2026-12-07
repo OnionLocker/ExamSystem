@@ -12,7 +12,7 @@ from __future__ import annotations
 import random
 import sys
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "position"
 TAG = "判断推理-图形推理-位置规律"
@@ -52,11 +52,11 @@ def rules(n):
     return out
 
 
-TIER = {"easy": (3, 1), "mid": (4, 2), "hard": (4, 3)}
+TIER = {"easy": (3, 1), "mid": (4, 2)}
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in TIER else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     n, kinds = TIER[tier]
     family = rules(n)
     names = [k for k in family if k != "不动"]
@@ -100,7 +100,7 @@ def generate(rng, difficulty):
     if len(picked) < 3:
         return None
     return {"stem": STEM, "n": n, "plan": {m: r for m, (r, _) in plan.items()}, "panels": panels[:4],
-            "options": [answer] + picked[:3], "answer": 0, "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "options": [answer] + picked[:3], "answer": 0, "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 # ---------------------------------------------------------------- 渲染

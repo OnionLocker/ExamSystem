@@ -444,6 +444,32 @@ class VerbalLetterBalance(unittest.TestCase):
             "options": [{"key": key, "text": f"{key}-内容{index}"} for key in "ABCD"],
         }
 
+    def test_unit_suffixed_numeric_options_are_not_reordered(self):
+        """数量/资料的带单位数值选项必须保持单调，换位会直接破坏升序或降序。
+
+        2026-11-10 B 套实测：["10天","5天","12天","20天"] 被 --balance-options 打乱成非单调。
+        """
+        ordered = [
+            ["10天", "5天", "12天", "20天"],
+            ["100种", "150种", "210种", "155种"],
+            ["65分钟", "113分钟", "81分钟", "127分钟"],
+            ["215元", "335元", "255元", "395元"],
+            ["30万立方米", "40万立方米", "50万立方米", "60万立方米"],
+        ]
+        for texts in ordered:
+            with self.subTest(texts=texts):
+                self.assertTrue(quiz_verbal._numeric_options(texts))
+                question = self.question(1)
+                question["category"] = "数量关系"
+                for key, text in zip("ABCD", texts):
+                    question["options"][ord(key) - 65]["text"] = text
+                self.assertFalse(quiz_verbal.letters_movable(question))
+        # 文字型选项仍可换位，不能被误判成数值。
+        for texts in (["无解", "唯一解", "两个解", "无穷多解"],
+                      ["提高了20%", "降低了20%", "不变", "无法确定"]):
+            with self.subTest(texts=texts):
+                self.assertFalse(quiz_verbal._numeric_options(texts))
+
     def test_clumped_answers_spread_and_the_correct_wording_follows(self):
         questions = [self.question(index) for index in range(1, 11)]
         quiz_verbal.balance_verbal_letters(questions, locked=set(), seed="20261024")
@@ -474,22 +500,36 @@ class VerbalLetterBalance(unittest.TestCase):
         quiz_verbal.balance_verbal_letters(questions, locked=set(), seed="numbers")
         self.assertEqual([item["answer"] for item in questions], ["A", "A"])
 
-    def test_other_text_modules_and_numeric_answers_are_balanced(self):
-        for module in ('判断推理', '数量关系', '资料分析', '政治理论', '常识判断'):
+    def test_other_text_modules_and_numeric_quantity_options_are_treated_differently(self):
+        # 判断/政治/常识的数值答案仍按答案字母摊平（换位不影响作答）。
+        for module in ('判断推理', '政治理论', '常识判断'):
             with self.subTest(module=module):
                 questions = [self.question(i) for i in range(15)]
                 for q in questions:
                     q['category'] = module
                     for option, number in zip(q['options'], (12, 18, 20, 25)):
                         option['text'] = str(number)
-                judge = {**self.question(20), 'question_type': 'judge'}
-                questions.append(judge)
                 quiz_verbal.balance_answer_letters(questions, locked=set(), seed='whole-paper')
-                self.assertEqual(sorted(sum(q['answer'] == key for q in questions[:15]) for key in 'ABCD'),
+                self.assertEqual(sorted(sum(q['answer'] == key for q in questions) for key in 'ABCD'),
                                  [3, 4, 4, 4])
-                self.assertEqual(judge['answer'], 'A')
-                for q in questions[:15]:
+                for q in questions:
                     self.assertEqual(next(o['text'] for o in q['options'] if o['key'] == q['answer']), '12')
+
+    def test_numeric_quantity_and_ziliao_options_are_never_reordered(self):
+        # 2026-11-08：数量/资料的数值选项必须升序或降序，换位会破坏顺序且无法再摊平，
+        # 答案分布改由写题端分配数值档位来保证。
+        for module in ('数量关系', '资料分析'):
+            for texts in (('12', '18', '20', '25'), ('$\\frac{2}{11}$', '$\\frac{3}{11}$', '$\\frac{4}{11}$', '$\\frac{5}{11}$')):
+                with self.subTest(module=module, texts=texts):
+                    questions = [self.question(i) for i in range(15)]
+                    for q in questions:
+                        q['category'] = module
+                        for option, text in zip(q['options'], texts):
+                            option['text'] = text
+                    before = [q['answer'] for q in questions]
+                    self.assertEqual(quiz_verbal.balance_answer_letters(questions, locked=set(), seed='whole-paper'), 0)
+                    self.assertEqual([q['answer'] for q in questions], before)
+                    self.assertEqual([o['text'] for o in questions[0]['options']], list(texts))
 
     def test_formal_and_source_checks_follow_the_option_payload(self):
         from logic_model import check
@@ -555,10 +595,17 @@ class VerbalLetterBalance(unittest.TestCase):
                 with patch.object(quiz_lite, 'call', model), patch.object(quiz_lite, 'review', review), \
                         patch.object(quiz_lite, 'run_canon_card', return_value='仅测试选项换位在审核之前完成'):
                     questions, _, _ = quiz_lite.build_batch(run, 1, 'test')
-                self.assertEqual(sorted(q['answer'] for q in seen), list('ABCD'))
-                self.assertEqual([q['answer'] for q in questions], [q['answer'] for q in seen])
-                for q in seen:
-                    self.assertEqual(next(o['text'] for o in q['options'] if o['key'] == q['answer']), '25本')
+                if module == '数量关系':
+                    # 2026-11-10：数值（含单位）选项必须保持单调，不再参与换位摊平。
+                    self.assertEqual([q['answer'] for q in seen], ['A', 'A', 'A', 'A'])
+                    self.assertEqual([q['answer'] for q in questions], ['A', 'A', 'A', 'A'])
+                    for q in seen:
+                        self.assertEqual([o['text'] for o in q['options']], ['25本', '26本', '27本', '28本'])
+                else:
+                    self.assertEqual(sorted(q['answer'] for q in seen), list('ABCD'))
+                    self.assertEqual([q['answer'] for q in questions], [q['answer'] for q in seen])
+                    for q in seen:
+                        self.assertEqual(next(o['text'] for o in q['options'] if o['key'] == q['answer']), '25本')
 
     def test_dsh_import_rejects_clumping_before_using_old_reviews(self):
         questions = [self.question(i) for i in range(5)]
@@ -835,7 +882,13 @@ class SentenceOrderQuality(unittest.TestCase):
                     'verbal_quality_policy': quiz_verbal.VERBAL_QUALITY_POLICY,
                     'slots': [{'tag': self.tag, 'count': 1, 'difficulty': 'mid'}]}
         self.raw = {'index': 1,
-                    'stem': '将以下句子排序：\n①但是加工时间被挤压。\n②实验考察反应能力。\n③这种现象称为速度准确率权衡。\n④压缩时限后反应明显加快。\n⑤为此，应兼顾速度与准确率。\n⑥与此同时，错误率上升。',
+                    'stem': '将以下句子排序：\n'
+                            '①但是，加工时间被挤压之后，他们对题目细节的核对明显变得仓促，常凭第一印象作答。\n'
+                            '②实验要求受试者在限定时间内完成一系列判断任务，以此考察他们在压力下的反应速度与判断质量。\n'
+                            '③这种反应加快与错误增多同时出现的现象，在心理学中被称为速度与准确率的权衡。\n'
+                            '④把答题时限压缩到原来的一半之后，受试者的平均反应速度明显加快，提交也更干脆。\n'
+                            '⑤为此，日常训练应当在提速之外兼顾准确率，避免为了追求答题数量而牺牲判断质量。\n'
+                            '⑥与此同时，错误率随之上升，尤其集中在需要反复比对、逐项核验的题目上。',
                     'options': [{'key': k, 'text': w} for k, w in zip('ABCD',
                                 ['④①⑥②③⑤', '②⑥③④①⑤', '②④①⑥③⑤', '③②⑥④①⑤'])],
                     'answer': 'C', 'kaodian_signal': '句群指代与话题推进',
@@ -919,11 +972,30 @@ class SentenceOrderQuality(unittest.TestCase):
             with self.subTest(sequence=sequence):
                 issues = quiz_verbal.order_form_issues(q, labels, sequence)
                 self.assertEqual(any('自然顺序' in x for x in issues), blocked)
-        four = {'stem': '排序：\n①甲。\n②乙。\n③丙。\n④丁。'}
+        four = {'stem': '将下列句子重新排列，语序正确的是（    ）。\n'
+                        '①野外考察时，队员习惯用普通记号笔在标本袋上直接编号，遇到雨水或冷凝水，字迹很快就模糊。\n'
+                        '②因此，标识材料的耐水性与编号规则的统一，应当提前列入考察前的准备清单。\n'
+                        '③野外考察中，样品的标识看似琐碎，却直接决定后续数据能否在研究中被准确使用。\n'
+                        '④等到样品运回实验室，编号已经难以辨认，同一批次的样品便无法与记录本逐条对应。'}
         self.assertTrue(quiz_verbal.order_form_issues(four, '①②③④', '①②③④'))
         self.assertEqual(quiz_verbal.order_form_issues(four, '①②③④', '①②④③'), [])
-        split = {'stem': '排序：\n①虽然反应加快，\n②但是加工受限。\n③甲。\n④乙。'}
+        split = {'stem': '将下列句子重新排列，语序正确的是（    ）。\n'
+                         '①虽然把答题时限压缩到原来的一半，确实可以让受试者更快地完成作答并提交，\n'
+                         '②但是加工深度不足会使错误率明显上升，尤其在需要反复核对的题目类型上表现得更突出。\n'
+                         '③这项实验主要考察受试者在时间压力之下的判断表现，以及速度与准确之间的取舍。\n'
+                         '④因此，日常训练应当在提速之外兼顾准确率，不能为了追求完成数量而牺牲判断质量与训练效果。'}
         self.assertTrue(any('完整句' in x for x in quiz_verbal.order_form_issues(split, '①②③④', '③①②④')))
+
+    def test_thin_order_text_is_rejected_at_real_exam_volume(self):
+        labels = '①②③④⑤⑥'
+        question = self.question()
+        self.assertEqual(quiz_verbal.order_form_issues(question, labels, '②④①⑥③⑤'), [])
+        thin = {**question, 'stem': '将以下句子排序：\n' + ''.join(f'{label}短句。' for label in labels)}
+        self.assertTrue(any('低于真题体量下限' in issue
+                            for issue in quiz_verbal.order_form_issues(thin, labels, '②④①⑥③⑤')))
+        three = {'stem': '将以下句子排序：\n①甲。\n②乙。\n③丙。'}
+        self.assertTrue(any('只有3个编号' in issue
+                            for issue in quiz_verbal.order_form_issues(three, '①②③', '②①③')))
 
     def test_independent_order_claims_are_opt_in_for_legacy_receipts(self):
         q = self.question()

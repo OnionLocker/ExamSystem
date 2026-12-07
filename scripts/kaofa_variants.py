@@ -43,6 +43,43 @@ def ledger_path(path: Path | None = None) -> Path:
     return Path(path) if path else Path(os.environ.get("KAOFA_LEDGER") or LEDGER)
 
 
+def planned_variant_counts(paths, module: str, batch_id: str) -> Counter:
+    """按已冻结的蓝图计数。同一套计划只计一次，不写历史账本。"""
+    counts = Counter()
+    seen = set()
+    for path in paths:
+        path = Path(path)
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(plan, dict):
+            raise ValueError(f"{path} 不是冻结计划")
+        slots = plan.get("slots")
+        if module == "资料分析":
+            prior_id = plan.get("seed") if plan.get("material_types") else None
+        elif plan.get("status") == "planned" and plan.get("module") == module:
+            # 旧 DSH 冻结文件的批次号只记录在所在目录名里。
+            prior_id = plan.get("batch_id") or (path.resolve().parent.name if path.name == "plan.json" else None)
+        else:
+            prior_id = None
+        if not isinstance(prior_id, str) or not prior_id or not isinstance(slots, list) or not slots:
+            raise ValueError(f"{path} 不是有效的{module}冻结计划")
+        if prior_id == batch_id:
+            raise ValueError(f"{path} 是本套计划，不能作为前序计划")
+        if prior_id in seen:
+            continue
+        seen.add(prior_id)
+        for slot in slots:
+            if not isinstance(slot, dict):
+                raise ValueError(f"{path} 含无效槽位")
+            tag, variant, count = slot.get("tag"), slot.get("kaofa_variant"), slot.get("count", 1)
+            if (not isinstance(tag, str) or not tag.startswith(module + "-")
+                    or type(count) is not int or count < 1
+                    or (variant is not None and not isinstance(variant, str))):
+                raise ValueError(f"{path} 含无效或尚未冻结的{module}槽位")
+            if variant:
+                counts[tag, variant] += count
+    return counts
+
+
 UNANSWERED_SHARE = 0.5
 
 
@@ -126,7 +163,8 @@ def level_pool(variants: list[dict], tier: str | None) -> list[dict]:
 
 
 def pick(tag: str, variants: list[dict], used: Counter, taken: Counter, rng: random.Random,
-         boost: dict | None = None, tier: str | None = None, prefer: set[str] | None = None) -> dict:
+         boost: dict | None = None, tier: str | None = None, prefer: set[str] | None = None,
+         planned_counts: Counter | None = None) -> dict:
     """同批先铺开不重复；错得多的变式（boost 高）权重放大、同批可占两份；近期练得多的降权。
 
     prefer 是有同考点真题参照的变式 id 集合（数量关系用）：命中则加权，避免抽到只能靠同考点
@@ -134,6 +172,7 @@ def pick(tag: str, variants: list[dict], used: Counter, taken: Counter, rng: ran
     """
     boost = boost or {}
     prefer = prefer or set()
+    planned_counts = planned_counts or {}
 
     def score(v):
         w = max(1, int(v.get("weight") or 1))
@@ -147,7 +186,8 @@ def pick(tag: str, variants: list[dict], used: Counter, taken: Counter, rng: ran
         b = boost.get((tag, v["id"]), 1.0)
         share = 2 if b >= WEAK_EXTRA_SHARE else 1
         load = used[(tag, v["id"])]
-        return (taken[v["id"]] / share, load / (w * b), rng.random())
+        return (taken[v["id"]] / share, planned_counts.get((tag, v["id"]), 0),
+                load / (w * b), rng.random())
     return min(variants, key=score)
 
 
@@ -179,7 +219,8 @@ def resolve_variants(tag: str, wanted, variants: list[dict]) -> list[dict]:
 
 def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: dict | None = None,
                     ledger: Path | None = None, today: dt.date | None = None,
-                    boost: dict | None = None, difficulty: str | None = None) -> list[dict]:
+                    boost: dict | None = None, difficulty: str | None = None,
+                    planned_counts: Counter | None = None) -> list[dict]:
     """把有变式清单的槽位拆成每题一个，并写入变式要求。
 
     - 默认：在该考点全部变式里轮转，近期少练、错得多（boost）的优先，错得多的同批可占两份。
@@ -226,7 +267,7 @@ def assign_variants(module: str, slots: list[dict], *, seed: str = "", catalog: 
         taken = taken_by_tag.setdefault(tag, Counter())
         base = {k: v for k, v in slot.items() if k not in ("kaofa_variant", "kaofa_focus")}
         for _ in range(int(slot["count"])):
-            variant = pick(tag, pool, used, taken, rng, boost, tier, prefer)
+            variant = pick(tag, pool, used, taken, rng, boost, tier, prefer, planned_counts)
             taken[variant["id"]] += 1
             extra = user_brief
             if extra and slot.get("auto_brief"):
@@ -245,7 +286,7 @@ ZILIAO_SKIP_KINDS = {"judge", "chart_match"}
 
 def assign_ziliao_variants(slots: list[dict], *, seed: str = "", targeted: bool = False, catalog: dict | None = None,
                            ledger: Path | None = None, today: dt.date | None = None,
-                           boost: dict | None = None) -> list[dict]:
+                           boost: dict | None = None, planned_counts: Counter | None = None) -> list[dict]:
     """资料分析每题挑一个细分考法。整套卷按槽位题型（kind）与材料形态筛选，保留原有题型配额；
     专项不限题型，在该考点全部细分考法里轮转。综合判断、图表匹配、定性快判和锁定考法的槽位不动。"""
     catalog = load_catalog() if catalog is None else catalog
@@ -278,7 +319,8 @@ def assign_ziliao_variants(slots: list[dict], *, seed: str = "", targeted: bool 
             # 资料默认 mid 不筛，保持原有题型与考法轮转；只有整篇/单题调成易或难才按层级缩小范围。
             pool = level_pool(pool, slot["difficulty"])
         tag = str(slot["tag"])
-        variant = _ziliao_pick(tag, pool, used, taken, used_family, rng, boost, force=bool(wanted))
+        variant = _ziliao_pick(tag, pool, used, taken, used_family, rng, boost, force=bool(wanted),
+                               planned_counts=planned_counts)
         taken[variant["id"]] += 1
         if not wanted and variant.get("family"):
             used_family.add(variant["family"])
@@ -296,7 +338,8 @@ ZILIAO_RECENT_DECAY = 0.7
 
 
 def _ziliao_pick(tag: str, variants: list[dict], used: Counter, taken: Counter, used_family: set[str],
-                 rng: random.Random, boost: dict | None = None, force: bool = False) -> dict:
+                 rng: random.Random, boost: dict | None = None, force: bool = False,
+                 planned_counts: Counter | None = None) -> dict:
     """资料分析按真题权重抽取：优先铺开不同问法族（family），同批先不重复，近期每练一次权重乘 0.7；
     force=True（点名变式）时忽略问法族去重。"""
     boost = boost or {}
@@ -305,9 +348,11 @@ def _ziliao_pick(tag: str, variants: list[dict], used: Counter, taken: Counter, 
         fresh = [v for v in variants if v.get("family") and v["family"] not in used_family]
         if fresh:
             variants = fresh
-    # 2) 同批先不重复
-    least = min(taken[v["id"]] for v in variants)
-    pool = [v for v in variants if taken[v["id"]] == least]
+    # 2) 先比较本套，再比较本批已冻结的用量。
+    planned_counts = planned_counts or {}
+    loads = {v["id"]: (taken[v["id"]], planned_counts.get((tag, v["id"]), 0)) for v in variants}
+    least = min(loads.values())
+    pool = [v for v in variants if loads[v["id"]] == least]
     weights = [max(1, int(v.get("weight") or 1)) * ZILIAO_RECENT_DECAY ** used[(tag, v["id"])]
                * boost.get((tag, v["id"]), 1.0) for v in pool]
     point = rng.random() * sum(weights)

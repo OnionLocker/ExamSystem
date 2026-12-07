@@ -141,60 +141,6 @@
       "exampleSource": "原创例句"
     },
     {
-      "id": "daily-20261017:投早投小投长期投硬科技",
-      "word": "投早投小投长期投硬科技",
-      "wordType": "collocation",
-      "explanation": "引导资本投向早期项目、小微主体、长回报周期与硬科技领域的政策取向。",
-      "usage": "可作对策排比；强调补齐早期融资短板。",
-      "examples": [
-        "政府引导基金应坚持投早投小投长期投硬科技，把资金导入初创科技企业。"
-      ],
-      "rivals": [
-        "投成熟投龙头",
-        "短平快",
-        "模式创新优先"
-      ],
-      "cloze": [
-        "科创基金要引导耐心资本____，服务关键核心技术突破。"
-      ],
-      "source": "每日读报 2026-10-17：穗200亿元科创母基金全球遴选子基金",
-      "publicSources": [
-        {
-          "title": "穗200亿元科创母基金全球遴选子基金",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/17/content_10183761.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261017:先回本后分利",
-      "word": "先回本后分利",
-      "wordType": "collocation",
-      "explanation": "先收回本金，再分配超额收益的收益分配顺序。",
-      "usage": "常见于引导基金、合伙协议；体现本金优先与风险安排。",
-      "examples": [
-        "按照先回本后分利原则，引导基金收回出资后再让渡部分超额收益。"
-      ],
-      "rivals": [
-        "先分利后回本",
-        "同期分红",
-        "保底收益"
-      ],
-      "cloze": [
-        "基金合伙协议约定____，以稳定社会资本预期。"
-      ],
-      "source": "每日读报 2026-10-17：穗200亿元科创母基金全球遴选子基金",
-      "publicSources": [
-        {
-          "title": "穗200亿元科创母基金全球遴选子基金",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/17/content_10183761.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
       "id": "daily-20261017:具体而微",
       "word": "具体而微",
       "wordType": "idiom",

@@ -16,7 +16,7 @@ import re
 import sys
 
 from . import voxel
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "voxel_views"
 TAG = "判断推理-图形推理-空间类-三视图"
@@ -87,11 +87,11 @@ def _connected2(cells):
     return seen == cells
 
 
-TIER = {"easy": ((2, 3), 3, (5, 8)), "mid": ((3, 3), 3, (7, 11)), "hard": ((3, 4), 3, (9, 14))}
+TIER = {"easy": ((2, 3), 2, (5, 8)), "mid": ((3, 3), 3, (7, 10))}
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in TIER else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     (a, b), hmax, (lo, hi) = TIER[tier]
     if rng.random() < 0.5:
         a, b = b, a
@@ -150,7 +150,7 @@ def generate(rng, difficulty):
     return {"stem": STEM_ANY if polarity == "any" else STEM_FRONT, "polarity": polarity,
             "heights": [[x, y, n] for (x, y), n in sorted(h.items())],
             "options": [sorted(map(list, o)) for o in options], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier], **meta}
+            "difficulty": {"easy": 2, "mid": 3}[tier], **meta}
 
 
 # ---------------------------------------------------------------- 渲染
@@ -227,6 +227,8 @@ def read_views(svg_text):
 def judge(svgs, pngs=None, stem=None, texts=None):
     cells, ox, oy, s, has_front = read_solid(svgs["figure"])
     issues, seen = voxel.verify_drawing(pngs["figure"], cells, ox, oy, s)
+    if stem is not None and stem != (STEM_FRONT if has_front else STEM_ANY):
+        issues.append("题干视图问法与图示正面标记不一致")
     tops = {}
     for x, y, z in cells:
         tops[(x, y)] = max(tops.get((x, y), -1), z)

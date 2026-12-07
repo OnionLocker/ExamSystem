@@ -25,7 +25,7 @@ import daily_paper_scheduler
 import daily_plan_scheduler
 import daily_politics_scheduler
 import daily_review_plan
-from quantity_exam import REFERENCE, parent, tier_counts
+from quantity_exam import REFERENCE, daily_core, extension_pool, parent, tier_counts
 from china_workday import is_workday, workday_reason
 from kaodian_profile import ensure_schema
 from scheduler_common import (
@@ -171,24 +171,31 @@ class PaperSchedulerTest(unittest.TestCase):
                                         if s['tag'].endswith('-细节判断题') and '不能得出' in str(s.get('brief')))
                     reading_seen.update('author-agree' for s in slots if '最有可能认同' in str(s.get('brief')))
                 else:
-                    self.assertTrue(all(s['difficulty'] == 'mid' for s in slots))
+                    hard = [s for s in slots if s['difficulty'] == 'hard']
+                    self.assertEqual([s['tag'].split('-')[2] for s in hard], ['组合排列', '削弱题型'])
+                    self.assertEqual({s['kaofa_variant'] for s in hard},
+                                     {'ranking-identity-grid', 'absolute-decision-necessary-condition'})
+                    self.assertTrue(all(s['difficulty'] == 'mid' for s in slots if s not in hard))
                     counts = Counter(s['tag'].split('-')[2] for s in slots)
-                    self.assertEqual(counts['加强题型'], 4)
+                    self.assertEqual(counts['加强题型'], 3)
                     self.assertEqual(counts['原因解释'], 3)
-                    self.assertEqual(counts['论证结构'], 3)
+                    self.assertEqual(counts['论证结构'] + counts['论证缺陷'], 3)
                     self.assertEqual(counts['组合排列'], 2)
-                    self.assertEqual(counts['翻译推理'] + counts['削弱题型'], 3)
+                    self.assertEqual(counts['翻译推理'] + counts['真假推理'], 2)
+                    self.assertEqual(counts['削弱题型'], 2)
                     gaps = {'linear-seat-position', 'add-condition-must', 'add-premise-derive'}
                     self.assertEqual(len([s for s in slots if s.get('kaofa_variant') in gaps]), 1)
                     gaps |= {'cannot-explain-except', 'impossible-option-substitution'}
                     reading_seen.update(s['kaofa_variant'] for s in slots if s.get('kaofa_variant') in gaps)
-        self.assertEqual(len(seq_seen), 5)
+        self.assertEqual(seq_seen, {parent(r['tag']) for r in REFERENCE['references'] if '-数字推理-' in r['tag']}
+                         | {parent(e['tag']) for e in REFERENCE.get('extensions', []) if '-数字推理-' in e['tag']})
         self.assertEqual(reading_seen, set(daily_paper_scheduler.DISTRIBUTION['reading_cycle'])
                          | {'本题用4个', '本题用6个', 'quote',
                             'linear-seat-position', 'add-condition-must', 'add-premise-derive',
                             'cannot-explain-except', 'impossible-option-substitution',
                             'spirit', 'detail-negative', 'author-agree'})
-        self.assertEqual(math_seen, {parent(r['tag']) for r in REFERENCE['references'] if '-数学运算-' in r['tag']})
+        self.assertEqual(math_seen, {parent(r['tag']) for r in REFERENCE['references'] if '-数学运算-' in r['tag']}
+                         | {parent(e['tag']) for e in REFERENCE.get('extensions', []) if '-数学运算-' in e['tag']})
 
     def test_three_day_internal_quotas_survive_leaf_and_variant_resolution(self):
         from collections import Counter
@@ -205,7 +212,12 @@ class PaperSchedulerTest(unittest.TestCase):
                             self.assertIn(slot['kaofa_variant'], [v['id'] for v in variants_for(slot['tag'], load_catalog())])
                     resolved = assign_variants(module, slots, seed=str(day), ledger=Path(tmp)/'empty', boost={})
                     self.assertEqual(sum(s['count'] for s in resolved), 15)
-                    self.assertTrue(all(s['difficulty'] == 'mid' for s in resolved))
+                    hard = [s for s in resolved if s['difficulty'] == 'hard']
+                    if module == '判断推理':
+                        self.assertEqual([s['tag'].split('-')[2] for s in hard], ['组合排列', '削弱题型'])
+                        self.assertTrue(all(s['difficulty'] == 'mid' for s in resolved if s not in hard))
+                    else:
+                        self.assertTrue(all(s['difficulty'] == 'mid' for s in resolved))
                     if module == '言语理解与表达':
                         blanks = [int(re.search(r'恰为(\d)空', s['brief'])[1])
                                   for s in resolved if '逻辑填空' in s['tag']]
@@ -213,7 +225,120 @@ class PaperSchedulerTest(unittest.TestCase):
                         self.assertFalse(any('connective-logic' in s['tag'] or 'poetry-scene-match' in s['tag'] for s in resolved))
                     else:
                         premise_count += sum(s['count'] for s in resolved if '@strengthen-premise' in s['tag'])
-            self.assertEqual(premise_count, 8)
+            self.assertEqual(premise_count, 5)
+
+    def test_same_day_rotation_changes_content_and_keeps_paper_sizes(self):
+        from collections import Counter
+        day = dt.date(2026, 11, 13)
+        support, sequence_hard, signatures = set(), [], []
+        for index in range(3):
+            logic = daily_paper_scheduler.paper_slots('判断推理', day, rotation_index=index)
+            signatures.append([(s['tag'], s.get('kaofa_variant')) for s in logic])
+            support.update(s.get('kaofa_variant') for s in logic if '加强题型' in s['tag'])
+            self.assertEqual(sum(s['count'] for s in logic), 15)
+            math = daily_paper_scheduler.paper_slots('数量关系', day, history=[], rotation_index=index)
+            self.assertEqual(len(math), 15)
+            counts = Counter(s['difficulty'] for s in math)
+            self.assertGreaterEqual(counts['hard'], 2)
+            self.assertGreaterEqual(counts['mid'], 6)
+            self.assertLessEqual(counts['easy'], 7)
+            sequence_hard.append(sum(s['difficulty'] == 'hard' for s in math[:5]))
+        self.assertEqual(len({str(s) for s in signatures}), 3)
+        self.assertTrue({'mechanism-support', 'except-causal-support', 'means-goal-bridge',
+                         'single-variable-control'} <= support)
+        self.assertEqual(sequence_hard, [1, 0, 0])
+        blueprint = json.loads(daily_paper_scheduler.blueprint_of('判断推理', day, rotation_index=1))
+        self.assertEqual(blueprint['slots'], daily_paper_scheduler.paper_slots('判断推理', day, rotation_index=1))
+
+    def test_batch_text_blueprints_offer_compatible_variants_with_same_quotas(self):
+        from kaofa_variants import load_catalog, resolve_variants, variants_for
+
+        day = dt.date(2026, 11, 13)
+        catalog = load_catalog()
+        for module in ('言语理解与表达', '判断推理'):
+            for index in range(12):
+                single = daily_paper_scheduler.paper_slots(module, day, rotation_index=index)
+                batch = json.loads(daily_paper_scheduler.blueprint_of(
+                    module, day, rotation_index=index, batch_rotation=True))['slots']
+                self.assertEqual(len(batch), len(single))
+                for original, slot in zip(single, batch):
+                    self.assertEqual({k: v for k, v in slot.items() if k != 'kaofa_variant'},
+                                     {k: v for k, v in original.items() if k != 'kaofa_variant'})
+                    choices = slot.get('kaofa_variant')
+                    if choices:
+                        variants = resolve_variants(slot['tag'], choices, variants_for(slot['tag'], catalog))
+                        if slot['difficulty'] == 'hard':
+                            self.assertGreater(len(variants), 1)
+                            self.assertTrue(all(v['level'] == 3 for v in variants))
+
+    def test_daily_and_batch_start_new_text_coverage_cycles(self):
+        from collections import Counter
+
+        start = dt.date.fromisoformat(daily_paper_scheduler.DISTRIBUTION['start'])
+        for daily in (True, False):
+            counts = Counter()
+            for index in range(12):
+                for module in ('言语理解与表达', '判断推理'):
+                    slots = daily_paper_scheduler.paper_slots(
+                        module, start + dt.timedelta(days=index) if daily else start,
+                        rotation_index=None if daily else index, batch_rotation=not daily)
+                    for slot in slots:
+                        tag = slot['tag']
+                        if 'explanation-relation' in tag:
+                            counts['解释对应'] += 1
+                            self.assertIn('恰为2空，各空均填四字成语', slot['brief'])
+                        if 'morpheme-emphasis' in tag:
+                            counts['语素侧重'] += 1
+                            self.assertIn('恰为1空，填常见实词', slot['brief'])
+                        if '真假推理' in tag:
+                            counts[slot['kaofa_variant']] += 1
+                            if slot['kaofa_variant'] == 'mixed-truth-count':
+                                self.assertIn('两真两假', slot['brief'])
+                        if '论证缺陷' in tag:
+                            counts['论证缺陷'] += 1
+                            self.assertIn('直接辨认', slot['brief'])
+            self.assertEqual(counts, {'解释对应': 4, '语素侧重': 2, 'mixed-truth-count': 2,
+                                      'assume-speaker-truth': 1, 'conditional-chain-truth': 1,
+                                      '论证缺陷': 2})
+
+    def test_rotation_index_rejects_invalid_values(self):
+        for value in [-1, 1.5, True]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                daily_paper_scheduler.paper_slots('判断推理', dt.date(2026, 11, 13), rotation_index=value)
+
+    def test_quantity_batch_rotates_frozen_slots_before_import(self):
+        from collections import Counter
+
+        day = dt.date(2026, 11, 13)
+        with mock.patch.object(daily_paper_scheduler, 'recent_history', return_value=[]) as history:
+            batch = daily_paper_scheduler.quantity_batch_blueprints(day, 12, start_rotation_index=0)
+        history.assert_called_once_with(daily_paper_scheduler.DB, day)
+        standalone = [daily_paper_scheduler.paper_slots('数量关系', day, history=[], rotation_index=i)
+                      for i in range(12)]
+        self.assertEqual(len(batch), len(standalone))
+        self.assertEqual(batch[0]['slots'], standalone[0])
+        extension_tags = []
+        for blueprint, previous in zip(batch, standalone):
+            slots = blueprint['slots']
+            for kind, part, baseline in (('sequence', slots[:5], previous[:5]),
+                                         ('math', slots[5:], previous[5:])):
+                self.assertEqual(Counter(s['difficulty'] for s in part),
+                                 Counter(s['difficulty'] for s in baseline))
+                self.assertTrue(daily_core(kind == 'sequence') <= {parent(s['tag']) for s in part})
+                extension = [s['tag'] for s in part if s.get('extension')]
+                self.assertEqual(len(extension), 1)
+                if kind == 'math':
+                    self.assertGreaterEqual(sum(parent(s['tag']) in daily_core() for s in part), 6)
+                    extension_tags.extend(extension)
+        self.assertEqual(set(extension_tags[:len(extension_pool('math'))]),
+                         {s['tag'] for s in extension_pool('math')})
+        self.assertNotEqual(extension_tags[0], extension_tags[1])
+
+        def regular_tags(slots):
+            return {s['tag'] for s in slots if not s.get('extension')}
+
+        shared = regular_tags(batch[0]['slots']) & regular_tags(batch[1]['slots'])
+        self.assertLess(len(shared), len(regular_tags(standalone[0]) & regular_tags(standalone[1])))
 
     def test_review_row_does_not_block_paper_set(self):
         conn = sqlite3.connect(":memory:")

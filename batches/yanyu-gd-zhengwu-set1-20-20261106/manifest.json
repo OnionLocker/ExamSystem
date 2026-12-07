@@ -1,0 +1,20 @@
+{
+  "batch_id": "yanyu-gd-zhengwu-set1-20-20261106",
+  "source": "广东省考行测·言语理解与表达·政务语境高频词特训（套一：党建作风与基层治理·20题）",
+  "region": "广东-模拟",
+  "year": 2026,
+  "kind": "manual",
+  "notes": "套一 20 题：党建作风、基层治理、干部能力、群众工作。原创政务材料改写，答案词取自词库 S/A 级权重词；每题解析含“语境线索 + 逐项判定 + 每个选项的本意”。",
+  "generation": {
+    "style_marker": "GONGKAO-STYLE-v1",
+    "batch_constraints": {
+      "all_original": true,
+      "question_count": 20,
+      "tag_counts": {
+        "言语理解与表达-逻辑填空-成语实词综合": 19,
+        "言语理解与表达-逻辑填空-词的辨析": 1
+      },
+      "no_images": true
+    }
+  }
+}

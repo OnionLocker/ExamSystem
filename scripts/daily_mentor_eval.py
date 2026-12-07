@@ -431,6 +431,10 @@ def merge_items(topics, activity_rows) -> list[str]:
     return items
 
 
+def _has_recording_history(cur):
+    return cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_analyses'").fetchone() is not None
+
+
 def fetch_activity_rows(date_str: str) -> list[dict]:
     if not os.path.exists(EXAM_DB):
         return []
@@ -484,7 +488,7 @@ def fetch_activity_rows(date_str: str) -> list[dict]:
              WHERE status = 'done' AND exam_date = ?
             """,
             (date_str,),
-        ).fetchall()
+        ).fetchall() if _has_recording_history(cur) else []
         for title, duration_sec in reviews:
             minutes = round((duration_sec or 0) / 60)
             if minutes <= 0:
@@ -624,11 +628,12 @@ def backfill_digest() -> int:
             ):
                 if d:
                     dates.add(d)
-            for (d,) in cur.execute(
-                "SELECT DISTINCT exam_date FROM exam_analyses WHERE status = 'done' AND exam_date IS NOT NULL"
-            ):
-                if d:
-                    dates.add(d)
+            if _has_recording_history(cur):
+                for (d,) in cur.execute(
+                    "SELECT DISTINCT exam_date FROM exam_analyses WHERE status = 'done' AND exam_date IS NOT NULL"
+                ):
+                    if d:
+                        dates.add(d)
         finally:
             conn.close()
     if os.path.isdir(REPORTS_DIR):

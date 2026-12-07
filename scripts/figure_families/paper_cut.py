@@ -17,7 +17,7 @@ from shapely import affinity
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
-from .core import LETTERS, Svg, options_sheet, parse
+from .core import LETTERS, Svg, options_sheet, parse, tier_of
 
 NAME = "paper_cut"
 TAG = "判断推理-图形推理-空间类-折纸剪纸"
@@ -67,7 +67,7 @@ def unfold(hole, steps):
     return hole
 
 
-FOLDS = {"easy": 1, "mid": 2, "hard": 3}
+FOLDS = {"easy": 1, "mid": 2}
 
 
 def axes(shape):
@@ -111,7 +111,7 @@ def _same(a, b, tol=0.004):
 
 
 def generate(rng, difficulty):
-    tier = difficulty if difficulty in FOLDS else rng.choice(("easy", "mid", "mid", "hard"))
+    tier = tier_of(difficulty)
     shape, steps = SQUARE, []
     for _ in range(FOLDS[tier]):
         choices = axes(shape)
@@ -155,7 +155,7 @@ def generate(rng, difficulty):
             "steps": [{"line": [list(line[0]), list(line[1])], "keep": keep, "before": _coords(b), "after": _coords(a)}
                       for line, keep, b, a in steps],
             "hole": _coords(hole), "options": [_coords(g) for g in [answer] + picked], "answer": 0,
-            "difficulty": {"easy": 2, "mid": 3, "hard": 4}[tier]}
+            "difficulty": {"easy": 2, "mid": 3}[tier]}
 
 
 def _coords(geom):

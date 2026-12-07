@@ -60,33 +60,6 @@
       "exampleSource": "原创例句"
     },
     {
-      "id": "daily-20261029:城市治理总客服",
-      "word": "城市治理总客服",
-      "wordType": "collocation",
-      "explanation": "喻12345作为统一入口承接大小诉求、统筹分派落实的角色；方便群众一号通达。",
-      "usage": "热线／政务服务论述；强调统一入口而非替代职能部门履职。",
-      "examples": [
-        "把政务热线做成城市治理总客服，关键是接得住、分得准、办得实。"
-      ],
-      "rivals": [
-        "多头热线互踢皮球",
-        "替代部门履职",
-        "只接听不闭环"
-      ],
-      "cloze": [
-        "人们把12345热线亲切称为“____”。"
-      ],
-      "source": "每日读报 2026-10-29：一根热线，串起治理新路",
-      "publicSources": [
-        {
-          "title": "一根热线，串起治理新路（人民时评）",
-          "url": "https://paper.people.com.cn/rmrb/pc/content/202610/29/content_30188340.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
       "id": "daily-20261029:治理绣花针",
       "word": "治理绣花针",
       "wordType": "collocation",
@@ -249,33 +222,6 @@
       "exampleSource": "原创例句"
     },
     {
-      "id": "daily-20261029:一小时产业圈",
-      "word": "一小时产业圈",
-      "wordType": "collocation",
-      "explanation": "零部件就近配套、快速响应的产业协同半径；如东莞一部智能手机九成零部件可就近配齐。",
-      "usage": "制造业当家／产业集群论据；强调配套密度与协同效率。",
-      "examples": [
-        "县域若能嵌入珠三角一小时产业圈，订单响应会快过远距离外协。"
-      ],
-      "rivals": [
-        "单纯生活通勤圈",
-        "配套空白",
-        "远距离散乱外协"
-      ],
-      "cloze": [
-        "在东莞，一部智能手机九成零部件可就近配齐，“____”彰显配套协同效率。"
-      ],
-      "source": "每日读报 2026-10-29：智造“链”亚太 共赢向未来",
-      "publicSources": [
-        {
-          "title": "智造“链”亚太 共赢向未来",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/28/content_10184576.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
       "id": "daily-20261029:产业底盘",
       "word": "产业底盘",
       "wordType": "collocation",
@@ -318,33 +264,6 @@
       ],
       "cloze": [
         "新质生产力加速培育、____，不断勾勒出高质量发展新图景。"
-      ],
-      "source": "每日读报 2026-10-29：智造“链”亚太 共赢向未来",
-      "publicSources": [
-        {
-          "title": "智造“链”亚太 共赢向未来",
-          "url": "https://epaper.nfnews.com/nfdaily/html/202610/28/content_10184576.html",
-          "kind": "出处原文"
-        }
-      ],
-      "exampleSource": "原创例句"
-    },
-    {
-      "id": "daily-20261029:产业链创新链",
-      "word": "产业链创新链",
-      "wordType": "collocation",
-      "explanation": "产品背后配套企业与创新协同的整套体系；海外客户看重的不只是单品，更是生态优势。",
-      "usage": "产业集群／开放合作论据；强调生态而非孤立出口。",
-      "examples": [
-        "招引链主企业时，要同步补齐产业链创新链，避免单点落地难成势。"
-      ],
-      "rivals": [
-        "孤立产品出口",
-        "单点落地",
-        "有链无创新"
-      ],
-      "cloze": [
-        "海外客户看中的不只是产品，更是背后一整套____。"
       ],
       "source": "每日读报 2026-10-29：智造“链”亚太 共赢向未来",
       "publicSources": [

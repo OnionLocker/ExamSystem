@@ -11,6 +11,10 @@ import sqlite3
 REFERENCE = json.loads((Path(__file__).resolve().parents[1] /
     'hermes-skills/quiz-pipeline/references/gd-quantity-sprint-reference.json').read_text(encoding='utf-8'))
 
+# 延伸考法：广东同类考过、但近三年参照池没收录的变式。每套 1 道，easy/mid。
+EXTENSIONS = REFERENCE.get('extensions') or []
+EXTENSION_INTERVAL_DAYS = 3
+
 
 def parent(tag):
     return tag.split('-@', 1)[0]
@@ -56,18 +60,84 @@ def tier_counts(day, kind):
     return dict(cycles[offset % len(cycles)])
 
 
-def reference_slots(day, kind, *, priorities=None, caps=None, allowed=None, seed=None, history=()):
+def scale_tiers(counts, total):
+    """把档位配比缩到 total 道，按最大余数取整，保持 easy/mid 比例。"""
+    current = sum(counts.values())
+    if not total or total >= current:
+        return dict(counts)
+    tiers = list(counts)
+    raw = {tier: counts[tier] * total / current for tier in tiers}
+    scaled = {tier: int(raw[tier]) for tier in tiers}
+    for tier in sorted(tiers, key=lambda tier: -(raw[tier] - scaled[tier]))[:total - sum(scaled.values())]:
+        scaled[tier] += 1
+    return scaled
+
+
+def extension_pool(kind):
+    sequence = kind == 'sequence'
+    return [row for row in EXTENSIONS if ('-数字推理-' in row['tag']) == sequence]
+
+
+def extension_slots(day, kind, count=1, *, history=(), seed=None, shard=0, skip=0, planned_counts=None):
+    """延伸考法槽：与真题槽分开，只从 extensions 里取。
+
+    轮换按"跨套用量"走：同一考法用得越少越先出，同一天里 15 题卷（shard=0）与
+    20 题复习卷（shard=1）错开一个位次，不靠日历间隔。
+    """
+    pool = extension_pool(kind)
+    if not pool or count <= 0:
+        return []
+    if count + skip > len(pool):
+        raise ValueError(f'延伸考法不足：{kind} 只有 {len(pool)} 个')
+    tags = {row['tag'] for row in pool}
+    planned_counts = planned_counts or {}
+    uses, last_seen = {}, {}
+    for item in history:
+        if item['tag'] not in tags:
+            continue
+        uses[item['tag']] = uses.get(item['tag'], 0) + 1
+        date = dt.date.fromisoformat(item['day'])
+        if date <= day:
+            last_seen[item['tag']] = max(last_seen.get(item['tag'], date), date)
+    start = min(day, dt.date.fromisoformat(REFERENCE['start']))
+    rng = random.Random(seed or f'{day}:{kind}:extension')
+    ties = {row['tag']: rng.random() for row in pool}
+    order = {row['tag']: (index + shard) % len(pool) for index, row in enumerate(pool)}
+
+    def rank(row):
+        tag = row['tag']
+        gap = (day - last_seen.get(tag, start - dt.timedelta(days=EXTENSION_INTERVAL_DAYS))).days
+        return (planned_counts.get(tag, 0), uses.get(tag, 0), -min(gap, 30), order[tag], ties[tag])
+
+    picked = sorted(pool, key=rank)[skip:skip + count]
+    return [{'tag': row['tag'], 'count': 1, 'difficulty': row['difficulty'], 'extension': True,
+             'title': row['title'],
+             'brief': (f"延伸考法（广东同类考过、近三年真题未考，不是超纲）：只考「{row['title']}」。"
+                       f"{row['ask']} 参照：{row['example']}。"
+                       f"难度按 {row['difficulty']} 卡住，解题动作不超出广东常用工具，不加条件、不改问法。")}
+            for row in picked]
+
+
+def reference_slots(day, kind, *, priorities=None, caps=None, allowed=None, seed=None, history=(),
+                    count=None, tiers=None, planned_counts=None):
     """年年考的大类每日练，考频优先；按已入库记录避重、到期补练。"""
     sequence = kind == 'sequence'
+    # 2026-11-10：hard 参照重新入池。此前只收 easy/mid，hard 通道等于被池子本身堵死；
+    # 现在由 tier_counts 的 hard 需求决定是否真的选到，硬档仍只落在有 hard 原题的考法上。
     pool = [r for r in REFERENCE['references']
-            if r['difficulty'] in {'easy', 'mid'}
-            and ('-数字推理-' in r['tag']) == sequence and (allowed is None or r['tag'] in allowed)]
+            if ('-数字推理-' in r['tag']) == sequence and (allowed is None or r['tag'] in allowed)]
     core = daily_core(sequence)
     limits = {parent(r['tag']): (caps or {}).get(parent(r['tag']), 2 if sequence else 3) for r in pool}
     if not core <= limits.keys():
         raise ValueError('真题重点缺少有效子考法：' + '、'.join(sorted(core - limits.keys())))
-    remaining = tier_counts(day, kind)
+    if tiers is not None:
+        remaining = {tier: int(n) for tier, n in tiers.items()}
+    elif count:
+        remaining = scale_tiers(tier_counts(day, kind), count)
+    else:
+        remaining = tier_counts(day, kind)
     counts = Counter()
+    planned_counts = planned_counts or {}
     rng = random.Random(seed or f'{day}:{kind}')
     ties = {r['id']: rng.random() for r in pool}
     selected = []
@@ -99,10 +169,14 @@ def reference_slots(day, kind, *, priorities=None, caps=None, allowed=None, seed
         used = sum(r['tag'] == tag for r in selected)
         overdue = max(0, gap - interval + 1) if not used else 0
         need_core = sum(parent(r['tag']) in core for r in selected) < core_target
+        core_match = int((p in core) == need_core)
+        # 批内避重在核心配额内比较，避免后几套全靠低频考法填槽。
+        order = ((core_match, -planned_counts.get(tag, 0), overdue) if planned_counts
+                 else (overdue, core_match))
         # 薄弱/遗忘只在同考频、同覆盖紧迫度内倾斜，不能挤走到期常考点。
         priority = (priorities or {}).get(tag, (priorities or {}).get(p, 1))
         ref_gap = (day - last_reference.get(row['id'], start - dt.timedelta(days=30))).days
-        return (overdue, int((p in core) == need_core), -used,
+        return (*order, -used,
                 int(gap >= 2), years, -counts[p], priority, gap, ref_gap, ties[row['id']])
 
     def enough(rows, demand, capacity, missing=()):

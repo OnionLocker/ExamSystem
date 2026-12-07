@@ -88,11 +88,23 @@ def adjudication_ok(item: dict, answer: str) -> bool:
 
 def lite_allowed_tiers(tier: str, category: str = "", policy: str | None = None) -> tuple[str, ...]:
     if category == '数量关系' and policy == TRAINING_POLICY:
+        # 2026-11-10：恢复 hard 压轴通道。三年 45 题里 hard 5 道（11%），此前通道关闭导致
+        # 每套 15 题恒为 easy/mid，压轴结构性缺席。easy/mid 槽仍只收低档防凑难度，
+        # hard 槽收 mid+hard（不低于锚题即可入库），落库档位由 quiz_lite.record_level 记录。
+        if tier == 'hard':
+            return ('mid', 'hard')
         return ('easy',) if tier == 'easy' else ('easy', 'mid') if tier in {'mid', 'auto'} else ()
     if category == '数量关系' and policy == CALIBRATION_POLICY:
         return ('easy', 'mid', 'hard')
     if policy == GD_EXAM_POLICY_V2:
-        return ("easy", "mid") if tier in {"mid", "auto"} else (tier,)
+        # 2026-11-10：判断推理设两道 hard 压轴。校准显示真题与模拟题几乎不会被评 hard
+        # （三套真题两位都评 mid 的仅 24%，无一评 hard），所以 hard 槽收 mid+hard：
+        # 只要不低于锚题即可入库，评 easy 仍退回；实际档位按两位较低评级记录。
+        if tier in {"mid", "auto"}:
+            return ("easy", "mid")
+        if tier == "hard":
+            return ("mid", "hard")
+        return (tier,)
     if policy == GD_EXAM_POLICY:
         # 2026-11-06 用户确认（全模块，不只是政治/常识）：按盲解官与考官的实际评级入库，
         # 声明 mid 收 easy+mid，声明 hard 收 mid+hard；不因“评得比声明容易”反复退题。
@@ -479,9 +491,20 @@ def lite_reasoning_issues(blind: dict, examiner: dict, tier: str, claims: list[s
     for row, role, reason_label in ((blind, "盲解官", "独立难度依据"),
                                      (examiner, "考官", "难度删条件核查依据")):
         actual = row.get("actual_difficulty")
+        allowed = lite_allowed_tiers(tier, category, policy)
+        # 2026-11-10：数量 easy 槽的档位以考官为准。考官手里有同考法真题参照和难度下限，
+        # 盲解既不知道声明档位、也看不到参照；实测同一批题两轮盲解的 easy 数从 9 掉到 4，
+        # 让它对 easy 槽有一票否决会把评级噪声变成返修。盲解只保留“判 hard 即退回”的否决权。
+        if category == '数量关系' and policy == TRAINING_POLICY and tier == 'easy' and role == '盲解官':
+            allowed = ('easy', 'mid')
+        # 2026-11-11（B-16）：mid 槽同样解除盲解的一票否决。落库档位对 easy/mid 取两位较低，
+        # 盲解判 hard 也抬不高记录档位，只会把整批卡成“14/15”。实测 t02 Q4 题面一字未改，
+        # 考官连判 5 次 mid、盲解连判 4 次 mid，第 6 次偶发 hard 即阻断入库；重派同组立刻回 mid。
+        if category == '数量关系' and policy == TRAINING_POLICY and tier == 'mid' and role == '盲解官':
+            allowed = ('easy', 'mid', 'hard')
         if not isinstance(actual, str) or actual not in {"easy", "mid", "hard"}:
             issues.append(f"{role}缺少有效实际难度档位")
-        elif actual not in lite_allowed_tiers(tier, category, policy):
+        elif actual not in allowed:
             issues.append(f"{role}实际评定为 {actual}，不匹配声明档位 {tier}："
                           + str(row.get('difficulty_reason') or '')[:500])
         if not isinstance(row.get("difficulty_reason"), str) or not row["difficulty_reason"].strip():
@@ -662,8 +685,13 @@ def validate_lite_review(batch_dir: Path, evidence: dict, ids: list[str]) -> Non
             if errors:
                 raise ValueError(f"轻量推导核验失败：{qid}：" + "；".join(errors))
             if exam_policy in REFERENCE_POLICIES or version in {7, 9, 10} or lite_allowed_tiers(tier, question.get("category"), policy) == ("mid", "hard"):
-                actual_level = min({"easy": 2, "mid": 3, "hard": 4}[role["actual_difficulty"]]
-                                   for role in (blind, examiner))
+                levels = [{"easy": 2, "mid": 3, "hard": 4}[role["actual_difficulty"]]
+                          for role in (blind, examiner)]
+                # 与 quiz_lite.record_level 同一口径：数量压轴槽取两位较高（防压轴被降级），
+                # 其余取较低（防凑难度）。两处不一致会让入库和预检各判一次难度。
+                quantity_hard = (question.get("category") == '数量关系'
+                                 and exam_policy == TRAINING_POLICY and tier == 'hard')
+                actual_level = max(levels) if quantity_hard else min(levels)
                 if question.get("difficulty") != actual_level:
                     raise ValueError(f"实际难度须按两位审核较低评级记录：{qid}")
     for qid, item in results.items():
@@ -914,8 +942,9 @@ def validate_paper_hard_rules(manifest: dict, questions: list[dict], batch_dir: 
             raise ValueError("资料清单不通过：" + "；".join(errors))
     generated = generated_questions(questions)
     from quiz_quantity import sequence_stem_issues
+    from seq_rules import sequence_style_issues
     for question in generated:
-        issues = sequence_stem_issues(question)
+        issues = sequence_stem_issues(question) + sequence_style_issues(question)
         if issues:
             raise ValueError(f"{question.get('external_id')}: {'；'.join(issues)}")
     # 1) 单选完整性（双答案兜底）：答案唯一字母、至少 4 个互不相同的选项

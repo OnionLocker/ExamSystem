@@ -15,11 +15,11 @@ def family_suite(names: tuple[str, ...], per_tier: int = 2) -> type:
     def add(name):
         def test_generate(self):
             fam = families()[name]
-            for i, tier in enumerate(("easy", "mid", "hard") * per_tier):
+            for i, tier in enumerate(("easy", "mid") * per_tier):
                 item = make_item(fam, f"regression-{i}", tier, "ABCD"[i % 4])
                 self.assertEqual(item["verdict"]["correct"], ["ABCD"[i % 4]], f"{name} 第 {i} 题")
                 self.assertTrue(item["explanation"].strip())
-                self.assertIn(item["draft"]["difficulty"], (2, 3, 4))
+                self.assertIn(item["draft"]["difficulty"], (2, 3))
                 self.assertTrue(item["draft"]["stem"].strip())
 
         def test_deterministic(self):

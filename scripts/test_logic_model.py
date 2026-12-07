@@ -134,6 +134,23 @@ class LogicModelTest(unittest.TestCase):
         double = {**ARRANGE, "options": {**ARRANGE["options"], "D": "乙 != 1"}}
         self.assertIn("A、D 都满足", lm.check(double, "A")["issues"][0])
 
+    def test_hard_arrangement_requires_more_than_one_model(self):
+        single = {"vars": {n: ["1", "2"] for n in ("甲", "乙")},
+                  "background": ["distinct(甲, 乙)"], "constraints": ["甲 == 1"],
+                  "options": {"A": "乙 == 2", "B": "甲 == 2", "C": "乙 == 1", "D": "甲 != 1"},
+                  "ask": "must_true"}
+        self.assertEqual(lm.solve(single)["models"], 1)
+        self.assertEqual(lm.check(single, "A", depth=False)["verdict"], "PASS")
+        out = lm.check(single, "A", depth=False, require_multi=True)
+        self.assertEqual(out["verdict"], "REJECT")
+        self.assertIn("一解直排", out["issues"][0])
+        multi = lm.check(ARRANGE, "A", depth=False, require_multi=True)
+        self.assertEqual(multi["verdict"], "PASS", multi)
+        # 只有声明 hard 的组合排列才走多解校验，mid 不因单一排列被退。
+        hard = {"tags": ["判断推理-逻辑判断-组合排列-单题"], "difficulty": 4, "answer": "A", "formal": single}
+        self.assertIn("一解直排", lm.check_question(hard)["issues"][0])
+        self.assertIsNone(lm.check_question({**hard, "difficulty": 3})["issues"] or None)
+
     def test_possible_not_must_and_premise(self):
         possible = {**ARRANGE, "ask": "possible", "options": {"A": "甲 == 1", "B": "丙 == 2", "C": "丁 == 4", "D": "乙 == 1"}}
         self.assertEqual(lm.solve(possible)["correct"], ["B"])

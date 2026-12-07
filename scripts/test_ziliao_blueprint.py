@@ -76,17 +76,65 @@ class RotationTest(unittest.TestCase):
     def test_only_imported_papers_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("imported", "failed"):
+            for name in ("imported", "partial", "failed"):
                 (root / name).mkdir()
                 (root / name / "M01-plan.json").write_text(json.dumps(
                     {"theme_key": name, "slots": [{"kind": "share"}]}))
             conn = sqlite3.connect(root / "exam.db")
             conn.execute("CREATE TABLE questions(batch_id TEXT)")
-            conn.execute("INSERT INTO questions VALUES ('imported')")
+            conn.executemany("INSERT INTO questions VALUES (?)", [("imported",)] * 20 + [("partial",)])
             conn.commit()
             conn.close()
             dirs = bp.imported_dirs(root, root / "exam.db", 6)
-        self.assertEqual([d.name for d in dirs], ["imported"])
+            full = bp.imported_dirs(root, root / "exam.db", 6, count=20)
+        self.assertEqual({d.name for d in dirs}, {"imported", "partial"})
+        self.assertEqual([d.name for d in full], ["imported"])
+
+    def test_rolling_guarantees_count_frozen_and_imported_papers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "exam.db"
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE questions(batch_id TEXT)")
+                for index in range(11):
+                    directory = root / f"old-{index}"
+                    directory.mkdir()
+                    for material in range(1, 5):
+                        (directory / f"M0{material}-plan.json").write_text(json.dumps({"slots": [{"kind": "share"}] * 5}))
+                    conn.executemany("INSERT INTO questions VALUES (?)", [(directory.name,)] * 20)
+            paths, attempts = [], []
+            for index in range(12):
+                seed = f"rolling-{index}"
+                paper = bp.build_blueprint(seed=seed, output_dir=root, db=db, ledger=root / "absent",
+                                           prior_plans=tuple(paths))
+                path = root / f"{seed}.json"
+                path.write_text(json.dumps(paper))
+                paths.append(path)
+                attempts.append({s.get("kaofa_variant") for s in paper["slots"]})
+                for material in range(4):
+                    slots = paper["slots"][material * 5:(material + 1) * 5]
+                    self.assertEqual(len(slots), 5)
+                    for slot in slots:
+                        if slot.get("kaofa_variant") == "cumulative-current":
+                            self.assertEqual(paper["material_types"][material], "monthly")
+
+        self.assertTrue({"cumulative-current", "diff-indicator-rate"} <= attempts[0])
+        for variant, interval in bp.COVERAGE_WINDOWS.values():
+            for start in range(len(attempts) - interval + 1):
+                self.assertTrue(any(variant in p for p in attempts[start:start + interval]), (variant, start))
+
+    def test_frozen_share_trend_survives_typical_quota(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paper = bp.build_blueprint(seed="coverage-0", output_dir=root, db=root / "absent",
+                                       ledger=root / "no-ledger")
+        graph_shares = [s for s in paper["slots"] if s.get("kind") == "share_change"
+                        and s.get("material_type") in {"years", "line"}]
+        self.assertTrue(graph_shares)
+        for slot in graph_shares:
+            self.assertEqual(slot["kaofa_variant"], "multi-year-share-trend")
+            self.assertEqual(slot["option_format"], "exact")
+            self.assertIn("答题须使用图中独有数值", slot["brief"])
 
 
 class BlueprintAnswersTest(unittest.TestCase):

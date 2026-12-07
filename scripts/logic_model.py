@@ -428,8 +428,13 @@ def redundant_constraints(formal: dict, answer: str, limit: int | None = None) -
     return redundant
 
 
-def check(formal: dict, answer: str, *, depth: bool = True, limit: int | None = None) -> dict:
-    """核对唯一答案；depth=True 另报告删条件诊断，难度由完整解法审核。"""
+def check(formal: dict, answer: str, *, depth: bool = True, limit: int | None = None,
+          require_multi: bool = False) -> dict:
+    """核对唯一答案；depth=True 另报告删条件诊断，难度由完整解法审核。
+
+    require_multi=True 用于声明的 hard 组合排列：除答案唯一外，还要求存在两种以上合法排列，
+    否则属于"一解直排"，考生排完即得答案，难度撑不起 hard。
+    """
     try:
         result = solve(formal, limit=limit)
     except FormalError as exc:
@@ -445,6 +450,9 @@ def check(formal: dict, answer: str, *, depth: bool = True, limit: int | None = 
         issues.append(f"按形式化，{'、'.join(result['correct'])} 都满足设问「{ASKS[result['ask']]}」，答案不唯一（{status}）")
     elif result["correct"] != [answer]:
         issues.append(f"按形式化，满足设问的是 {result['correct'][0]}，题面键定 {answer}（{status}）")
+    if not issues and require_multi and result["ask"] == "must_true" and result["models"] < 2:
+        issues.append("声明 hard 的组合排列只有一种合法排列，属一解直排；须做成两层属性交叉，"
+                      "让合法排列至少两种、只有正确项在所有排列中成立")
     if not issues and result["ask"] in ("must_true", "possible"):
         given = {_squash(c) for c in [*(formal.get("background") or []), *(formal.get("constraints") or [])]}
         if _squash((formal.get("options") or {}).get(answer)) in given:
@@ -466,7 +474,9 @@ def check_question(question: dict, *, require_structure: bool = False) -> dict |
         return {'verdict': 'REJECT', 'issues': ['same_structure只能用于论证结构单选题']}
     elif family != 'deduction' or question.get('question_type', 'single') != 'single' or not isinstance(formal, dict):
         return None
-    return check(formal, question.get('answer'), limit=space_limit((question.get('tags') or [''])[0]))
+    tag = str((question.get('tags') or [''])[0])
+    hard_order = str(question.get('difficulty')) in {'4', '4.0'} and '组合排列' in tag
+    return check(formal, question.get('answer'), limit=space_limit(tag), require_multi=hard_order)
 
 
 def main(argv: list[str] | None = None) -> int:

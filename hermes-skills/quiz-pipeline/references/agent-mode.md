@@ -7,7 +7,11 @@
 > `SKILL.md` 不必通读：DSH 只需查「铁律」「批次命名与推进节奏」「1. 抽出参数」三节，以及模块文件里点名的小节；其余是 Hermes 调用方式和资料、图推、申论等其他入口。
 
 
-DSH 上的文字题一律按本文出题：DSH 自己写题、派子 agent 审核，脚本只负责选点与变式分配、形式化判定、预检、闸门和入库；不调用服务器上的出题模型。Hermes 不用本文，走 SKILL.md 第 2 步的脚本入口。适用于文字题：数量 / 言语 / 文字逻辑判断 / 政治 / 常识。图推（程序出图）、资料、申论不走这条，用 SKILL.md 里各自的专用入口。资料分析在 DSH 上同样直接调用流水线脚本：整套 `scripts/ziliao_agent_paper.py`，单篇或指定考点专项 `scripts/ziliao_material_pipeline.py`（参数见 SKILL.md「资料分析」），用 `pwsh` 后台运行等回执即可，不要自己写资料题。
+> **新逻辑批次（r9）**：接单会话直接任协调者/套长，轻规划后派作者分组写题，再派独立审核；单套不加转派层，多套共用容量队列。作者分工、实际可用并发及角色隔离以[dsh-logic.md](dsh-logic.md)第0节为准，覆盖本文旧套长层级和全量同时派发的要求。资料改按dsh-ziliao第0节单层协调；混合请求遵守dsh-multi-paper共用容量队列，其他模块保留实质写题分工。
+
+> **其他模块独立请求的执行主体（2026-11-10 起）**：本文流程由「套长」子 agent 执行——它自己写题、自己派审核、自己 `--dsh-import` 并回一行「已入库」。主会话只负责规划与派单，不参与具体某套的写题、审核、改题或入库（见 [dsh-multi-paper.md](dsh-multi-paper.md) 第 0 节）。
+
+DSH 上的文字题一律按本文出题：DSH 自己写题、派子 agent 审核，脚本只负责选点与变式分配、形式化判定、预检、闸门和入库；不调用服务器上的出题模型。Hermes 不用本文，走 SKILL.md 第 2 步的脚本入口。适用于文字题：数量 / 言语 / 文字逻辑判断 / 政治 / 常识。图推（程序出图）、资料、申论不走这条，用各自专用入口。**DSH资料整套自写按 [dsh-ziliao.md](dsh-ziliao.md)**，执行`gd-ziliao-core-20261113-r10`：接单先跑 `ziliao_batch_scaffold.py`；接单会话直接协调，沿共用容量队列按篇写审；用专用脚本的plan/check/kit/assemble/import，kit后按核心流程第4节完整替换静态角色前缀为r9、保留动态后缀。按终稿最短解、首期边界和完整解析验收，依赖范围局部重审；不调用服务器写题。
 
 资料分析的材料形态、篇幅、必要读图、题干及选项按 [广东卷面规则](ziliao-paper-styles.md#gd--广东卷默认日常)（2026-11-03 更新）执行；默认 `mid` 不排除原卷式定位与文字理解题。项目 `.dsh/skills/quiz-pipeline` 链接到本技能目录，Hermes、DSH 与每日任务共用入口，不另维护一份旧模板。每日资料配比及停发规则见 [每日出题总览](daily-paper-scheduler.md)。
 
@@ -15,10 +19,9 @@ DSH 上的文字题一律按本文出题：DSH 自己写题、派子 agent 审�
 
 ```bash
 python3 scripts/quiz_gm.py --module '逻辑判断' --point '削弱题型' --variant '某变式名' --count 5 --actor dsh --plan-only
-python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --variant '直接定位读数' --count 6 --actor dsh --import
 ```
 
-文字题先 `--plan-only`（`--actor dsh` 即使不加也只出槽位），按返回的每个 `kaofa_variant_name` 写题，再走本文的审核和入库。资料题不要自己写，`--import` 交给脚本跑完一篇 N 题；指定了变式就必须整篇都是该变式。省略变式则由脚本在该知识点内分配。
+文字题先 `--plan-only`（`--actor dsh` 即使不加也只出槽位），按返回的每个 `kaofa_variant_name` 写题，再走本文的审核和入库。DSH资料不走本文的通用写审链；整套及指定规模的边界见专用规范，不把旧 `quiz_gm --import` 服务器路径当作DSH自写入口。
 
 参数抽取、目录查询、命名、难度口径与 Hermes 完全相同（见 SKILL.md「一套流程，平台只决定谁写题」），本文只写 DSH 写题与派审的步骤。命令示例统一写成 shell 命令，按本平台的后台方式执行（见 SKILL.md「平台差异」）。
 
@@ -34,16 +37,16 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
    ```
 
    返回的 `slots[]` 里每题有 `kaofa_variant_name`、`brief`（"本题考法变式：xxx…必须按此变式命题"）和讲解卡 `definition`；返回的 `theme_plan[]` 是整批题材蓝图（每题一条 domain/scene/actors/core_issue/structures/seed_id），`theme_quota` 是本题量的配额。逐题按分配的变式命题，不出清单外的考法；同时按 `theme_plan` 写具体场景和核心问题，不从其他题抄同一场景。言语逻辑填空的选项写法见 `dsh-yanyu.md`。
-3. 按变式生成题目 JSON（stem / options / answer / analysis / question_type / theme_meta）。≥15 题注意答案字母均衡（任一字母 ≤40%）。
+3. 按变式生成题目 JSON（stem / options / answer / analysis / question_type / theme_meta）。新逻辑由作者按dsh-logic第0—1节分组写独立分片，协调者不预写完整题和答案；全部题合并后统一balance、完整取claims/kit，不按分片改plan。≥15 题注意答案字母均衡（任一字母 ≤40%）。
    `theme_meta` 字段：`domain`、`scene`、`actors`、`core_issue`、`argument_structure`、`seed_id`。按 `theme_plan` 写；判断推理必须写论证/推理结构（因果、类比、必要条件等）。库外新场景写 `seed_id: "custom"`，不要因为种子库没有就拒写。题材元数据不替代 `tags`。
-   **所有文字单选题在派审前先打乱正确项字母**（数量、资料的数值选项也优先消除答案集中；判断正误题固定A/B含义不打乱）：
+   **所有文字单选题在派审前先打乱正确项字母**（数量、资料的纯数值选项**不动**：它们必须保持升序或降序，答案分布靠写题时挑数值档位解决，程序会跳过这类选项；判断正误题固定A/B含义不打乱）：
 
    ```bash
    python3 /home/ubuntu/ExamSystem/scripts/quiz_lite.py --batch-id '<batch_id>' --module '<模块>' --balance-options <题目文件>
    ```
 
    用打印出来的题目继续派审。选项、答案、解析中的选项称呼和 `formal.options` 同步换位；逻辑变量A/B、A项目等实体名保留。文件里已经有 `review` 时不能再打乱，带图题需走专用流程。Hermes 走脚本出题时，这一步在审核前自动完成，已通过题不再换位。
-   **逻辑演绎题（翻译推理、真假推理、组合排列-单题）每题另写 `formal`**，程序穷举判定答案唯一，判定通过的题可免独立核查官（格式见下文「演绎题 formal」）。确实无法有限穷举的写 `formal_skip` 说明原因，照常走三角色审核。
+   **逻辑演绎题（翻译推理、真假推理、组合排列-单题）每题另写 `formal`**，程序穷举判定答案唯一（格式见下文「演绎题 formal」）；新逻辑始终保留盲解与考官，formal语义由考官核查。确实无法有限穷举的写 `formal_skip` 说明原因，新逻辑仍走两类审核，考官保留逐句断言与题面完整/唯一性检查。
 4. **取待核查原句清单**：把题目（题目数组或 `{"questions":[...]}`）写成文件，用同一组 `--module / --blueprint / --batch-id` 跑：
 
    ```bash
@@ -51,24 +54,25 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
    ```
 
    返回每题 `claims`（带 `claim_index`，与闸门同一切分）、`theme_plan`（本题蓝图）和 `theme_issues`（本题元数据问题）以及 `fields`（本模块要哪些核查字段）。**不要自己切句**；改了解析就重新取。若 `theme_issues` 非空，先按它改 `theme_meta` 再派审。 新批次含逻辑填空时，`fields.option_group_check` 还会列明选项成组审核要求；该审核由考官独立填写，与 `claims` 是否为空无关。
-   **同时加 `--dsh-kit /home/ubuntu/ExamSystem/data/manual-dsh/<batch_id>/kit` 生成审核包（2026-11-06）**：按角色分组写出每个子 agent 的材料（`*_gN.json`，只含该角色所需）、输出模板（`*.template.json`）与任务说明（`*.prompt.md`，已含服务器审核同一口径与“只读本任务文件、不读其他文件、不跑脚本”）。返回的 `kit.tasks` 列出各任务；`changed_since_last` 列出自上次取 claims 以来改动过的题号；`precheck_warnings` 提示疑似选项字母错位（启发式，须人工核对，不拦截）。
+   **同时加 `--dsh-kit /home/ubuntu/ExamSystem/data/manual-dsh/<batch_id>/kit` 生成审核包（2026-11-06）**：按角色分组写出每个子 agent 的材料（`*_gN.json`，只含该角色所需）、输出模板（`*.template.json`）与任务说明（`*.prompt.md`，已含服务器审核同一口径与“只读本任务文件、不读其他文件、不跑脚本”）。新逻辑每轮`--dsh-kit`直接写`W/review-rN/kit`，同批claims串行执行，不覆盖旧轮目录。返回的 `kit.tasks` 列出各任务；`changed_since_last` 列出自上次取 claims 以来改动过的题号；`precheck_warnings` 提示疑似选项字母错位（启发式，须人工核对，不拦截）。
    每题另返回 `precheck_issues`（与服务器出题同一套送审前程序检查：字数上限、必填字段、设问与题型、语句排序形式、形式化、撞题等），顶层 `precheck.ok=false` 时 `fix_first` 列出题号。**先只按 `precheck_issues` 改这几题并重跑本步，清空后再派审**，不要审完才在 `--dsh-check` 被同样的问题退回。
-   带 `formal` 的题另返回 `items[].formal`：`verdict=REJECT` 时按 `issues`（如“A、D 都满足设问，答案不唯一”）先改题再重跑本步，**不要带着判定失败的题去派审**；`verdict=PASS` 时 `items[].fields` 只列考官要给的字段（`necessity_checks`、`formal_ok`、`formal_reason`）。
-5. 派子 agent 审核（与 Hermes 脚本内审核同一口径）。盲解官按 ≤8 题一组（15 题即两组）；考官与独立核查官工作量大，按 ≤5 题一组（15 题即三组），多开并行，避免最慢一组拖住整批。言语/判断推理每组加独立核查官——但 formal 判定 PASS 的演绎题不需要独立核查官，一组全是这类题就只派盲解官 + 考官。所有组同时派出，不分波次。
-   - **有审核包时直接按 `kit.tasks` 派审**：每个任务把对应 `*.prompt.md` 全文作为子 agent 任务原样发出，所有任务一次并行派完；不要自己另写模板或拼材料。
+   带 `formal` 的题另返回 `items[].formal`：`verdict=REJECT` 时按 `issues`（如“A、D 都满足设问，答案不唯一”）先改题再重跑本步，**不要带着判定失败的题去派审**；`verdict=PASS`的演绎题按模板填写`necessity_checks`、`formal_ok`、`formal_reason`；`same_structure`仍须usage_checks/question_check及formal语义核查，以本题fields和模板为准。
+5. 派子 agent 审核（与 Hermes 脚本内审核同一口径）。新逻辑首轮按kit.tasks原有分组保留全部必需角色，局部返修按dsh-logic第3节审核副本派发；容量够则全并行，不足按dsh-logic第0节队列完成补位；作者不审核本套，不复用污染上下文。其他模块盲解官按 ≤8 题一组（15 题即两组）；考官与独立核查官工作量大，按 ≤5 题一组（15 题即三组），多开并行，避免最慢一组拖住整批。言语按kit派独立核查官；新逻辑使用two-role-v1，盲解独立作答、考官填写usage_checks/question_check，formal演绎保留语义与necessity核查，不固定派第三人。其他模块保留原组划分；混合请求经共用容量队列，容量足够才同时派出。
+   - **按实际审核包派审**：新逻辑运行[dsh-logic第2节](dsh-logic.md)的`logic_review_round.py prepare`，按返回的full/pending/none决定任务，原样发送指定kit中prompt全文；工具完成短卡替换、冻结和局部裁切，禁止手工再切。其他模块沿其现行kit.tasks，数量直接使用共用源生成卡。盲解不附答案、设计或目标难度；全部任务共用容量队列，完成补位。
    - **等待用完成通知，不用 sleep 轮询**：子 agent 有完成通知就不要 `sleep 60/90/120`（实测9次共756秒，且结果落盘后平均晚70—96秒才发现）。
    - **材料一次给全，子 agent 不另读文件（2026-11-06）**：把本组题目与 `--dsh-claims` 返回的对应 `items[]`（claims、gd_anchor、formal 判定结果、fields）及讲解卡 `definition` 直接写进子 agent 任务（或放进一个本组专用文件并只给这一个路径），连同下文对应角色模板。明确告诉子 agent：不读规则文档、真题文件或其他批次，不运行脚本（formal 已由程序判定，输出格式由 `--dsh-check` 校验），读完即一次性输出 JSON；若必须读文件，优先用文件工具（见下文“子 agent 读写文件”）。实测考官自行多轮翻读时单个耗用可达百万 token、数分钟。
-   - **逐句判定只做一次（2026-11-05）**：需要独立核查官的题，`claims` 逐句判定只由核查官给 `usage_checks`；考官不再写 `necessity_checks`，导入时沿用 `usage_checks` 并记 `necessity_checks_source`。formal 判定 PASS 的演绎题没有核查官，仍由考官给 `necessity_checks`。
-   - **返修只重发失败题**：`--dsh-check` 点名的题改完后，只为这几题重新派对应角色（可合成一组），已通过的题不再派审；不要重开整波。改完后先重跑 `--dsh-claims --dsh-kit`，**按 `changed_since_last` 里的全部题号重派三类角色**（不要手写题号清单，实测曾漏掉改过解析的第2题），同一轮的复审一次并行派完。
+   - **逐句判定只做一次**：新逻辑由考官读取`usage_claims`真实填写`usage_checks`与`question_check`；言语仍由独立核查官给`usage_checks`；考官不再写 `necessity_checks`，导入时沿用 `usage_checks` 并记 `necessity_checks_source`。formal 判定 PASS 的演绎题，仍由考官给 `necessity_checks`。
+   - **返修按实际待审范围派发**：新逻辑按dsh-logic第3节生成新完整kit，向round prepare提供原plan、当前head轮及issues/actions，自动确定角色待审范围与可复用原证据；只改解析/formal且旧盲解仍有效时复用盲解，题干/选项变更双审。执行一次修复＋一次重设计上限，禁止清零重开。其他模块仍按自身changed_since_last及材料依赖范围独立重审。
    - **改选项后必须重跑 `--dsh-claims`**：打乱字母后再手工改写、重排选项，最容易让解析里的“X项”与选项错位（实测第13题即由此产生）。看 `precheck_warnings` 并逐项核对解析，再派审。
    - **重审保持独立（2026-11-06）**：返修重审的子 agent 只拿改后的题目与本轮 `--dsh-claims` 结果，不给、也不让其读取上一轮的审核输出（如 `check_out_*`、`exam_*` 旧文件）或旧结论；需要交代改动时，由派审方用一两句话说明“改了哪句/哪个选项”，不转述上一轮判定。先看到旧结论会顺着照抄或被带偏，重审就失去独立复核意义。
-   - **盲解与标答不一致时先裁决（2026-11-05）**：若某题只有“盲解官独立解出X，题面键定Y”这一条问题（考官其余各项及程序检查均通过），派一个裁决官子 agent：给题干、选项、标答、解析和盲解官的完整推理，按 `quiz_lite.ADJUDICATOR` 口径输出 `{"verdict":"key|blind|both|neither","refute_blind":"盲解错在哪一步，引原文","key_reason":"标答唯一成立的依据"}`，写入 `review.adjudication["题号"]`。只有 `verdict=key` 且两项理由具体（各≥10字）才放行；判 blind/both/neither 照常退回改题。真题校准显示盲解官约有13%会落入真题陷阱，裁决是为了不把有区分度的好题误杀，不得用于掩盖错答案。
+   - **逻辑的答案分歧**：按[dsh-logic第3节](dsh-logic.md)执行一次中立裁决，留存实际prompt/input/output；不复用下条含13%先验的裁决口径。
+   - **其他模块盲解与标答不一致时先裁决（2026-11-05）**：若某题只有“盲解官独立解出X，题面键定Y”这一条问题（考官其余各项及程序检查均通过），派一个裁决官子 agent：给题干、选项、标答、解析和盲解官的完整推理，按 `quiz_lite.ADJUDICATOR` 口径输出 `{"verdict":"key|blind|both|neither","refute_blind":"盲解错在哪一步，引原文","key_reason":"标答唯一成立的依据"}`，写入 `review.adjudication["题号"]`。只有 `verdict=key` 且两项理由具体（各≥10字）才放行；判 blind/both/neither 照常退回改题。真题校准显示盲解官约有13%会落入真题陷阱，裁决是为了不把有区分度的好题误杀，不得用于掩盖错答案。
    - 盲解官：只给题干选项（不给答案）→ answer / steps / also_valid / unsolvable / actual_difficulty / difficulty_reason
    - 考官：给题干、选项、答案、解析、讲解卡、该题 `kaofa_variant_name`、该题 claims → verdict / actual_difficulty / analysis_check / necessity_checks / 五维标志 / variant_match / issues
-   - 独立核查官（言语/判断推理）：不给答案，给题干选项和该题 claims → usage_checks；判断推理另给 question_check
-6. 组装 review.json：有审核包时直接跑 `python3 /home/ubuntu/ExamSystem/scripts/dsh_kit.py assemble <kit目录>`，生成 `<kit目录>/review.json`（缺任一组输出会报出缺哪个文件）。手工组装时：blind / examiner 的键是全局题号（从 1 起），核查官的 usage_checks / question_check 并入同题 examiner 项。
+   - 独立核查官（言语及旧冻结三审逻辑）：不给答案，给题干选项和该题claims→usage_checks；旧三审逻辑另给question_check。新逻辑两字段由考官真实填写
+6. 组装 review.json：新逻辑执行[dsh-logic第2节](dsh-logic.md)的`logic_review_round.py collect <完整kit目录>`核对并归并原证据，生成review.json；collected不代表可以入库。其他模块有审核包时运行`python3 /home/ubuntu/ExamSystem/scripts/dsh_kit.py assemble <kit目录>`。不代填缺失的判断。
 7. **预检**：同一组参数加 `--dsh-check review.json`。它在临时目录跑完导入校验 + 题材成对语义审计 + 签收 + 闸门复核，一次列出所有题的问题；不写批次目录、不入库、不占 batch_id。只修被点名的题或补漏判的句子，再预检，直到 `status=checked`。题材语义审计按题目内容指纹落盘（`data/.theme-semantic-cache/<batch_id>.json`），改题后只重审改动题及其相关题对；正式导入时内容未变即沿用，不再重跑模型。
-8. 同一组参数加 `--dsh-import review.json`，后台执行 → 题材审计 → 闸门 → 入库。成功回执 `status=success`、`imported=N`；失败把 `message` 原样告诉用户。题材冲突只会点名后出现的题（报“只重出后出现题”），不要整批重写。
+8. 数量/逻辑先完成冲刺规范的最终质量验收；逻辑按[dsh-logic.md](dsh-logic.md)第3节核对原角色的实质证据并执行有限返修，程序PASS不代替必要性、语义/分母、短解与前2套关系避重验收；数量按[dsh-quantity.md](dsh-quantity.md)第3节核对错项实际落点、两位算式矛盾、锚题关键动作及正式题对，缺口交原负责角色或回设计。再用同一组参数加 `--dsh-import review.json`，后台执行 → 题材审计 → 闸门 → 入库。成功回执 `status=success`、`imported=N`；失败把 `message` 原样告诉用户。题材冲突只会点名后出现的题（报“只重出后出现题”），不要整批重写。
 9. 万一正式导入仍失败：失败证据自动移到 `_dsh-failed/` 留档，**沿用同一 batch_id 和 blueprint** 修好重导，不换号、不整批重来。
 
 ## 失败定位与保留进度（2026-11-03 同步）
@@ -76,8 +80,8 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
 - **先区分调用失败与审核退题**：`TimeoutError` 说明调用超时，不能据此宣称上下文超限；`finish_reason=length` 才表示输出截断，输入超限须有服务端对应报错。超时或截断按 AGENTS.md 告知未完成并等待用户要求继续；用户已明确授权的本批同类故障续跑可直接执行，授权不扩大到后续新批次。
 - **DSH 沿原流程修复**：保留原批次号、蓝图和通过题，只修被点名的题或字段；解析变化后重新取 claims，题目变化后重新审核，直至 `--dsh-check` 通过再 `--dsh-import`。不要把服务器生成器的 `--resume` 当作 DSH 审核文件的恢复入口。
 - **服务器流程另有恢复入口**：数量、言语、文字逻辑判断、政治、常识已支持 `quiz_lite.py --batch-id '<原批次号>' --resume '<原批次目录>'`。它复用原计划与审核记录，已通过题的选项和 formal 保持对应；待审稿先审核，只补未通过题。此入口不改变 DSH 自写、派审的分工。
-- **先查退题原因，避免盲目重写**：无解、多解、条件矛盾、formal 与题面不符必须修复；单纯题材元数据不符先校正元数据并重新预检，不能篡改审核记录。新建数量批次已恢复原难度验收：easy/mid严格匹配声明档位，hard允许实际mid/hard；已冻结的 `gd-quantity-reference-v1` 批次才沿其历史策略。不得临时虚标难度或绕过闸门。
-- **多套服务器任务避免同时打满**：当前 `quiz_lite.py` 的模型并发上限是每个进程 2 路，多进程之间没有共享该信号量；多套优先逐套完成。并发压力可能增加超时，但没有对应服务日志时不把它断言为故障根因。
+- **先查退题原因，避免盲目重写**：无解、多解、条件矛盾、formal 与题面不符必须修复；单纯题材元数据不符先校正元数据并重新预检，不能篡改审核记录。新建数量批次按dsh-quantity当前口径：easy槽考官easy、盲解easy/mid；mid槽考官easy/mid、盲解可如实评easy/mid/hard；hard允许实际mid/hard。基础短解不因中档标签而强行加难，整卷评级数量如实报告，不为补标签返工；已冻结的`gd-quantity-reference-v1`批次沿历史策略。不得临时虚标难度或绕过闸门。
+- **多套服务器任务避免同时打满**：当前 `quiz_lite.py` 的模型并发上限是每个进程 2 路，多进程之间没有共享该信号量；多套优先逐套完成。并发压力可能增加超时，但没有对应服务日志时不把它断言为故障根因。**本条只约束服务器写题链路**：DSH 自己写题 + 子 agent 审核时不吃这个信号量，多套按 [dsh-multi-paper.md](dsh-multi-paper.md) 并行，不要照本条逐套串行。
 - **本次实证范围**：11 月 3 日四套逻辑题实际走服务器流程，最终 40 题入库，原先通过的 32 题保留；组合排列经历 8 轮，保存的 126 次模型响应均无 `finish_reason=length`。恢复功能通过 135 项相关测试；这不是一次 DSH 自写链的端到端验收。记录见 `data/manual-logic-request-20261103/completion.json`，维护详情见 [缺口记录](dsh-generality-gaps.md)。
 
 ## 题材蓝图与元数据（数量/言语/文字判断）
@@ -131,10 +135,12 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
 ## 出题要求
 
 - 答案字母与选项一致；判断题 A=正确 / B=错误；多选答案按升序拼接。
-- analysis 至少 30 字，可复算。判断推理的解析每一句都要被两位审查方逐句核查，写得简洁、每句都站得住；数量/言语尽量少用「只能/必须/必然」和用法限制断言，出现就会进入核查清单。
+- analysis 至少 30 字，可复算。新逻辑的解析每一句由考官逐句核查，独立盲解验证题目本身，写得简洁、每句都站得住；数量/言语尽量少用「只能/必须/必然」和用法限制断言，出现就会进入核查清单。
 - 题干 ≥15 字，像广东省考真题，锁定考法不发散。
 
 ## 子 agent 提示词模板
+
+新逻辑只用dsh-logic第2节与prepare生成的两类卡，不复制下列通用/历史三审模板。
 
 **盲解官**（不给答案）：
 
@@ -150,9 +156,9 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
 ```
 你是广东省考行测命题审核官。读取 <题目文件>（含题干选项答案解析）。下面附带各题考点讲解卡 definition，作为考法口径依据；另附各题待核查原句清单 <claims，来自 --dsh-claims>。
 逐题核对五维：difficulty_ok（难度对档）/kaodian_ok（锁定考法，对照讲解卡）/style_ok（像真题）/analysis_ok（解析可复算）/brief_ok（无额外要求）。
-言语、文字判断新批次（`--dsh-claims` 的 `fields.difficulty_ok` 有说明时）按 `gd-exam-standard-v2`：把该题 `items[].gd_anchor`（同题型粤真题）一并交给考官；actual_difficulty 照实评，easy 不单独退回；difficulty_ok 只在本题明显比真题更直接或评为 hard 时为 false。盲解官评 easy 也不退回，答错、also_valid 非空、unsolvable 仍退回。
+言语、文字判断新批次（`--dsh-claims` 的 `fields.difficulty_ok` 有说明时）按 `gd-exam-standard-v2`：把该题 `items[].gd_anchor`（同题型粤真题）一并交给考官；actual_difficulty 照实评，easy 不单独退回；difficulty_ok 只在本题明显比真题更直接时为 false（文字判断声明hard的槽位允许实际mid/hard且不得低于锚题，评easy不通过；常规mid槽考官评hard仍算偏离）。盲解官评 easy 也不退回，答错、also_valid 非空、unsolvable 仍退回。
 输出 JSON：{"examiner": {"1": {"verdict": "PASS", "actual_difficulty": "easy/mid/hard", "difficulty_reason": "...", "analysis_check": "重算过的推导", "necessity_checks": [{"claim_index": 0, "valid": true, "reason": "依据"}], "variant_match": {"ok": true, "reason": "依据", "quote": "题面原文片段"}, "difficulty_ok": true, "kaodian_ok": true, "style_ok": true, "analysis_ok": true, "brief_ok": true, "issues": []}}}
-（需要独立核查官的题，考官省略 `necessity_checks`，逐句判定只由核查官给 `usage_checks`；formal 判定 PASS 的演绎题照常由考官给。）
+（新逻辑考官真实填usage_checks/question_check，necessity_checks留空后由导入引用；言语仍由独立核查官给usage_checks；formal演绎由考官填necessity_checks。）
 - necessity_checks：对该题 claims 清单每一句给一条 {claim_index, valid, reason}；成立 valid=true 并写依据，存在反例或推理漏洞 valid=false 并写反例。清单为空给 []。不得跳句。
 - variant_match：题目文件注明“本题考法变式：xxx”时，核对本题实际设问结构与解题动作是否属于该变式（对照讲解卡与变式要求），返回 {"ok": true, "reason": "按'xxx'命题：<本题如何落到该变式>", "quote": "从当前题干或选项原样摘出体现该变式的一段，≥6字"}；退回该考点最常见默认考法、或只换场景不换解题动作 → ok=false 并写明差在哪。题目文件确实没注明任何变式时，才给 {"ok": true, "reason": "无细分考法"}。
 - 任一 false → REJECT 并在 issues 写明；全部 true 才 PASS
@@ -160,7 +166,7 @@ python3 scripts/quiz_gm.py --module '资料分析' --point '统计术语' --vari
 ```
 
 
-**独立核查官**（言语/判断推理，不给答案；formal 判定 PASS 的演绎题不需要）：
+**独立核查官**（言语及旧冻结三审逻辑，不给答案；新逻辑不使用此模板）：
 
 ```
 你是现代汉语用法/逻辑条件独立核查官，不做选择题、不知道标答。读取 <题目文件>（题干和选项），另附各题待核查原句清单 <claims，来自 --dsh-claims>。

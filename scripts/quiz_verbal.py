@@ -18,6 +18,12 @@ import theme_diversity as themes
 FAMILY_ORDER = ("fill", "sentence", "reading")
 FILL_OPTION_POLICY = 'contextual-distractor-v1'
 VERBAL_QUALITY_POLICY = 'parallel-fill-verified-order-v1'
+# 广东真题排序只有 4 句和 6 句两种体量：4 句见 2024 县级 Q25（179 字、单句约 45 字），
+# 6 句见 2022/2024/2026 各卷（247—335 字）。总字数低于下限，多半是短句拼凑，
+# 选项只剩首尾两个排除点，难度会塌，所以按句数给下限；5 句真题未出现，按 200 字过渡。
+ORDER_SENTENCE_MIN = 4
+ORDER_SENTENCE_MAX = 6
+ORDER_STEM_CHARS = {4: 175, 5: 200, 6: 220}
 GROUP_SIZE = {"fill": 3, "sentence": 2, "reading": 2}
 CORPUS_PER_GROUP = 2
 GD_FAMILY_ALIASES = {'语句填空题': '语句填空', '语句排序题': '语句排序'}
@@ -87,9 +93,22 @@ def fill_option_issues(question, check, tier):
 
 
 def order_form_issues(question, labels, answer_sequence):
-    """真题排序从不按编号顺序作答，每个编号都是完整句；开头连续顺序达4位（4句题即全顺序）视为可盲猜。"""
+    """真题排序只有 4 句和 6 句两种体量，且从不按编号顺序作答；每个编号都是完整句。
+
+    句数或总字数不达真题体量的，选项往往只剩首尾两个排除点，难度会塌；
+    开头连续顺序达 4 位（4 句题即全顺序）视为可盲猜。
+    """
     issues = []
     natural = ''.join(sorted(labels))
+    count = len(natural)
+    if count and not ORDER_SENTENCE_MIN <= count <= ORDER_SENTENCE_MAX:
+        issues.append(f'语句排序只有{count}个编号，真题只有4句和6句两种体量')
+    elif count:
+        floor = ORDER_STEM_CHARS.get(count) or 220
+        chars = len(re.sub(r'\s+', '', str(question.get('stem') or '')))
+        if chars < floor:
+            issues.append(f'语句排序{count}句共{chars}字，低于真题体量下限{floor}字；'
+                          f'须按完整长句写足，不得用短句拼成一眼可排的题')
     run = 0
     for got, want in zip(answer_sequence, natural):
         if got != want:
@@ -226,7 +245,7 @@ ANCHOR_TYPES = (
 )
 ANCHOR_RULE = """本批难度按广东真题对照（gd-exam-standard-v2）：actual_difficulty 仍如实评 easy/mid/hard 并写依据，但 easy 本身不构成退回，上文“目标mid时实际easy须REJECT”不适用。
 difficulty_ok 改为对照 gd_anchor（同题型广东真题，答案可信）判断：本题作答所需的必要辨析不明显少于该真题即为 true；
-仅当本题明显比真题更直接（关键词原样对应即可定答案、其余三项均与题干明显无关、无需任何比较）或实际评为 hard 时为 false，并在 issues 写明与真题差在哪。不得为了比真题更难而要求加条件或加长题干。
+仅当本题明显比真题更直接（关键词原样对应即可定答案、其余三项均与题干明显无关、无需任何比较）时为 false；声明 hard 的题，actual_difficulty 为 mid 或 hard 且不低于锚题即 true（校准显示真题几乎不会被评 hard，故评 mid 不视为失败；评 easy 仍为 false）；声明 mid 的题若实际评 hard，仍视为偏离目标。并在 issues 写明与真题差在哪。不得为了比真题更难而要求加条件或加长题干。
 """
 
 
@@ -299,6 +318,29 @@ def task_contract_issues(question, tag):
 
 
 _PLAIN_NUMBER = re.compile(r"^\s*[+-]?\d+(?:\.\d+)?%?\s*$")
+_NUMERIC_OPTION = re.compile(r"^[\s$\\{}0-9.,+\-*/^()A-Za-zπµ%×÷]+$")
+# 带单位的数值选项：数值主体 + 最多 4 个汉字单位（天/种/人/分钟/元/克/立方米/万元…）。
+# 2026-11-10：只认纯数值会把「300天」「65分钟」判成文字选项，换位后破坏单调顺序。
+_NUMERIC_UNIT_OPTION = re.compile(r"^[\s$\\{}0-9.,+\-*/^()A-Za-zπµ%×÷]+[\u4e00-\u9fff]{1,4}$")
+
+
+def _numeric_like(text: str) -> bool:
+    text = str(text or "")
+    if not re.search(r"\d", text):
+        return False
+    if _NUMERIC_OPTION.match(text):
+        return True
+    return bool(_NUMERIC_UNIT_OPTION.match(text))
+
+
+def _numeric_options(texts: list[str]) -> bool:
+    """四个选项都是数值、算式或带单位的数值（数量、资料的数值题）。
+
+    这类选项必须按大小升序或降序排列；换位会直接破坏顺序，而且换完也无法再"摊平"——
+    正确项的字母位置由它落在第几档决定。所以答案分布只能靠写题时分配数值来保证。
+    带单位的数值（「335元」「65分钟」「30万立方米」）同样算数值，不能被当成文字选项换位。
+    """
+    return all(_numeric_like(text) for text in texts)
 BALANCE_MODULES = {"言语理解与表达", "判断推理", "数量关系", "资料分析", "政治理论", "常识判断"}
 
 _OPTION_MENTION = re.compile(
@@ -364,6 +406,9 @@ def letters_movable(question: dict) -> bool:
         return False
     texts = [str(by_key[key].get("text") or "") for key in "ABCD"]
     if question.get('stem_images') or question.get('explanation_images') or any(o.get('images') for o in options):
+        return False
+    # 2026-11-08：数量/资料的数值选项必须单调，不能靠换位摊平答案字母。
+    if category in {'数量关系', '资料分析'} and _numeric_options(texts):
         return False
     return category != '言语理解与表达' or not all(_PLAIN_NUMBER.match(text) for text in texts)
 

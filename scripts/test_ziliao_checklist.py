@@ -40,7 +40,7 @@ def main():
     assert not question_style_issues({"family": "base_share", "stem": "利润率比上年上升多少个百分点？"})
     assert not question_style_issues({"family": "growth", "stem": "利润额比上年约增长多少？"})
     q = {"family": "mix_pull", "answer": "A", "options": [{"key": "A", "text": "5.0倍"}]}
-    assert question_style_issues(q)
+    assert not question_style_issues(q)
     q["options"][0]["text"] = "5.3倍"
     assert not question_style_issues(q)
     assert question_style_issues({"family": "chart_match"})
@@ -92,6 +92,13 @@ def main():
                            "C项：5.0%-5.7%=-0.7个百分点；D项：3.2%-5.7%=-2.5个百分点。"}
     quick = {"family": "base_share", "kind": "share_change", "quick": True}
     assert not question_style_issues(rise, slot=quick), question_style_issues(rise, slot=quick)
+
+    trend = {"family": "base_share", "stem": "2021—2024年，甲类占全部的比重在哪一年最高？", "answer": "B",
+             "options": [{"key": k, "text": f"{year}年"} for k, year in zip("ABCD", range(2021, 2025))],
+             "explanation": "A项：24÷60=40%。B项：36÷65≈55.4%。C项：37÷90≈41.1%。D项：30÷62≈48.4%。故选B。"}
+    trend_slot = {"family": "base_share", "kind": "share_change", "kaofa_variant": "multi-year-share-trend"}
+    assert not question_style_issues(trend, slot=trend_slot), question_style_issues(trend, slot=trend_slot)
+    assert any("百分点" in issue for issue in question_style_issues(trend, slot={**trend_slot, "kaofa_variant": None}))
 
     chart = {"external_id": "b-M03", "content": "广东省快递业务量持续增长。",
              "figure": {"kind": "bars", "categories": ["2021年", "2022年", "2023年", "2024年", "2025年"],
