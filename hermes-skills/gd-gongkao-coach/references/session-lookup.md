@@ -33,3 +33,6 @@
 ### 路径三：外部上传 PDF 与本地真题库
 - 粉笔 / 外部上传 PDF：`/home/ubuntu/ExamSystem/data/uploads/YYYY.MM.DD/pdf/`（未指定文件时取最新修改的 PDF，用 `fitz` 抽文本核对作答）
 - 本地广东真题 JSON 库：`/home/ubuntu/ExamSystem/data/zhenti/*.json`
+
+### 路径四：网页「录屏上传」做题视频
+- 视频存放目录：`/home/ubuntu/ExamSystem/data/exam-videos/`（文件名为 `YYYYMMDD-HHMMSS_<备注或原名>.<ext>`，未指定具体文件时按修改时间取最新视频）

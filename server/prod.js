@@ -134,9 +134,11 @@ function proxyApi(req, res) {
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
     proxyRes.pipe(res, { end: true });
   });
+  proxyReq.setTimeout(0);
 
+  req.on('aborted', () => proxyReq.destroy());
   proxyReq.on('error', () => {
-    res.writeHead(502);
+    if (!res.headersSent) res.writeHead(502);
     res.end('Bad Gateway: API server unreachable');
   });
 
@@ -235,6 +237,7 @@ function ensureTls() {
 const httpServer = http.createServer(onRequest);
 httpServer.keepAliveTimeout = 65000;
 httpServer.headersTimeout = 66000;
+httpServer.requestTimeout = 0;
 httpServer.on('upgrade', onUpgrade);
 
 let httpsServer = null;
@@ -242,6 +245,7 @@ try {
   httpsServer = https.createServer(ensureTls(), onRequest);
   httpsServer.keepAliveTimeout = 65000;
   httpsServer.headersTimeout = 66000;
+  httpsServer.requestTimeout = 0;
   httpsServer.on('upgrade', onUpgrade);
 } catch (err) {
   console.warn(`[web] TLS 不可用，仅 HTTP：${err.message}`);

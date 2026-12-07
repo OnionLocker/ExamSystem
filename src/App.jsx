@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
   Upload,
+  Video,
   Zap,
   Target,
   GraduationCap,
@@ -33,6 +34,7 @@ const NumericPractice = lazy(() => import('./practice/NumericPractice.jsx'));
 const Cheatsheet = lazy(() => import('./cheatsheet/Cheatsheet.jsx'));
 const StudyBoost = lazy(() => import('./studyBoost/StudyBoost.jsx'));
 const Uploads = lazy(() => import('./uploads/Uploads.jsx'));
+const ScreenRecordings = lazy(() => import('./screenRecordings/ScreenRecordings.jsx'));
 const AIQuizHome = lazy(() => import('./aiPractice/AIQuizHome.jsx'));
 const ShenlunHome = lazy(() => import('./shenlun/ShenlunHome.jsx'));
 const Knowledge = lazy(() => import('./knowledge/Knowledge.jsx'));
@@ -83,6 +85,7 @@ const NAV_ITEMS = [
   { id: 'drillTimer', icon: Hourglass, label: '刷题倒计时' },
   { id: 'moduleQueue', icon: ListOrdered, label: '模块队列' },
   { id: 'uploads', icon: Upload, label: '资料上传' },
+  { id: 'screenRecordings', icon: Video, label: '录屏上传' },
   { id: 'aiPractice', icon: Target, label: 'AI 练题' },
   { id: 'shenlun', icon: NotebookPen, label: '申论' },
 ];
@@ -804,6 +807,7 @@ const App = () => {
               {activeTab === 'drillTimer' && '刷题倒计时 · 空格切换模块'}
               {activeTab === 'moduleQueue' && '模块队列'}
               {activeTab === 'uploads' && '资料上传'}
+              {activeTab === 'screenRecordings' && '录屏上传 · 做题视频留档'}
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
             </h2>
@@ -867,6 +871,8 @@ const App = () => {
           {activeTab === 'moduleQueue' && <ModuleQueue />}
 
           {activeTab === 'uploads' && <Uploads />}
+
+          {activeTab === 'screenRecordings' && <ScreenRecordings />}
 
           {activeTab === 'aiPractice' && (
             <AIQuizHome

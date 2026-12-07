@@ -16,6 +16,7 @@ import knowledgeContentRouter from './routes/knowledgeContent.js';
 import dailyPlansRouter from './routes/dailyPlans.js';
 import shenlunRouter from './routes/shenlun.js';
 import speedMathRouter from './routes/speedMath.js';
+import screenRecordingsRouter from './routes/screenRecordings.js';
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use('/api/knowledge-content', knowledgeContentRouter);
 app.use('/api/daily-plans',     dailyPlansRouter);
 app.use('/api/shenlun',         shenlunRouter);
 app.use('/api/speed-math',      speedMathRouter);
+app.use('/api/screen-recordings', screenRecordingsRouter);
 
 app.use((err, _req, res, _next) => {
   console.error('[api error]', err);
@@ -53,6 +55,8 @@ app.use((err, _req, res, _next) => {
 const PORT = process.env.PORT || 3001;
 
 const server = http.createServer(app);
+// 允许大视频录屏长时流式上传，不触发 Node 默认 5 分钟 requestTimeout
+server.requestTimeout = 0;
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[api] listening on http://localhost:${PORT}`);
