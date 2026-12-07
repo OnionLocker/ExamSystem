@@ -110,6 +110,11 @@ class StructureModelTest(unittest.TestCase):
         q = {'tags': ['判断推理-逻辑判断-论证结构'], 'answer': 'A', 'question_type': 'single'}
         self.assertIsNone(lm.check_question(q))
         self.assertEqual(lm.check_question(q, require_structure=True)['verdict'], 'REJECT')
+        self.assertIsNone(lm.check_question({
+            **q,
+            'formal_skip': '粤2027 Q65型联言否前匹配单条件否前，考同一逻辑谬误而非严格符号元数镜像',
+        }, require_structure=True))
+        self.assertEqual(lm.check_question({**q, 'formal_skip': '太短'}, require_structure=True)['verdict'], 'REJECT')
         self.assertEqual(lm.check_question({**q, 'formal': STRUCTURE})['verdict'], 'REJECT')
         self.assertEqual(lm.check_question({**q, 'tags': ['判断推理-逻辑判断-翻译推理'],
                                           'formal': STRUCTURE})['verdict'], 'REJECT')

@@ -467,7 +467,12 @@ def check_question(question: dict, *, require_structure: bool = False) -> dict |
     family = family_of((question.get('tags') or [''])[0])
     formal = question.get('formal')
     structural = isinstance(formal, dict) and formal.get('ask') == 'same_structure'
+    skip_reason = str(question.get('formal_skip') or '').strip()
     if family == 'structure' and (require_structure or structural):
+        # 极短逻辑谬误相似题（如粤2027 Q57/Q65：前件联言元数简化或混入概念偷换/因果谬误）
+        # 允许声明 formal_skip 交由独立盲解与考官语义审查，不强锁严格符号同构。
+        if not structural and not formal and len(skip_reason) >= 8:
+            return None
         if question.get('question_type', 'single') != 'single' or not structural:
             return {'verdict': 'REJECT', 'issues': ['论证结构单选题须提供ask=same_structure的完整形式化']}
     elif structural:

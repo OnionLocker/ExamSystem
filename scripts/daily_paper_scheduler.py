@@ -269,7 +269,15 @@ def paper_slots(module: str, day: dt.date | None = None, *, history=None,
                     slot['kaofa_variant'] = ['absolute-decision-necessary-condition',
                                              'absolute-decision-collaboration-gap', 'absolute-decision-longterm-cost']
             elif family == '削弱题型':
-                slot['tag'] = f'判断推理-逻辑判断-削弱题型-@{weaken_groups[offset % len(weaken_groups)]}'
+                weaken_group = weaken_groups[offset % len(weaken_groups)]
+                slot['tag'] = f'判断推理-逻辑判断-削弱题型-@{weaken_group}'
+                # 2027 广东真题校准：常规削弱槽轮入“拆隐藏机制前提（Q59）”与“削弱选非（Q63）”
+                if weaken_group == 'weaken-causal':
+                    cycle_pick = (offset // len(weaken_groups)) % 3
+                    if cycle_pick == 1:
+                        slot['kaofa_variant'] = 'cut-hidden-mechanism-premise'
+                    elif cycle_pick == 2:
+                        slot['kaofa_variant'] = 'except-causal-weaken'
     return slots
 
 

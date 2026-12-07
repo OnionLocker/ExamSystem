@@ -297,9 +297,17 @@ class PaperSchedulerTest(unittest.TestCase):
                         if '论证缺陷' in tag:
                             counts['论证缺陷'] += 1
                             self.assertIn('直接辨认', slot['brief'])
-            self.assertEqual(counts, {'解释对应': 4, '语素侧重': 2, 'mixed-truth-count': 2,
-                                      'assume-speaker-truth': 1, 'conditional-chain-truth': 1,
-                                      '论证缺陷': 2})
+                        variant = slot.get('kaofa_variant')
+                        if isinstance(variant, str) and variant in {
+                            'short-fallacy-pattern',
+                            'conjunction-contrapositive-demorgan',
+                            'contrapositive-then-add-premise',
+                        }:
+                            counts[variant] += 1
+            self.assertEqual(counts, {'解释对应': 4, '语素侧重': 2, 'compound-two-truths-sub': 2,
+                                      'mixed-truth-count': 1, 'assume-speaker-truth': 1,
+                                      'short-fallacy-pattern': 1, 'conjunction-contrapositive-demorgan': 1,
+                                      'contrapositive-then-add-premise': 1, '论证缺陷': 1})
 
     def test_rotation_index_rejects_invalid_values(self):
         for value in [-1, 1.5, True]:

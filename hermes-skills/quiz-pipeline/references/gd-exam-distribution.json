@@ -320,21 +320,27 @@
   "logic_family_rotation": {
     "0": {
       "replace": "翻译推理",
-      "tag": "真假推理-@truth-opposition",
-      "variant": "mixed-truth-count",
-      "brief": "四人各作一条完整陈述，明确两真两假。换一个事实会引起真假人数变化，答案必须依赖这个名额。"
+      "tag": "真假推理-@lp-analytical-truth",
+      "variant": "compound-two-truths-sub",
+      "brief": "粤2027 Q61型：三人陈述混有假言命题、要么要么与原子句，明确有且仅有两人预测正确（无直接矛盾），需用包容或真值代入推出唯一结果。"
     },
     "2": {
       "replace": "论证结构",
-      "tag": "论证缺陷-@flaw-causal",
-      "variant": "gap-flaw-causal-1",
-      "brief": "设问直接辨认上述论证的主要逻辑错误，答案指出题干忽略其他因素也能导致同一结果。"
+      "tag": "论证结构-@structure-parallel",
+      "variant": "short-fallacy-pattern",
+      "brief": "粤2027 Q57/Q65型：极短1–2句题干，考查同一逻辑谬误（肯后/否前/中项不周延），允许正确项简化前件合取元数或错项混入概念偷换/因果谬误，可写formal_skip走语义双审。"
     },
     "3": {
       "replace": "翻译推理",
       "tag": "真假推理-@truth-opposition",
       "variant": "assume-speaker-truth",
       "brief": "设置唯一获胜或入选者及多人对结果的判断，明确恰有一人说真话。逐一核对赢家假设下的真话数后定答。"
+    },
+    "5": {
+      "replace": "翻译推理",
+      "tag": "翻译推理-@trans-demorgan",
+      "variant": "conjunction-contrapositive-demorgan",
+      "brief": "粤2027 Q53型：前件为联言的假言命题（如¬A且¬B→¬C）配后件否定与单支真值，须走逆否→德摩根→否定肯定三步推出另一支。"
     },
     "6": {
       "replace": "翻译推理",
@@ -351,8 +357,14 @@
     "9": {
       "replace": "翻译推理",
       "tag": "真假推理-@lp-analytical-truth",
-      "variant": "conditional-chain-truth",
-      "brief": "明确真话或假话的条数。须将真假名额与复合条件连在一起推理才能定答。"
+      "variant": "compound-two-truths-sub",
+      "brief": "粤2027 Q61型：三人陈述混合假言命题、要么要么与肯定句，明确恰有两人预测正确，用真值表或代入唯一锁定结论。"
+    },
+    "11": {
+      "replace": "翻译推理",
+      "tag": "翻译推理-@trans-dilemma",
+      "variant": "contrapositive-then-add-premise",
+      "brief": "粤2027 Q58型：先对题干规则取逆否推出主体否定状态，再反推要必然得出目标否定结论须补充的“只有……才……”必要前提。"
     }
   },
   "detail_negative_cycle": [

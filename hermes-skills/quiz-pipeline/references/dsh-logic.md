@@ -207,6 +207,6 @@ vars声明所有变量。表达式支持Python布尔/比较/算术及`implies/if
 }
 ```
 
-每项内可一致重命名；“只有P才Q”译成`implies(Q,P)`；全称/特称用`all(P,Q)/some(P,Q)`，保留否定。最多六个符号，程序归一量词取反和全称逆否。无法表达报告能力缺口，不压缩关系骗过检查。
+每项内可一致重命名；“只有P才Q”译成`implies(Q,P)`；全称/特称用`all(P,Q)/some(P,Q)`，保留否定。最多六个符号，程序归一量词取反和全称逆否。对于极短逻辑谬误相似题（如 `short-fallacy-pattern`，粤2027 Q57/Q65 型：正确项简化前件合取元数，或错项混入集合概念偷换/因果谬误），无法忠实用严格符号同构表达时，可不写 `formal` 并填写 ≥8 字的 `formal_skip` 说明原因，交由独立盲解与考官完整语义核查（`usage_checks` + `question_check`）；禁止硬塞失真模型骗过检查。
 
 审核字段以本轮`--dsh-claims`的`fields`、各题`items[].fields`及模板为准，新kit始终按盲解与考官两类任务分组。formal演绎由程序验算，考官逐句填写necessity_checks并验证formal_ok/formal_reason，不要求usage_checks和question_check；same_structure结构题仍须由考官填写usage_checks、question_check及formal语义核对。非演绎题全部原句从usage_claims逐句填写usage_checks，导入引用为necessity_checks并注明来源；不省字段、不代写通过。现有签收会截取blind.steps前1500字符，关键结论和反例放前，原out全文留档；不能靠截断隐藏问题。程序检验模型内部正确性，考官负责原文→模型的忠实性；`--dsh-check`及入库仍执行原程序校验，不采信预写的PASS。
