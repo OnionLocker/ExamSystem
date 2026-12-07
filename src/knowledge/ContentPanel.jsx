@@ -9,7 +9,7 @@ import './content.css';
 
 const mathOptions = { throwOnError: false, strict: false };
 // preview：考点预热浮框里只读展示，不显示学习状态、讨论和编辑
-export default function ContentPanel({ rootTag, learningTag, selectedTag, onSelect, active, onDiscuss, legacy, preview = false }) {
+export default function ContentPanel({ rootTag, learningTag, selectedTag, onSelect, active, legacy, preview = false }) {
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -77,7 +77,6 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
     {error && <div role="alert" className="knowledge-error">{error} <button onClick={() => setReload(x => x + 1)}>重新读取</button></div>}
     {!doc ? <p className="p-6 text-slate-500" role="status">正在读取当前知识点…</p> : !node ? <div className="knowledge-paper">
       <h2>{selectedTag.split('-').at(-1)}</h2><p>{preview ? '这个知识点还没整理讲解。' : '这个考法已有学习记录，尚未整理独立讲解。'}</p>
-      {!preview && <button className="knowledge-action" onClick={() => onDiscuss(selectedTag)}>让 Hermes 整理这个考法</button>}
       <button className="knowledge-action" onClick={() => onSelect(rootTag)}>返回知识点总览</button>
     </div> : <>
       <nav aria-label="知识点路径" className="knowledge-breadcrumb">
@@ -90,7 +89,6 @@ export default function ContentPanel({ rootTag, learningTag, selectedTag, onSele
           {(learning.status === 'unstarted' || learning.status === 'unconfirmed') && <button className="knowledge-action" disabled={learningSaving} onClick={() => setLearningStatus('learning')}>开始学习</button>}
           {learning.status === 'learning' && <button className="knowledge-action knowledge-action-primary" disabled={learningSaving} onClick={() => setLearningStatus('learned')}>我已学过</button>}
           <details key={node.id} className="knowledge-more-actions"><summary className="knowledge-action">更多操作</summary><div>
-            <button className="knowledge-action" onClick={() => onDiscuss(contentTag(rootTag, node), node.title)}>和 Hermes 讨论</button>
             <button className="knowledge-action" onClick={event => { setEditing({ ...node, revision: doc.revision }); event.currentTarget.closest('details').open = false; }}>编辑本页</button>
           </div></details>
         </div>}

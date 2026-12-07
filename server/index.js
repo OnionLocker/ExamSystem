@@ -11,7 +11,6 @@ import learnerRouter from './routes/learner.js';
 import errorPatternsRouter from './routes/errorPatterns.js';
 import practiceRouter from './routes/practice.js';
 import quotaRouter from './routes/quota.js';
-import { attachHermesWs, hermesRouter } from './routes/hermesChat.js';
 import kaodianRouter from './routes/kaodian.js';
 import knowledgeContentRouter from './routes/knowledgeContent.js';
 import dailyPlansRouter from './routes/dailyPlans.js';
@@ -40,7 +39,6 @@ app.use('/api/learner',          learnerRouter);
 app.use('/api/learner/error-patterns', errorPatternsRouter);
 app.use('/api/practice',       practiceRouter);
 app.use('/api/quota',          quotaRouter);
-app.use('/api/hermes',          hermesRouter);
 app.use('/api/kaodian',         kaodianRouter);
 app.use('/api/knowledge-content', knowledgeContentRouter);
 app.use('/api/daily-plans',     dailyPlansRouter);
@@ -54,9 +52,7 @@ app.use((err, _req, res, _next) => {
 
 const PORT = process.env.PORT || 3001;
 
-// 显式创建 http server：Hermes 对话页需要挂 WebSocket upgrade
 const server = http.createServer(app);
-attachHermesWs(server);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[api] listening on http://localhost:${PORT}`);

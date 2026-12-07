@@ -7,7 +7,17 @@
 // 与 bgm.js 共用一个 AudioContext(避免被某些浏览器限制并发数)
 // ============================================================
 
-import { _getAudioContext } from './bgm.js';
+let _ctx = null;
+const _getAudioContext = () => {
+  if (typeof window === 'undefined') return null;
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null;
+  if (!_ctx) _ctx = new Ctor();
+  if (_ctx.state === 'suspended') {
+    _ctx.resume().catch(() => {});
+  }
+  return _ctx;
+};
 
 // 主音量(用户偏好)
 const PREFS_KEY = 'sfx_prefs_v1';

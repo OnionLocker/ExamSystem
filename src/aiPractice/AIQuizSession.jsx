@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft, ArrowRight, Check, X as XIcon, Clock, Trophy, RotateCcw,
   AlertTriangle, Lightbulb, Flag, PenTool, Loader2, Grid3x3, Eraser,
-  Undo2, Trash2, Send,
+  Undo2, Trash2,
 } from 'lucide-react';
 import { api, getToken } from '../api.js';
 import { orderLikeGd2026 } from './dailyPaperOrder.js';
@@ -319,7 +319,7 @@ const BlankSubmitConfirm = ({ blank, grading, onCancel, onConfirm }) => createPo
   document.body,
 );
 
-const ScoreCard = ({ title, result, sessionId, onAnalyzeWithHermes, profileReviewed }) => {
+const ScoreCard = ({ title, result, sessionId, profileReviewed }) => {
   const [coverageInfo, setCoverageInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [coverageError, setCoverageError] = useState('');
@@ -394,18 +394,9 @@ const ScoreCard = ({ title, result, sessionId, onAnalyzeWithHermes, profileRevie
               <h4 className="text-lg font-black text-[#1a1a1a] mb-2">
                 这场还有 {coverageInfo.missing} 道题的证据没写
               </h4>
-              <p className="text-sm font-medium text-[#6b5428] mb-4">
-                有作答的题需要通过 Hermes 复盘才能写入画像。不复盘的话，画像只记空题（坏消息），记不了你做对的题（好消息）。
+              <p className="text-sm font-medium text-[#6b5428]">
+                有作答的题需要在 AGY 中完成复盘并封存，才会写入考点画像。不复盘的话，画像只记空题，不记答对的题。
               </p>
-              {onAnalyzeWithHermes && (
-                <button
-                  onClick={() => onAnalyzeWithHermes(sessionId)}
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#1a1a1a] text-white rounded-full font-black text-sm hover:opacity-90 transition-opacity"
-                >
-                  <Send size={16} />
-                  <span>让 Hermes 复盘这场</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
@@ -780,7 +771,7 @@ export const InlineReview = ({ items, title, onExit, summary, onFavoriteChange, 
 
 // ─── 主组件 ───────────────────────────────────────────────────
 
-const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditSourceSessionId, onExit, onAnalyzeWithHermes, onAuditWithHermes }) => {
+const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditSourceSessionId, onExit, onAuditSession }) => {
   // 界面上只出题组名；batchId 只用来请求接口
   const title = batchName || batchId;
   // 带着 reviewSessionId 进来就先铺复盘页（不新建会话），
@@ -1253,7 +1244,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   // ── 成绩 + 逐题复盘 ──
   if (phase === 'finished' && result) {
     const items = report?.items || [];
-    const hasWrong = items.some((it) => !it.is_correct);
     return (
       <InlineReview
         key={sessionId}
@@ -1266,7 +1256,6 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
             title={reviewing ? `${title} · 复盘` : title}
             result={result}
             sessionId={sessionId}
-            onAnalyzeWithHermes={onAnalyzeWithHermes}
             profileReviewed={report?.profile_reviewed_at}
           />
 
@@ -1275,14 +1264,8 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
               className="flex-1 flex items-center justify-center gap-2 bg-white border-2 border-[#1a1a1a] text-[#1a1a1a] font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] hover:text-white transition-all tracking-widest text-sm">
               <RotateCcw size={16} /><span>{reviewing ? '重做这套' : '再刷一遍'}</span>
             </button>
-            {onAnalyzeWithHermes && hasWrong && !auditSourceSessionId && (
-              <button onClick={() => { onAnalyzeWithHermes(sessionId); onExit(); }}
-                className="flex-1 flex items-center justify-center gap-2 bg-[#1a1a1a] text-white font-black px-6 py-4 rounded-2xl hover:opacity-90 transition-all tracking-widest text-sm">
-                <Send size={16} /><span>让 Hermes 复盘错题</span>
-              </button>
-            )}
-            {onAuditWithHermes && reviewing && !auditSourceSessionId && (
-              <button onClick={() => onAuditWithHermes(sessionId)}
+            {onAuditSession && reviewing && !auditSourceSessionId && (
+              <button onClick={() => onAuditSession(sessionId)}
                 className="flex-1 flex items-center justify-center gap-2 bg-[#6b5428] text-white font-black px-6 py-4 rounded-2xl hover:bg-[#1a1a1a] transition-all tracking-widest text-sm">
                 <RotateCcw size={16} /><span>复盘审核</span>
               </button>

@@ -7,9 +7,6 @@ import express from 'express';
 import { createSpeedPaper, SPEED_TYPES, gradeSpeedAnswer, answerText } from '../server/speedMath.js';
 import { createSpeedStore } from '../server/speedMathStore.js';
 import { speedReviewPrompt, speedMarkdownForBrowser } from '../src/speedMath/review.js';
-import { extractReview } from '../src/hermes/hermesProtocol.js';
-import { buildQuizPrompt } from '../src/hermes/quizPrompt.js';
-import { quizToolReceipt, quizExecutionStatus } from '../src/hermes/hermesExecution.js';
 
 // Check each formula independently against its displayed numbers, across all generator branches.
 for (const focus of Object.keys(SPEED_TYPES)) for (let seed = 0; seed < 60; seed++) {
@@ -94,13 +91,7 @@ try {
 
   const prompt = speedReviewPrompt(s, '/test');
   assert.match(speedMarkdownForBrowser(`![草稿](/test/${s.id}-q1.jpg)`, s.id, 'test+/'), /images\/q1\?token=test%2B%2F/);
-  const hydrated = extractReview(`${prompt}\n[USER_MESSAGE]\n请重点看除法\n[/USER_MESSAGE]`);
-  assert.equal(hydrated.review.kind, 'speedMath'); assert.equal(hydrated.content, '请重点看除法');
   assert.match(prompt, /learner_snapshot/); assert.match(prompt, /seal/);
-  assert.match(buildQuizPrompt({ text: '给我出12题资料分析速算', projectRoot: '/test' }).quizNudge, /speed-math\.mjs create/);
-  assert.equal(buildQuizPrompt({ text: '只讨论速算，不要出题', projectRoot: '/test' }).quizNudge, '');
-  const receipt = quizToolReceipt({ name: 'terminal', args: { command: `node /test/scripts/speed-math.mjs create '{}'` }, result: { output: JSON.stringify(s), exit_code: 0 } });
-  assert.equal(receipt.phase, 'done'); assert.match(quizExecutionStatus([receipt], []).text, /速算练习已生成 8 题/);
 
   // Exercise the actual HTTP router with a separate, temporary database.
   process.env.EXAM_DB = path.join(dir, 'api.db');

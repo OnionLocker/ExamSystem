@@ -1,6 +1,6 @@
 import express, { Router } from 'express';
 import crypto from 'node:crypto';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,8 +85,15 @@ const DRAFT_MAX_BYTES = 8 * 1024 * 1024;
 const DRAFT_MAX_WIDTH = 1024;
 const PALETTE_COLORS = 16;
 
-const shrinkDraft = (buf) => {
-  const r = spawnSync(
+const shrinkDraft = (buf) => new Promise((resolve) => {
+  let settled = false;
+  const finish = (out) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    resolve(out && out.length && out.length < buf.length ? out : buf);
+  };
+  const proc = spawn(
     'convert',
     [
       '-[0]',
@@ -96,12 +103,28 @@ const shrinkDraft = (buf) => {
       '-define', 'png:compression-level=9',
       'png8:-',
     ],
-    { input: buf, maxBuffer: DRAFT_MAX_BYTES, timeout: 8000 },
+    { stdio: ['pipe', 'pipe', 'ignore'] },
   );
-  const out = r.status === 0 ? r.stdout : null;
-  // 没装 ImageMagick、或压完反而更大，就照原样存
-  return out && out.length && out.length < buf.length ? out : buf;
-};
+  const chunks = [];
+  let total = 0;
+  const timer = setTimeout(() => {
+    try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+    finish(null);
+  }, 8000);
+  proc.stdout.on('data', (chunk) => {
+    total += chunk.length;
+    if (total > DRAFT_MAX_BYTES) {
+      try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+      finish(null);
+      return;
+    }
+    chunks.push(chunk);
+  });
+  proc.on('error', () => finish(null));
+  proc.on('close', (code) => finish(code === 0 ? Buffer.concat(chunks) : null));
+  proc.stdin.on('error', () => {});
+  proc.stdin.end(buf);
+});
 
 const readDraftUpload = (req, res, next) => {
   if (String(req.headers['content-type'] || '').includes('application/json')) return next();
@@ -678,7 +701,8 @@ router.get('/sessions/:id/md', (req, res) => {
 //   body: { data: 'data:image/png;base64,...' }
 //   草稿纸合成图（题目 + 圈划 + 演算）落盘，同一题重复写就覆盖
 // ───────────────────────────────────────────────────────────────
-router.put('/sessions/:id/drafts/:questionId', readDraftUpload, (req, res) => {
+router.put('/sessions/:id/drafts/:questionId', readDraftUpload, async (req, res, next) => {
+  try {
   const sessionId = Number(req.params.id);
   const questionId = Number(req.params.questionId);
 
@@ -707,7 +731,7 @@ router.put('/sessions/:id/drafts/:questionId', readDraftUpload, (req, res) => {
   if (!buf?.length) return res.status(400).json({ error: '草稿图为空' });
   if (buf.length > DRAFT_MAX_BYTES) return res.status(400).json({ error: '草稿图过大' });
 
-  const shrunk = shrinkDraft(buf);
+  const shrunk = await shrinkDraft(buf);
   if (shrunk !== buf) {
     buf = shrunk;
     mime = 'image/png';
@@ -715,7 +739,7 @@ router.put('/sessions/:id/drafts/:questionId', readDraftUpload, (req, res) => {
 
   const ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';
   const filename = `${crypto.randomUUID()}${ext}`;
-  fs.writeFileSync(path.join(draftDir, filename), buf);
+  await fs.promises.writeFile(path.join(draftDir, filename), buf);
 
   const prev = db
     .prepare('SELECT filename FROM practice_drafts WHERE session_id = ? AND question_id = ?')
@@ -734,6 +758,9 @@ router.put('/sessions/:id/drafts/:questionId', readDraftUpload, (req, res) => {
   if (prev?.filename) safeUnlinkDraft(prev.filename);
 
   res.json({ ok: true, url: draftUrl(sessionId, questionId), bytes: buf.length });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ───────────────────────────────────────────────────────────────

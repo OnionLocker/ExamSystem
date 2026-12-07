@@ -166,7 +166,7 @@ const GenerationQueue = ({ jobs, open, onToggle }) => {
   );
 };
 
-const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled }) => {
+const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
   const [batches, setBatches] = useState([]);
   const [redoPacks, setRedoPacks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -426,7 +426,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
           batchId={active.batchId || `redo-pack:${active.redoPackId}`}
           redoPackId={active.redoPackId}
           batchName={active.redoPackId
-            ? redoPacks.find((pack) => pack.id === active.redoPackId)?.title || 'Hermes 复盘重做'
+            ? redoPacks.find((pack) => pack.id === active.redoPackId)?.title || '复盘重做'
             : nameOf(
               batches.find((batch) => batch.batch_id === active.batchId)
               || { batch_id: active.batchId },
@@ -438,8 +438,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
             loadBatches();
             api('/api/practice/redo-packs').then((rows) => setRedoPacks(Array.isArray(rows) ? rows : [])).catch(() => {});
           }}
-          onAnalyzeWithHermes={onAnalyzeWithHermes}
-          onAuditWithHermes={(sessionId) => {
+          onAuditSession={(sessionId) => {
             setActive({ batchId: active.batchId, auditSourceSessionId: sessionId });
           }}
         />
@@ -670,7 +669,7 @@ const AIQuizHome = ({ onAnalyzeWithHermes, initialBatchId, onInitialBatchHandled
           <div className="rounded-[2rem] border border-[#e8d5b0] bg-white p-10 text-center shadow-sm">
             <Sparkles size={24} className="mx-auto mb-3 text-[#6b5428]" />
             <h4 className="font-black">还没有复盘重做题集</h4>
-            <p className="mt-2 text-sm text-slate-500">Hermes 选出需要重新认真作答的题后，题集会出现在这里。</p>
+            <p className="mt-2 text-sm text-slate-500">在 AGY 中打包需要重新认真作答的题后，题集会出现在这里。</p>
           </div>
         ) : (
           <div className="space-y-3">

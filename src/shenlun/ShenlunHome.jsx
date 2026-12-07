@@ -793,7 +793,7 @@ function MaterialsReader({ initialPaperId, onBack, onPractice, fullscreen, onTog
         </button>
       </div>
       <p className={`shrink-0 text-xs font-bold text-[#888] ${fullscreen ? 'px-4 pt-3' : ''}`}>
-        材料阅读 · 不计时，可配合 Hermes 自由练习{paper ? ` · 本卷共 ${paper.materials.length} 篇材料` : ''}
+        材料阅读 · 不计时，可配合 AGY 自由练习{paper ? ` · 本卷共 ${paper.materials.length} 篇材料` : ''}
       </p>
       {error && <p role="alert" className="shrink-0 rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-600">{error}</p>}
       {paper && (
@@ -924,7 +924,7 @@ function PaperList({ onOpen, onRead, fullscreen = false, onToggleFullscreen }) {
           </div>
           <div>
             <p className="text-base font-black text-[#1a1a1a]">申论 · 广东省考</p>
-            <p className="text-xs font-bold text-[#888]">可直接阅读各卷材料；作答后拍照交卷，在 Hermes 中复盘</p>
+            <p className="text-xs font-bold text-[#888]">可直接阅读各卷材料；作答后拍照交卷，在 AGY 中复盘</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -947,7 +947,7 @@ function PaperList({ onOpen, onRead, fullscreen = false, onToggleFullscreen }) {
         <div className="rounded-3xl border border-dashed border-[#e8d5b0] bg-white/60 px-6 py-10 text-center">
           <p className="text-base font-black text-[#1a1a1a]">还没有申论试卷</p>
           <p className="mt-2 text-sm font-medium leading-relaxed text-[#888]">
-            让 Hermes「出一套申论」或「出两道归纳概括」；也可以说「出一套省市卷」。
+            在 AGY 中要求「出一套申论」或「出两道归纳概括」；也可以说「出一套省市卷」。
           </p>
         </div>
       )}
@@ -1482,7 +1482,7 @@ function PaperView({ paperId, onBack, onRead, fullscreen = false, onToggleFullsc
         method: 'POST', body: { time_spent_sec: timer.elapsed },
       });
       setTimer({ elapsed: 0, running: false });
-      setNotice(`已交卷 #${sub.id}（${sub.answered} 题）。去 Hermes 点「申论复盘」，选这份交卷发送，就开始评分和点评。`);
+      setNotice(`已交卷 #${sub.id}（${sub.answered} 题）。可在 AGY 中评分并逐题点评。`);
       load();
     } catch (e) {
       setNotice(e.message || '交卷失败');

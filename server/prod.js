@@ -233,11 +233,15 @@ function ensureTls() {
 }
 
 const httpServer = http.createServer(onRequest);
+httpServer.keepAliveTimeout = 65000;
+httpServer.headersTimeout = 66000;
 httpServer.on('upgrade', onUpgrade);
 
 let httpsServer = null;
 try {
   httpsServer = https.createServer(ensureTls(), onRequest);
+  httpsServer.keepAliveTimeout = 65000;
+  httpsServer.headersTimeout = 66000;
   httpsServer.on('upgrade', onUpgrade);
 } catch (err) {
   console.warn(`[web] TLS 不可用，仅 HTTP：${err.message}`);

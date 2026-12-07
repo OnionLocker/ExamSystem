@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
-  BookOpen,
   ChevronRight,
   ChevronLeft,
   LogOut,
@@ -10,7 +9,6 @@ import {
   X,
   Upload,
   Zap,
-  MessageSquare,
   Target,
   GraduationCap,
   GripVertical,
@@ -27,7 +25,6 @@ import { studyOutputs } from './studyLog/studyTime.js';
 import { loadLog, summarize, ENTRY_TYPES, digestDay, loadDigest } from './studyLog/studyLog.js';
 import { KNOWLEDGE_OPEN_EVENT } from './knowledge/nav.js';
 import { checkAuth, clearToken, getToken, logout as apiLogout, setOnUnauthorized } from './api.js';
-import { unlockBgmAudio } from './practice/bgm.js';
 import { useIsPhone } from './practice/useIsPhone.js';
 import { cloudGet, cloudSet, hydrateCloudStorage, flushCloudPending } from './cloudStorage.js';
 import LoadingState from './LoadingState.jsx';
@@ -36,10 +33,8 @@ const NumericPractice = lazy(() => import('./practice/NumericPractice.jsx'));
 const Cheatsheet = lazy(() => import('./cheatsheet/Cheatsheet.jsx'));
 const StudyBoost = lazy(() => import('./studyBoost/StudyBoost.jsx'));
 const Uploads = lazy(() => import('./uploads/Uploads.jsx'));
-const HermesChat = lazy(() => import('./hermes/HermesChat.jsx'));
 const AIQuizHome = lazy(() => import('./aiPractice/AIQuizHome.jsx'));
 const ShenlunHome = lazy(() => import('./shenlun/ShenlunHome.jsx'));
-const SpeedMath = lazy(() => import('./speedMath/SpeedMath.jsx'));
 const Knowledge = lazy(() => import('./knowledge/Knowledge.jsx'));
 const DrillTimer = lazy(() => import('./drillTimer/DrillTimer.jsx'));
 const ModuleQueue = lazy(() => import('./moduleQueue/ModuleQueue.jsx'));
@@ -68,7 +63,6 @@ const weekdayShort = ['一', '二', '三', '四', '五', '六', '日'];
 const weekdayFull = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const EVENTS_KEY = 'exam_calendar_events';
 const NAV_ORDER_KEY = 'exam_nav_order';
-const HERMES_FS_KEY = 'hermes.fullscreen';
 const SHENLUN_FS_KEY = 'shenlun.fullscreen';
 const KNOWLEDGE_FS_KEY = 'knowledge.fullscreen';
 const readStoredFullscreen = (key) => {
@@ -85,13 +79,11 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, label: '仪表盘' },
   { id: 'studyBoost', icon: Zap, label: '词语学习' },
   { id: 'knowledge', icon: GraduationCap, label: '知识点' },
-  { id: 'practice', icon: BookOpen, label: '数资练习' },
+  { id: 'practice', icon: Calculator, label: '资料速算' },
   { id: 'drillTimer', icon: Hourglass, label: '刷题倒计时' },
   { id: 'moduleQueue', icon: ListOrdered, label: '模块队列' },
   { id: 'uploads', icon: Upload, label: '资料上传' },
-  { id: 'hermes', icon: MessageSquare, label: 'Hermes' },
   { id: 'aiPractice', icon: Target, label: 'AI 练题' },
-  { id: 'speedMath', icon: Calculator, label: '速算练习' },
   { id: 'shenlun', icon: NotebookPen, label: '申论' },
 ];
 
@@ -209,7 +201,6 @@ const App = () => {
   const [phoneNavOpen, setPhoneNavOpen] = useState(false);
   const selectNav = (id) => {
     if (navSorting || navDrag.current?.moved) return;
-    if (id === 'practice') unlockBgmAudio();
     setActiveTab(id);
     setPhoneNavOpen(false);
   };
@@ -226,40 +217,14 @@ const App = () => {
   // 学习日志版本号：每次增删写入后 +1，驱动日历/面板重渲染
   const [studyVersion, setStudyVersion] = useState(0);
   const bumpStudy = () => setStudyVersion((v) => v + 1);
-  // AI 练题交卷后点「让 Hermes 复盘错题」：把这场练习的 id 递给 Hermes 对话页，
-  // 它自己去拉错题明细和草稿纸。nonce 是为了同一场连点两次也能重新触发。
-  const [hermesSeed, setHermesSeed] = useState(null);
-  const seedHermes = (sessionId) => {
-    if (typeof sessionId === 'object' && sessionId.knowledgeInstruction) {
-      setHermesSeed({ knowledgeInstruction: sessionId.knowledgeInstruction, nonce: Date.now() });
-    } else if (typeof sessionId === 'object' && sessionId.debtInstruction) {
-      // 从知识债页面过来的出题指令
-      setHermesSeed({ debtInstruction: sessionId.debtInstruction, nonce: Date.now() });
-    } else {
-      // 正常的复盘session
-      setHermesSeed({ sessionId, nonce: Date.now() });
-    }
-    setActiveTab('hermes');
-  };
-  const seedHermesUpload = (file) => {
-    setHermesSeed({ upload: file, nonce: Date.now() });
-    setActiveTab('hermes');
-  };
-  const [hermesFullscreen, setHermesFullscreen] = useState(() => readStoredFullscreen(HERMES_FS_KEY));
   const [shenlunFullscreen, setShenlunFullscreen] = useState(() => readStoredFullscreen(SHENLUN_FS_KEY));
   const [knowledgeFullscreen, setKnowledgeFullscreen] = useState(() => readStoredFullscreen(KNOWLEDGE_FS_KEY));
-  const hermesFs = activeTab === 'hermes' && hermesFullscreen;
   const shenlunFs = activeTab === 'shenlun' && shenlunFullscreen;
   const knowledgeFs = activeTab === 'knowledge' && knowledgeFullscreen;
-  const shellFs = hermesFs || shenlunFs || knowledgeFs;
+  const shellFs = shenlunFs || knowledgeFs;
   // 手机上主要练数资：侧栏收成抽屉、去掉大留白；其它模块手机布局保持原样
   const isPhone = useIsPhone();
   const phonePractice = isPhone && activeTab === 'practice' && !shellFs;
-  const openTodayTask = (task) => {
-    if (task.taskType !== 'ai_batch') unlockBgmAudio();
-    setTaskNavigation({ ...task, nonce: Date.now() });
-    setActiveTab(task.taskType === 'ai_batch' ? 'aiPractice' : 'practice');
-  };
   const consumeTaskNavigation = () => setTaskNavigation(null);
 
   useEffect(() => {
@@ -268,10 +233,6 @@ const App = () => {
     return () => window.removeEventListener(KNOWLEDGE_OPEN_EVENT, go);
   }, []);
 
-  useEffect(() => {
-    try { localStorage.setItem(HERMES_FS_KEY, hermesFullscreen ? '1' : '0'); }
-    catch { /* ignore */ }
-  }, [hermesFullscreen]);
   useEffect(() => {
     try { localStorage.setItem(SHENLUN_FS_KEY, shenlunFullscreen ? '1' : '0'); }
     catch { /* ignore */ }
@@ -830,7 +791,7 @@ const App = () => {
             >
               学
             </button>
-            <span className="text-sm font-black tracking-tight">数资练习</span>
+            <span className="text-sm font-black tracking-tight">资料速算</span>
             <span className="w-9" />
           </div>
         )}
@@ -839,25 +800,21 @@ const App = () => {
             <h2 className={`text-2xl font-black tracking-tight ${activeTab === 'studyBoost' ? 'whitespace-nowrap' : ''}`}>
               {activeTab === 'dashboard' && '欢迎回来，Russell！'}
               {activeTab === 'studyBoost' && '词语学习'}
+              {activeTab === 'practice' && '资料速算 · 找数 · 快算 · 演算'}
               {activeTab === 'drillTimer' && '刷题倒计时 · 空格切换模块'}
               {activeTab === 'moduleQueue' && '模块队列'}
               {activeTab === 'uploads' && '资料上传'}
-              {activeTab === 'hermes' && 'Hermes · 智能助手'}
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
-              {activeTab === 'speedMath' && '速算练习 · 算稳再提速'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
             </h2>
             <p className="text-sm font-medium text-slate-400">保持节奏，稳步提升。</p>
           </div>
         </header>
 
-        {/* Hermes 对话页要占满高度且自己管滚动，故单独用 overflow-hidden 容器 */}
         <div
           className={
             phonePractice
               ? 'flex-1 overflow-y-auto overscroll-y-contain px-3 pt-1 pb-24'
-              : activeTab === 'hermes'
-              ? (hermesFs ? 'flex-1 overflow-hidden' : 'flex-1 overflow-hidden px-10 pb-6 pt-2')
               : activeTab === 'shenlun'
                 ? (shenlunFs ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10')
                 : activeTab === 'knowledge'
@@ -886,17 +843,19 @@ const App = () => {
 
           <div className={activeTab === 'knowledge' ? 'h-full min-h-0' : 'hidden'}>
             <RetainedPage active={activeTab === 'knowledge'}>
-              <Knowledge onSeedHermes={seedHermes} active={activeTab === 'knowledge'} fullscreen={knowledgeFullscreen} onToggleFullscreen={() => setKnowledgeFullscreen(v => !v)} />
+              <Knowledge active={activeTab === 'knowledge'} fullscreen={knowledgeFullscreen} onToggleFullscreen={() => setKnowledgeFullscreen(v => !v)} />
             </RetainedPage>
           </div>
 
-          {activeTab === 'practice' && (
-            <NumericPractice
-              taskNavigation={taskNavigation}
-              onTaskNavigationConsumed={consumeTaskNavigation}
-              onNavigateTask={openTodayTask}
-            />
-          )}
+          <div className={activeTab === 'practice' ? '' : 'hidden'}>
+            <RetainedPage active={activeTab === 'practice'}>
+              <NumericPractice
+                active={activeTab === 'practice'}
+                taskNavigation={taskNavigation}
+                onTaskNavigationConsumed={consumeTaskNavigation}
+              />
+            </RetainedPage>
+          </div>
 
           {/* 切到别的页面时保持挂载，计时不中断 */}
           <div className={activeTab === 'drillTimer' ? '' : 'hidden'}>
@@ -907,38 +866,15 @@ const App = () => {
 
           {activeTab === 'moduleQueue' && <ModuleQueue />}
 
-          {activeTab === 'uploads' && <Uploads onReviewWithHermes={seedHermesUpload} />}
-
-          {/* Keep Hermes mounted while other modules are open so its WebSocket,
-              active response, attachments, and scroll state continue in background. */}
-          <div className={activeTab === 'hermes' ? 'h-full' : 'hidden'}>
-            <RetainedPage active={activeTab === 'hermes'}>
-              <HermesChat
-                active={activeTab === 'hermes'}
-                seed={hermesSeed}
-                onSeedConsumed={() => setHermesSeed(null)}
-                fullscreen={hermesFs}
-                onToggleFullscreen={() => setHermesFullscreen((v) => !v)}
-              />
-            </RetainedPage>
-          </div>
+          {activeTab === 'uploads' && <Uploads />}
 
           {activeTab === 'aiPractice' && (
             <AIQuizHome
-              onAnalyzeWithHermes={seedHermes}
               initialBatchId={taskNavigation?.taskType === 'ai_batch' ? taskNavigation.batchId : null}
               onInitialBatchHandled={consumeTaskNavigation}
             />
           )}
 
-          <div className={activeTab === 'speedMath' ? '' : 'hidden'}>
-            <RetainedPage active={activeTab === 'speedMath'}>
-              <SpeedMath active={activeTab === 'speedMath'} onReviewWithHermes={(id) => {
-                setHermesSeed({ speedMathId: id, nonce: Date.now() });
-                setActiveTab('hermes');
-              }} />
-            </RetainedPage>
-          </div>
           {activeTab === 'shenlun' && (
             <div className={shenlunFs ? 'h-full min-h-0' : ''}>
               <ShenlunHome
@@ -953,7 +889,7 @@ const App = () => {
       </main>
 
       {renderEditor()}
-      <Suspense fallback={null}>{activeTab !== 'hermes' && !shenlunFs && !knowledgeFs && !phonePractice && <Cheatsheet />}</Suspense>
+      <Suspense fallback={null}>{!shenlunFs && !knowledgeFs && !phonePractice && <Cheatsheet />}</Suspense>
     </div>
   );
 };

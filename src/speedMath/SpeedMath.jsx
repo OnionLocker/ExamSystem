@@ -4,7 +4,7 @@ import { api, getToken } from '../api.js';
 import { parseSqliteTime } from '../sqliteTime.js';
 import DraftPaper from '../aiPractice/DraftPaper.jsx';
 import { paintStrokes } from '../aiPractice/ink.js';
-import MarkdownMessage from '../hermes/MarkdownMessage.jsx';
+import MarkdownMessage from '../components/MarkdownMessage.jsx';
 import { speedMarkdownForBrowser } from './review.js';
 import './speedMath.css';
 
@@ -43,7 +43,7 @@ function draftImages(session) {
   return images;
 }
 
-export default function SpeedMath({ active = true, onReviewWithHermes }) {
+export default function SpeedMath({ active = true }) {
   const [types, setTypes] = useState({ mixed: '薄弱点组合' });
   const [runs, setRuns] = useState([]);
   const [focus, setFocus] = useState('mixed');
@@ -183,12 +183,6 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
       await saveImages(next); await loadRuns();
     });
   };
-  const sendReview = () => perform(async () => {
-    const s = current.current;
-    if (!s.profile_reviewed_at) await saveImages(s);
-    await api(`${endpoint}/${s.id}/report`);
-    onReviewWithHermes?.(s.id);
-  });
   const exportBackup = () => {
     const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = '速算草稿备份.json'; a.click(); URL.revokeObjectURL(url);
@@ -208,7 +202,7 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
       <section className="speed-panel"><h3>继续上次</h3>{runs.filter(s => !s.ended_at).length === 0 && <p>暂无未完成练习。草稿会自动保存，随时可以回来继续。</p>}
         {runs.filter(s => !s.ended_at).map(s => <button key={s.id} className="speed-run" disabled={busy} onClick={() => perform(() => open(s.id))}><b>{s.title}</b><span>{s.count}题 · {timeText(s.elapsed_ms)} · 继续练习</span></button>)}
       </section>
-      <section className="speed-panel"><h3>待复盘</h3><p>交卷后带上草稿和问题，交给 Hermes 逐题看。</p>{runs.filter(s => s.status === 'submitted').map(s => <button key={s.id} className="speed-run" disabled={busy} onClick={() => perform(() => open(s.id))}><b>{s.title} · {s.correct}/{s.count}</b><span>待复盘 · {dateText(s.created_at)}</span></button>)}
+      <section className="speed-panel"><h3>待复盘</h3><p>交卷后可在 AGY 中结合草稿与报告逐题复盘。</p>{runs.filter(s => s.status === 'submitted').map(s => <button key={s.id} className="speed-run" disabled={busy} onClick={() => perform(() => open(s.id))}><b>{s.title} · {s.correct}/{s.count}</b><span>待复盘 · {dateText(s.created_at)}</span></button>)}
         {!runs.some(s => s.status === 'submitted') && <p>暂无待复盘练习。</p>}
       </section>
     </div>
@@ -224,7 +218,7 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
       <span className="speed-time">{timeText(session.draft.elapsed_ms)}</span>
       {!ended && <button className="speed-button" disabled={busy || checked} onClick={() => setPaused(v => !v)}>{paused ? <Play size={16} /> : <Pause size={16} />}{paused ? '继续计时' : '暂停'}</button>}
       {!ended && <button className="speed-button" disabled={busy} onClick={() => perform(() => persist())}><Save size={16} />保存</button>}
-      {!ended ? <button className="speed-button primary" disabled={busy} onClick={submit}>交卷</button> : <button className="speed-button primary" disabled={busy} onClick={sendReview}>让 Hermes 复盘</button>}
+      {!ended && <button className="speed-button primary" disabled={busy} onClick={submit}>交卷</button>}
     </div>
     {common}
     <div className="speed-tools">
@@ -233,7 +227,7 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
       <button className={`speed-button ${tool === 'eraser' ? 'selected' : ''}`} disabled={readOnly} onClick={() => { setTool('eraser'); setWriting(true); }}><Eraser size={16} />橡皮</button>
       <span>第{page + 1}/{pages}组 · {timeText(session.draft.group_elapsed[page] || 0)}{paused && !ended ? ' · 已暂停' : ''} · 手写时双指滚动</span>
     </div>
-    {ended && <div className="speed-result"><b>{session.correct}/{session.count} 正确</b><span>{statusOf(session)} · 结果判分已完成，草稿过程交给 Hermes 复盘。</span><button className="speed-button" disabled={busy} onClick={() => perform(async () => { const r = await api(`${endpoint}/${session.id}/report`); await navigator.clipboard.writeText(r.report_path); setSaved('已复制报告路径'); })}>复制报告路径</button>{session.profile_reviewed_at && <button className="speed-button" disabled={busy} onClick={() => start(session)}>生成新题验收</button>}</div>}
+    {ended && <div className="speed-result"><b>{session.correct}/{session.count} 正确</b><span>{statusOf(session)} · 结果判分已完成，草稿过程可在 AGY 中复盘。</span><button className="speed-button" disabled={busy} onClick={() => perform(async () => { const r = await api(`${endpoint}/${session.id}/report`); await navigator.clipboard.writeText(r.report_path); setSaved('已复制报告路径'); })}>复制报告路径</button>{session.profile_reviewed_at && <button className="speed-button" disabled={busy} onClick={() => start(session)}>生成新题验收</button>}</div>}
     <div className="speed-paper-grid">
       {session.questions.filter(q => q.group === page).map(q => <article className="speed-cell" key={q.id}>
         <div className="speed-question"><span className="speed-qno">{q.id.slice(1).padStart(2, '0')}</span><div><h3>{q.prompt}</h3><p>{q.requirement}</p></div></div>
@@ -244,7 +238,7 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
         </div>
         {!readOnly && <div className="speed-ink-actions"><button aria-label={`撤销第${q.id.slice(1)}题上一笔`} disabled={busy} onClick={() => updateDraft(d => ({ ...d, strokes: { ...d.strokes, [q.id]: (d.strokes[q.id] || []).slice(0, -1) } }))}><Undo2 size={14} />撤销</button><button disabled={busy} onClick={() => { if (window.confirm('清空本题演算区？')) updateDraft(d => ({ ...d, strokes: { ...d.strokes, [q.id]: [] } })); }}><RotateCcw size={14} />清空</button></div>}
         <div className="speed-answer"><label>最终答案{q.choices ? <select aria-label={`第${q.id.slice(1)}题最终答案`} disabled={readOnly || busy} value={session.draft.answers[q.id] || ''} onChange={e => updateDraft(d => ({ ...d, answers: { ...d.answers, [q.id]: e.target.value } }))}><option value="">请选择</option>{q.choices.map(c => <option key={c}>{c}</option>)}</select> : <input aria-label={`第${q.id.slice(1)}题最终答案`} inputMode="decimal" placeholder="填数值" disabled={readOnly || busy} value={session.draft.answers[q.id] || ''} onChange={e => updateDraft(d => ({ ...d, answers: { ...d.answers, [q.id]: e.target.value } }))} />}</label><span>{q.unit}</span></div>
-        <label className="speed-note">卡在哪里？<textarea aria-label={`第${q.id.slice(1)}题复盘问题`} rows={2} maxLength={2000} disabled={readOnly || busy} placeholder="例如：知道怎么算，但第二步除法没把握。也可交卷后在 Hermes 里口述。" value={session.draft.notes[q.id] || ''} onChange={e => updateDraft(d => ({ ...d, notes: { ...d.notes, [q.id]: e.target.value } }))} /></label>
+        <label className="speed-note">卡在哪里？<textarea aria-label={`第${q.id.slice(1)}题复盘问题`} rows={2} maxLength={2000} disabled={readOnly || busy} placeholder="例如：知道怎么算，但第二步除法没把握。" value={session.draft.notes[q.id] || ''} onChange={e => updateDraft(d => ({ ...d, notes: { ...d.notes, [q.id]: e.target.value } }))} /></label>
         {readOnly && <div className={`speed-solution ${q.correct ? 'correct' : 'incorrect'}`}><b>{q.correct ? '正确' : '错误或未作答'} · 参考结果 {q.answer}{q.unit}</b><p>{q.method}</p></div>}
       </article>)}
     </div>
@@ -252,6 +246,6 @@ export default function SpeedMath({ active = true, onReviewWithHermes }) {
       {!readOnly && <button className="speed-button primary" disabled={busy} onClick={() => perform(async () => { setPaused(true); await persist('check-group'); })}><Check size={16} />完成本组·看讲解</button>}
       <button className="speed-button" disabled={busy || page + 1 >= pages} onClick={() => { if (ended) setCurrent({ ...session, draft: { ...session.draft, page: page + 1 } }); else { updateDraft(d => ({ ...d, page: page + 1 })); setPaused(false); } }}>下一组</button>
     </div>
-    {comment && <section className="speed-panel"><h3>Hermes 复盘</h3><MarkdownMessage content={speedMarkdownForBrowser(comment, session.id, getToken())} /></section>}
+    {comment && <section className="speed-panel"><h3>复盘点评</h3><MarkdownMessage content={speedMarkdownForBrowser(comment, session.id, getToken())} /></section>}
   </div>;
 }

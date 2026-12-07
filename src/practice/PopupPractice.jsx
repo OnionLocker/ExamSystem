@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X, SkipForward, RotateCcw, Eye, EyeOff, Timer, BookOpen, ChevronLeft } from 'lucide-react';
-import { CATEGORIES, generate, getSub, judge, BAI_HUA_FEN_TABLE, SQUARE_TABLE, visibleSubs, isSubAvailable } from './generators.js';
-import { recordPromotionResult, getRank } from './ranks.js';
-import RankBadge from './RankBadge.jsx';
+import { ZILIAO_DRILL_GROUPS, findDrillItem, generate, judge, BAI_HUA_FEN_TABLE } from './generators.js';
 import { addEntry as addStudyEntry } from '../studyLog/studyLog.js';
 import { loadHistory, saveHistory } from './history.js';
+
+const POPUP_GROUPS = ZILIAO_DRILL_GROUPS.map((g) => ({
+  ...g,
+  subs: g.subs.filter((s) => s.kind !== 'selfReport'),
+})).filter((g) => g.subs.length > 0);
+
+const findPopupSub = (groupId, subId) => {
+  const byId = findDrillItem(subId);
+  if (byId && byId.kind !== 'selfReport') return byId;
+  const grp = POPUP_GROUPS.find((g) => g.id === groupId) || POPUP_GROUPS[0];
+  return grp?.subs[0] ? { ...grp.subs[0], groupId: grp.id } : null;
+};
 
 
 // 小窗练习组件
@@ -24,8 +34,8 @@ const RACE_SIZE_PRESETS = [5, 10, 20, 50];
 const readParams = () => {
   const p = new URLSearchParams(window.location.search);
   return {
-    catId: p.get('cat') || 'basic',
-    subId: p.get('sub') || '',
+    catId: p.get('cat') || POPUP_GROUPS[0].id,
+    subId: p.get('sub') || POPUP_GROUPS[0].subs[0].id,
     mode: p.get('mode') || 'train',
   };
 };
@@ -52,20 +62,27 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
   // 参数来源：props 优先（PiP 模式），否则读 URL；之后可在小窗内换模块
   const init = useMemo(() => {
     if (pCat || pSub) {
+      const hit = findPopupSub(pCat, pSub);
       return {
-        catId: pCat || 'basic',
-        subId: pSub || '',
+        catId: hit?.groupId || POPUP_GROUPS[0].id,
+        subId: hit?.id || POPUP_GROUPS[0].subs[0].id,
         mode: pMode === 'race' ? 'race' : 'train',
       };
     }
-    return readParams();
+    const raw = readParams();
+    const hit = findPopupSub(raw.catId, raw.subId);
+    return {
+      catId: hit?.groupId || POPUP_GROUPS[0].id,
+      subId: hit?.id || POPUP_GROUPS[0].subs[0].id,
+      mode: raw.mode === 'race' ? 'race' : 'train',
+    };
   }, [pCat, pSub, pMode]);
 
   const [catId, setCatId] = useState(init.catId);
   const [subId, setSubId] = useState(init.subId);
   const [mode, setMode] = useState(init.mode === 'race' ? 'race' : 'train');
   const [raceSize, setRaceSize] = useState(RACE_SIZE_DEFAULT);
-  const [raceDone, setRaceDone] = useState(null); // 晋升结束小结
+  const [raceDone, setRaceDone] = useState(null); // 限时挑战结束小结
   // picking: null | 'cat' | 'sub' | 'mode'
   const [picking, setPicking] = useState(null);
   const [pickCatId, setPickCatId] = useState(null);
@@ -74,10 +91,8 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
   const [draftMode, setDraftMode] = useState('train');
   const [draftRaceSize, setDraftRaceSize] = useState(RACE_SIZE_DEFAULT);
 
-  const cat = CATEGORIES.find((c) => c.id === catId);
-  const requested = getSub(catId, subId);
-  const sub = (requested && isSubAvailable(requested) ? requested : null) || visibleSubs(cat)[0];
-  const availableCats = useMemo(() => CATEGORIES.filter((c) => c.available && c.kind !== 'selfReport'), []);
+  const sub = findPopupSub(catId, subId);
+  const availableCats = POPUP_GROUPS;
 
   // stealth: 伪装模式（低调主题、可隐藏题目内容）
   const [stealth, setStealth] = useState(false);
@@ -221,7 +236,7 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
     nextQuestion();
   };
 
-  // level: 'mode'（默认，回训练/晋升）| 'cat'（换大类）| 'sub'
+  // level: 'mode'（默认，回训练/挑战）| 'cat'（换分组）| 'sub'
   const openModulePicker = (level = 'mode') => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -231,13 +246,9 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
     setFeedback(null);
     setShowTable(false);
     setRaceDone(null);
-    // 纠正空 subId：界面可能正用 cat.subs[0] 出题，但 state 还是 ''
-    const requestedSub = getSub(catId, subId);
-    const effectiveSub = (requestedSub && isSubAvailable(requestedSub) ? requestedSub : null)
-      || visibleSubs(cat)[0]
-      || null;
+    const effectiveSub = findPopupSub(catId, subId);
     const effectiveSubId = effectiveSub?.id || '';
-    const effectiveCatId = catId || effectiveSub && CATEGORIES.find((c) => c.subs.some((s) => s.id === effectiveSubId))?.id || 'basic';
+    const effectiveCatId = effectiveSub?.groupId || POPUP_GROUPS[0].id;
     if (effectiveSubId && effectiveSubId !== subId) setSubId(effectiveSubId);
     if (effectiveCatId && effectiveCatId !== catId) setCatId(effectiveCatId);
     setPickCatId(effectiveCatId);
@@ -255,16 +266,15 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
   const pickCategory = (id) => {
     setPickCatId(id);
     setDraftCatId(id);
-    const nextCat = CATEGORIES.find((c) => c.id === id);
-    // 换大类时：若当前 draft 子项不属于该类，落到该类第一项
-    const keep = draftSubId && getSub(id, draftSubId);
-    setDraftSubId(keep && isSubAvailable(keep) ? draftSubId : (visibleSubs(nextCat)[0]?.id || ''));
+    const nextCat = POPUP_GROUPS.find((c) => c.id === id);
+    const keep = nextCat?.subs.some((s) => s.id === draftSubId);
+    setDraftSubId(keep ? draftSubId : (nextCat?.subs[0]?.id || ''));
     setPicking('sub');
   };
 
   const pickSub = (nextCatId, nextSubId) => {
-    const next = getSub(nextCatId, nextSubId);
-    if (!next || !isSubAvailable(next)) return;
+    const next = findPopupSub(nextCatId, nextSubId);
+    if (!next) return;
     setDraftCatId(nextCatId);
     setDraftSubId(nextSubId);
     setDraftMode(mode);
@@ -273,12 +283,12 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
   };
 
   const beginSession = (nextCatId, nextSubId, nextMode, nextSize) => {
-    const nextSub = getSub(nextCatId, nextSubId);
+    const nextSub = findPopupSub(nextCatId, nextSubId);
     if (!nextSub) return;
     const modeNext = nextMode === 'race' ? 'race' : 'train';
     const sizeNext = Math.max(1, Math.min(200, Number(nextSize) || RACE_SIZE_DEFAULT));
-    setCatId(nextCatId);
-    setSubId(nextSubId);
+    setCatId(nextSub.groupId || nextCatId);
+    setSubId(nextSub.id);
     setMode(modeNext);
     setRaceSize(sizeNext);
     setPicking(null);
@@ -314,15 +324,9 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
   const finishRaceSession = (finalStats) => {
     const total = finalStats.correct + finalStats.wrong + finalStats.skipped;
     const totalMs = finalStats.totalMs;
-    const rankChange = recordPromotionResult({
-      subId,
-      total,
-      correct: finalStats.correct,
-      totalMs,
-    });
     const result = {
       id: Date.now(),
-      catId,
+      catId: sub?.catId || catId,
       subId,
       subName: sub?.name || subId,
       mode: 'race',
@@ -333,7 +337,6 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
       skipped: finalStats.skipped,
       totalMs,
       avgMs: total > 0 ? Math.round(totalMs / total) : 0,
-      rankChange,
     };
     const list = loadHistory();
     list.unshift(result);
@@ -540,7 +543,7 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
           <button
             type="button"
             onClick={openModulePicker}
-            title="返回选模式（训练/晋升）"
+            title="返回选模式（训练/挑战）"
             className={`flex items-center gap-0.5 shrink-0 rounded-md px-1 py-0.5 transition-colors ${
               stealth
                 ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
@@ -558,7 +561,7 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
           >
             {stealth
               ? '文档 · 草稿'
-              : `${sub?.name || '选模块'} · ${mode === 'race' ? '晋升' : '训练'}`}
+              : `${sub?.name || '选模块'} · ${mode === 'race' ? '挑战' : '训练'}`}
           </button>
           <span className={`flex items-center space-x-1 ${theme.accent} normal-case tracking-normal`}>
             <Timer size={11} />
@@ -566,10 +569,10 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
           </span>
         </div>
         <div className="flex items-center space-x-0.5">
-          {(sub.id === 'pctToFrac' || sub.id === 'square') && (
+          {(sub.id === 'baihuafenMix' || sub.id === 'pctToFrac' || sub.id === 'pctToFracEst') && (
             <IconBtn
               onClick={() => setShowTable(true)}
-              title={sub.id === 'square' ? '常见平方数对照表' : '百化分对照表'}
+              title="百化分对照表"
               stealth={stealth}
             >
               <BookOpen size={12} />
@@ -754,10 +757,7 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
         />
       )}
 
-      {showTable && sub?.id === 'square' && (
-        <PopupSquareTable stealth={stealth} onClose={() => setShowTable(false)} />
-      )}
-      {showTable && sub?.id === 'pctToFrac' && (
+      {showTable && (sub?.id === 'baihuafenMix' || sub?.id === 'pctToFrac' || sub?.id === 'pctToFracEst') && (
         <PopupBaiHuaFenTable stealth={stealth} onClose={() => setShowTable(false)} />
       )}
     </div>
@@ -765,82 +765,20 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
 };
 
 const PopupRaceResult = ({ stealth, result, onRetry, onPickModule }) => {
-  const lp = result?.rankChange?.lp;
-  const before = lp ? getRank(lp.rankBefore) : null;
-  const after = lp ? getRank(lp.rankAfter) : null;
-  const delta = lp?.lpDelta ?? 0;
-  const promoted = !!lp?.promoted;
-  const demoted = !!lp?.demoted;
-  const kept = !!lp && !promoted && !demoted;
-  const deltaCls = delta > 0
-    ? (stealth ? 'text-emerald-600' : 'text-emerald-400')
-    : delta < 0
-      ? (stealth ? 'text-rose-600' : 'text-[#ff6b6b]')
-      : (stealth ? 'text-slate-500' : 'text-white/50');
-  const status = promoted
-    ? { text: '升段！', cls: stealth ? 'text-amber-600' : 'text-[#6b5428]' }
-    : demoted
-      ? { text: '掉段', cls: stealth ? 'text-rose-600' : 'text-[#ff6b6b]' }
-      : lp?.protected
-        ? { text: '保留段位 · 实力保护', cls: stealth ? 'text-emerald-600' : 'text-emerald-400' }
-        : { text: '保留段位', cls: stealth ? 'text-slate-600' : 'text-white/70' };
-
+  const accuracy = result?.total > 0 ? Math.round((result.correct / result.total) * 100) : 0;
   return (
     <div className={`absolute inset-0 z-30 flex flex-col ${stealth ? 'bg-[#fafafa] text-slate-800' : 'bg-[#1a1a1a] text-white'}`}>
       <div className="flex-1 flex flex-col items-center justify-center px-3 text-center gap-1.5 min-h-0 overflow-y-auto py-2">
-        <p className="text-[10px] font-black uppercase tracking-widest opacity-60">晋升完成</p>
-        <p className={`text-2xl font-black tabular-nums ${stealth ? '' : 'text-[#6b5428]'}`}>
-          {result.correct}/{result.total}
+        <p className="text-[10px] font-black uppercase tracking-widest opacity-60">挑战完成</p>
+        <p className={`text-3xl font-black tabular-nums ${stealth ? '' : 'text-[#e8d5b0]'}`}>
+          {accuracy}%
         </p>
-        <p className="text-[11px] font-bold opacity-70">
+        <p className="text-xs font-bold opacity-80">
+          {result.correct}/{result.total} 正确 · 错 {result.wrong} · 跳过 {result.skipped}
+        </p>
+        <p className="text-[11px] font-bold opacity-60">
           用时 {fmtDuration(result.totalMs)} · 均 {fmtMs(result.avgMs)}
         </p>
-
-        {lp && (
-          <div className={`w-full mt-2 rounded-2xl border px-3 py-2.5 ${
-            stealth ? 'border-slate-200 bg-white' : 'border-white/10 bg-white/[0.04]'
-          }`}>
-            <p className={`text-3xl font-black italic tabular-nums leading-none ${deltaCls}`}
-              style={{ animation: 'pop 280ms ease-out' }}>
-              {delta > 0 ? `+${delta}` : delta} LP
-            </p>
-            <p className={`text-xs font-black mt-1.5 ${status.cls}`}>{status.text}</p>
-
-            <div className="flex items-center justify-center gap-3 mt-2.5">
-              <div className="text-center opacity-55">
-                <RankBadge rankId={before.id} size={36} />
-                <p className="text-[9px] font-black mt-1 opacity-80">{before.label}</p>
-                <p className="text-[9px] font-mono tabular-nums opacity-50">{lp.lpBefore}</p>
-              </div>
-              <span className={`text-lg font-black ${
-                promoted ? (stealth ? 'text-amber-500' : 'text-[#6b5428]')
-                  : demoted ? (stealth ? 'text-rose-500' : 'text-[#ff6b6b]')
-                    : 'opacity-40'
-              }`}>
-                {promoted ? '⬆' : demoted ? '⬇' : '→'}
-              </span>
-              <div className="text-center">
-                <RankBadge rankId={after.id} size={44} />
-                <p className="text-[10px] font-black mt-1" style={{ color: after.color }}>{after.label}</p>
-                <p className="text-[9px] font-mono tabular-nums opacity-70">
-                  {after.id === 'king' ? 'MAX' : `${lp.lpAfter}/100`}
-                </p>
-              </div>
-            </div>
-
-            {kept && after.id !== 'king' && (
-              <div className={`mt-2 h-1.5 rounded-full overflow-hidden ${stealth ? 'bg-slate-100' : 'bg-white/10'}`}>
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, lp.lpAfter))}%`,
-                    backgroundColor: after.color,
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        )}
       </div>
       <div className="px-3 pb-3 flex gap-2 shrink-0">
         <button type="button" onClick={onRetry}
@@ -883,18 +821,17 @@ const PopupModulePicker = ({
   const active = stealth
     ? 'bg-slate-800 text-white border-slate-800'
     : 'bg-[#2c261c] text-white border-[#6b5428]';
-  // 高亮跟「当前浏览」走，不要静默掉回 cats[0]/cats[1]
   const selectedCatId = pickCatId || draftCatId || currentCatId;
   const pickCat = cats.find((c) => c.id === selectedCatId) || null;
-  const selectedSubId = draftSubId || (pickCat?.id === currentCatId ? currentSubId : '') || visibleSubs(pickCat)[0]?.id || '';
-  const draftSub = getSub(pickCat?.id, selectedSubId);
+  const selectedSubId = draftSubId || (pickCat?.id === currentCatId ? currentSubId : '') || pickCat?.subs?.[0]?.id || '';
+  const draftSub = findPopupSub(pickCat?.id, selectedSubId);
   const head =
     step === 'mode'
       ? (draftSub?.name || '选择模式')
       : step === 'sub'
         ? (pickCat?.name || '子项')
-        : '选择模块';
-  const backLabel = step === 'mode' ? '题型' : step === 'sub' ? '模块' : '练习中';
+        : '选择分组';
+  const backLabel = step === 'mode' ? '题型' : step === 'sub' ? '分组' : '练习中';
 
   return (
     <div className={`absolute inset-0 ${bg} flex flex-col z-20`} style={{ animation: 'fade-in 120ms ease-out' }}>
@@ -919,13 +856,13 @@ const PopupModulePicker = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate">{c.name}</span>
                 <span className={`text-[10px] font-black uppercase tracking-widest opacity-60 ${c.id === selectedCatId ? '' : muted}`}>
-                  {visibleSubs(c).length} 项
+                  {c.subs.length} 项
                 </span>
               </div>
             </button>
           ))}
         {step === 'sub' &&
-          visibleSubs(pickCat).map((s) => (
+          (pickCat?.subs || []).map((s) => (
             <button
               key={s.id}
               type="button"
@@ -946,9 +883,9 @@ const PopupModulePicker = ({
                 draftMode === 'train' ? active : cell
               }`}
             >
-              <div>训练模式</div>
+              <div>自由训练</div>
               <div className={`text-[10px] font-medium mt-0.5 normal-case tracking-normal ${draftMode === 'train' ? 'opacity-80' : muted}`}>
-                不限题数，不计段位
+                不限题数，随时退出
               </div>
             </button>
             <button
@@ -958,9 +895,9 @@ const PopupModulePicker = ({
                 draftMode === 'race' ? active : cell
               }`}
             >
-              <div>晋升模式</div>
+              <div>限时挑战</div>
               <div className={`text-[10px] font-medium mt-0.5 normal-case tracking-normal ${draftMode === 'race' ? 'opacity-80' : muted}`}>
-                限题挑战，计入段位
+                固定题数计时并记录成绩
               </div>
             </button>
             {draftMode === 'race' && (
@@ -984,7 +921,7 @@ const PopupModulePicker = ({
               onClick={onStart}
               className="w-full mt-2 px-3 py-2.5 rounded-xl bg-[#2c261c] text-white text-sm font-black"
             >
-              开始{draftMode === 'race' ? `晋升 · ${draftRaceSize}题` : '训练'}
+              开始{draftMode === 'race' ? `挑战 · ${draftRaceSize}题` : '训练'}
             </button>
           </>
         )}
@@ -1050,47 +987,6 @@ const PopupBaiHuaFenTable = ({ stealth, onClose }) => {
           to { opacity: 1; }
         }
       `}</style>
-    </div>
-  );
-};
-
-// 小窗内的常见平方数对照表
-const PopupSquareTable = ({ stealth, onClose }) => {
-  const bg = stealth ? 'bg-[#fafafa]' : 'bg-[#1a1a1a]';
-  const cellBg = stealth ? 'bg-white border-slate-200' : 'bg-white/[0.06] border-white/10';
-  const text = stealth ? 'text-slate-800' : 'text-white';
-
-  return (
-    <div
-      className={`absolute inset-0 ${bg} flex flex-col`}
-      onClick={onClose}
-      style={{ animation: 'fade-in 150ms ease-out' }}
-    >
-      <div
-        className={`flex items-center justify-between px-3 py-2 text-[11px] font-bold uppercase tracking-widest ${stealth ? 'text-slate-500' : 'text-white/70'}`}
-      >
-        <span>常见平方数 · 11² ~ 29²</span>
-        <span className="normal-case tracking-normal opacity-70">点空白 / ESC 关闭</span>
-      </div>
-
-      <div
-        className="flex-1 overflow-y-auto px-2 pb-2"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="grid grid-cols-3 gap-1.5">
-          {SQUARE_TABLE.map((s) => (
-            <div
-              key={s.n}
-              className={`flex items-center justify-between px-2.5 py-2 rounded-lg border ${cellBg}`}
-            >
-              <span className={`font-black text-base ${text}`}>{s.n}²</span>
-              <div className={`text-sm font-black tabular-nums ${text}`}>
-                {s.sq}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 };

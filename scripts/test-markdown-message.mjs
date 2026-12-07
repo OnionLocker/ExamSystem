@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
-import { normalizeDisplayMath, normalizeOriginalQuestionOptions } from '../src/hermes/reviewFormat.js';
+import { normalizeDisplayMath, normalizeOriginalQuestionOptions } from '../src/components/reviewFormat.js';
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true }, logLevel: 'silent' });
 try {
-  const { default: MarkdownMessage } = await server.ssrLoadModule('/src/hermes/MarkdownMessage.jsx');
+  const { default: MarkdownMessage } = await server.ssrLoadModule('/src/components/MarkdownMessage.jsx');
   // Speed-math comments and attachment previews have no AI-practice material session.
   for (const practiceSessionId of [undefined, null, 123]) {
     const html = renderToString(createElement(MarkdownMessage, {

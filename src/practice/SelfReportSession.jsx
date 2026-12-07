@@ -3,9 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, Check, X, ScanSearch } from 'lucide-react';
 import { useIsPhone } from './useIsPhone.js';
 import { generate } from './generators.js';
-import { playBgm, stopBgm } from './bgm.js';
 import { playCorrect, playWrong } from './sfx.js';
-import BgmControls from './BgmControls.jsx';
 
 const FONT_SIZES = [
   { id: 's', label: '小', px: 16 },
@@ -63,11 +61,9 @@ const SelfReportSession = ({ session, setSession, onExit, onFinishRace }) => {
     const now = Date.now();
     setNowTs(now);
     setSession((s) => (s ? { ...s, ready: true, startedAt: now, questionStartedAt: now } : s));
-    playBgm(isRace ? 'ranked' : 'training');
   };
 
   const handleExit = () => {
-    stopBgm();
     onExit();
   };
 
@@ -76,8 +72,6 @@ const SelfReportSession = ({ session, setSession, onExit, onFinishRace }) => {
     const id = setInterval(() => setNowTs(Date.now()), 100);
     return () => clearInterval(id);
   }, [ready]);
-
-  useEffect(() => () => stopBgm(), []);
 
   const reveal = () => {
     if (!session?.ready || revealed) return;
@@ -197,8 +191,7 @@ const SelfReportSession = ({ session, setSession, onExit, onFinishRace }) => {
 
   const tree = (
     <div className={isPhone ? 'relative px-3 pt-1 pb-36' : 'max-w-3xl mx-auto relative pb-8'}>
-      <BgmControls position={isPhone ? 'top-[max(0.5rem,env(safe-area-inset-top))] right-2' : 'top-right'} />
-      <div className={`flex items-center justify-between mb-4 ${isPhone ? 'h-12 pr-12' : ''}`}>
+      <div className={`flex items-center justify-between mb-4 ${isPhone ? 'h-12' : ''}`}>
         <button
           onClick={handleExit}
           className="flex items-center space-x-2 text-slate-400 hover:text-black transition-colors"
@@ -207,13 +200,8 @@ const SelfReportSession = ({ session, setSession, onExit, onFinishRace }) => {
           <span className="text-xs font-black uppercase tracking-widest">直接退出</span>
         </button>
         <div className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-          {isRace && (
-            <span className="px-2 py-0.5 rounded-full bg-[#ff6b6b]/10 text-[#ff6b6b] text-[10px] tracking-widest">
-              排位
-            </span>
-          )}
           <span>
-            {session.subName} · {mode === 'race' ? '晋升模式' : '训练模式'}
+            {session.subName} · {mode === 'race' ? '限时挑战' : '自由训练'}
           </span>
         </div>
         <span className="w-16" />

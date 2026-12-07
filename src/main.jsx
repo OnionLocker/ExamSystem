@@ -1,11 +1,10 @@
 /* eslint-disable react-refresh/only-export-components -- 入口只挂载页面，不导出组件。 */
 import { Component, lazy, Suspense, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import 'katex/dist/katex.min.css'
 import 'highlight.js/styles/github.css'
-import './hermes/katex-fix.css'
+import './components/katex-fix.css'
 import LoadingState from './LoadingState.jsx'
 const App = lazy(() => import('./App.jsx'))
 const PopupPractice = lazy(() => import('./practice/PopupPractice.jsx'))
@@ -65,9 +64,9 @@ class RootErrorBoundary extends Component {
           >
             刷新重试
           </button>
-          {/dynamically imported module/i.test(msg) && (
+          {/(?:dynamically imported module|Unable to preload CSS)/i.test(msg) && (
             <div style={{ marginTop: 12, fontWeight: 700 }}>
-              这个分包被浏览器缓存住了。请按 Ctrl+Shift+R（Mac 用 Cmd+Shift+R）强制刷新，普通刷新清不掉。
+              前端静态分包加载失败或缓存已过期。请按 Ctrl+Shift+R（Mac 用 Cmd+Shift+R）强制刷新，普通刷新清不掉。
             </div>
           )}
         </div>
@@ -77,6 +76,19 @@ class RootErrorBoundary extends Component {
   }
 }
 
+// 动态分包/样式偶发加载失败（如发版切换或外网长连接瞬断）时自动强制刷新一次
+const PRELOAD_RETRY_KEY = 'exam.preload.retry';
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const last = Number(sessionStorage.getItem(PRELOAD_RETRY_KEY) || 0);
+    if (Date.now() - last > 15000) {
+      sessionStorage.setItem(PRELOAD_RETRY_KEY, String(Date.now()));
+      event.preventDefault();
+      window.location.reload();
+    }
+  } catch { /* 隐私模式忽略 */ }
+});
+
 // 根据 URL 参数决定入口：?popup=1 时启动"小窗练习"独立页
 const isPopup = new URLSearchParams(window.location.search).get('popup') === '1'
 // 入口文件按设计不导出任何东西，fast-refresh 规则在这里不适用
@@ -85,9 +97,7 @@ const Root = isPopup ? PopupPractice : App
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <RootErrorBoundary>
-      <BrowserRouter>
-        <Suspense fallback={<LoadingState />}><Root /></Suspense>
-      </BrowserRouter>
+      <Suspense fallback={<LoadingState />}><Root /></Suspense>
     </RootErrorBoundary>
   </StrictMode>,
 )

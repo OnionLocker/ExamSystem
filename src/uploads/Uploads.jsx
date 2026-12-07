@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, FileText, Trash2, Download, Folder, FolderPlus, RefreshCw, Plus, MessageSquare } from 'lucide-react';
+import { Upload, FileText, Trash2, Download, Folder, FolderPlus, RefreshCw, Plus } from 'lucide-react';
 import { getToken } from '../api.js';
 
 const TYPES = [
@@ -75,7 +75,7 @@ const uploadFileWithProgress = (url, form, onProgress) => new Promise((resolve, 
   xhr.send(form);
 });
 
-const Uploads = ({ onReviewWithHermes }) => {
+const Uploads = () => {
   const [mode, setMode] = useState('daily'); // daily | exam
   const [today, setToday] = useState('');
   const [dates, setDates] = useState([]);
@@ -587,16 +587,6 @@ const Uploads = ({ onReviewWithHermes }) => {
                             <span className="text-[10px] text-slate-400 font-bold shrink-0">
                               {fmtSize(f.size)}
                             </span>
-                            {onReviewWithHermes && (
-                              <button
-                                onClick={() => onReviewWithHermes({ date: d.date, type: t.key, name: f.name })}
-                                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black text-slate-500 hover:text-[#1a1a1a] hover:bg-black/5"
-                                title="交给 Hermes，按 AI 练题复盘同一套讲"
-                              >
-                                <MessageSquare size={12} />
-                                复盘
-                              </button>
-                            )}
                             <button
                               onClick={() => openDaily(d.date, t.key, f.name)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-[#1a1a1a] hover:bg-black/5"

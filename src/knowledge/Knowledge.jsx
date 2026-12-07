@@ -492,7 +492,7 @@ function TypeCard({ t, title, open, onToggle, rows, override, onSave, onDelete, 
 
           {hits.length > 0 && (
             <section>
-              <p className="text-[13px] font-black tracking-widest text-slate-500 mb-2">练过 / Hermes 记过</p>
+              <p className="text-[13px] font-black tracking-widest text-slate-500 mb-2">已练过 / 有记录</p>
               <div className="space-y-2">
                 {hits.map((h) => (
                   <div key={h.kaodian} className="rounded-2xl border border-[#f0e4c8] px-3 py-2">
@@ -658,7 +658,7 @@ function FenbiTree({ modules, selectedTag, onSelect, filterScored, scoresPending
   );
 }
 
-export default function Knowledge({ onSeedHermes, active = true, fullscreen = false, onToggleFullscreen }) {
+export default function Knowledge({ active = true, fullscreen = false, onToggleFullscreen }) {
   const [initialPosition] = useState(loadReadingPosition);
   const [track, setTrack] = useState(initialPosition.track);
   const [view, setView] = useState(initialPosition.view); // 'tree' or 'debts'
@@ -801,10 +801,6 @@ export default function Knowledge({ onSeedHermes, active = true, fullscreen = fa
   useEffect(() => {
     if (active && directoryOpen) directoryRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, directoryOpen, sidebarTag]);
-  const discussContent = (tag, title) => onSeedHermes?.({ knowledgeInstruction:
-    `我想和你讨论知识点「${title || tag}」。内容定位：${tag}；所属知识点：${selectedRoot?.tag || tag}。` +
-    '先围绕这个知识点交流；只有我明确要求修改时，再更新这一页的内容或细分考法。'
-  });
 
   const extras = overrides.extras[modId] || [];
   const mappedCards = selectedLeaf ? cardsForNode(selectedLeaf, fenbiMod) : methodCardsFor(fenbiMod);
@@ -958,10 +954,10 @@ export default function Knowledge({ onSeedHermes, active = true, fullscreen = fa
           申论步骤还没写进老师口径。真题上传并要求补的时候再填。
         </div>
       ) : view === 'debts' ? (
-        <DebtDashboard onSeedHermes={onSeedHermes} active={active} />
+        <DebtDashboard active={active} />
       ) : (
         <>
-              {selectedRoot ? <ContentPanel key={`${selectedRoot.tag}:${learningTag}`} rootTag={selectedRoot.tag} learningTag={learningTag} selectedTag={selectedTag} onSelect={setSelectedTag} active={active && view === 'tree'} onDiscuss={discussContent}
+              {selectedRoot ? <ContentPanel key={`${selectedRoot.tag}:${learningTag}`} rootTag={selectedRoot.tag} learningTag={learningTag} selectedTag={selectedTag} onSelect={setSelectedTag} active={active && view === 'tree'}
                 legacy={types.some(t => t.custom || overrides.cards[t.id]) ? <details className="mt-5"><summary className="cursor-pointer text-sm text-slate-500 py-3">原有自定义卡片与笔记（已保留）</summary>{types.filter(t => t.custom || overrides.cards[t.id]).map(t => <TypeCard key={t.id} t={t} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} rows={rows} override={overrides.cards[t.id]} onSave={patch => saveCard(t.id, patch, t.custom)} onDelete={t.custom ? () => removeExtra(t.id) : undefined} scoresPending={!scoresReady} />)}</details> : null}
               /> : <>
               <div className="flex items-start justify-between gap-3">

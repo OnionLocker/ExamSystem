@@ -1217,6 +1217,8 @@ export const generators = {
   },
   ...READ_SPOT_GENERATORS,
 
+  // 百化分双向互译（百分数 → 分数 & 分数 → 百分数 随机混合）
+  baihuafenMix: () => (Math.random() < 0.5 ? generators.pctToFrac() : generators.fracToPct()),
 };
 
 // 动态生成 mulByN（避免重复代码）
@@ -1380,7 +1382,57 @@ export const CATEGORIES = [
 export const getCategory = (id) => CATEGORIES.find((c) => c.id === id);
 export const getSub = (catId, subId) => {
   const cat = getCategory(catId);
-  return cat?.subs.find((s) => s.id === subId);
+  if (cat) {
+    const hit = cat.subs.find((s) => s.id === subId);
+    if (hit) return hit;
+  }
+  return findDrillItem(subId);
+};
+
+// 合并后的「资料速算 · 闪电快算」精选训练清单（3 组共 13 项，直击广东省考资料分析）
+export const ZILIAO_DRILL_GROUPS = [
+  {
+    id: 'spotAndKill',
+    name: '找数与秒杀定性',
+    desc: '练材料定位眼力与考场 5 秒定性判断',
+    subs: [
+      { id: 'findBasic', catId: 'readSpot', name: '找数 · 基础', gen: 'findBasic', kind: 'selfReport', hint: '快速锁定材料里的数值、增速与时间口径' },
+      { id: 'findAdv', catId: 'readSpot', name: '找数 · 进阶', gen: 'findAdv', kind: 'selfReport', hint: '找多组数据并核对列式要点' },
+      { id: 'twoPeriodRatioDiff', catId: 'dataKill', name: '两期比重差秒判定', gen: 'twoPeriodRatioDiff', kind: 'input', hint: '比较 a 与 b 判升降，且 |差| < |a−b|' },
+      { id: 'mixtureRateEstimate', catId: 'dataKill', name: '混合增长率线段定性', gen: 'mixtureRateEstimate', kind: 'input', hint: '整体增速居中，偏向基期量大的一侧' },
+    ],
+  },
+  {
+    id: 'coreCalc',
+    name: '百化分与核心底功',
+    desc: '覆盖资料分析 70% 的基础算式转换与截位',
+    subs: [
+      { id: 'baihuafenMix', catId: 'aux', name: '百化分互译', gen: 'baihuafenMix', kind: 'input', hint: '1/3 ~ 1/19 百分数与分数双向快译' },
+      { id: 'pctToFracEst', catId: 'aux', name: '百化分估算', gen: 'pctToFracEst', kind: 'input', hint: '非标准百分数就近取近似分数' },
+      { id: 'subComplement3', catId: 'speedOps', name: '三位数凑整减法', gen: 'subComplement3', kind: 'input', hint: '多减加回消灭借位，提速增量相减' },
+      { id: 'div5by3', catId: 'basic', name: '五位数除三位数', gen: 'div5by3', kind: 'input', hint: '截位直除求首位、次位与数量级' },
+    ],
+  },
+  {
+    id: 'highFreq',
+    name: '省考高频公式直算',
+    desc: '围绕广东省考必考与提速重点反复形成肌肉记忆',
+    subs: [
+      { id: 'baseQtyRough', catId: 'data', name: '基期量', gen: 'baseQtyRough', kind: 'input', hint: 'A ÷ (1 + r) 快速估算与近似修正' },
+      { id: 'growthAmt', catId: 'data', name: '增长量', gen: 'growthAmt', kind: 'input', hint: '百化分直算 A ÷ (n ± 1)' },
+      { id: 'growthRate', catId: 'data', name: '增长率', gen: 'growthRate', kind: 'input', hint: '增量 ÷ 基期，快速估算百分比' },
+      { id: 'baseRatio', catId: 'data', name: '基期比重', gen: 'baseRatio', kind: 'input', hint: '(A/B) × (1+b)/(1+a) 先定现期再调偏' },
+      { id: 'avgGrowth', catId: 'data', name: '平均数增长率', gen: 'avgGrowth', kind: 'input', hint: '(a − b) ÷ (1 + b) 一步出结果' },
+    ],
+  },
+];
+
+export const findDrillItem = (subId) => {
+  for (const group of ZILIAO_DRILL_GROUPS) {
+    const hit = group.subs.find((s) => s.id === subId);
+    if (hit) return { ...hit, groupId: group.id, groupName: group.name };
+  }
+  return null;
 };
 export const isNumericPoolSub = (catId, subId) => {
   const cat = getCategory(catId);

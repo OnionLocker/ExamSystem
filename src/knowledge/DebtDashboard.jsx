@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 
-export default function DebtDashboard({ onSeedHermes, active = true }) {
+export default function DebtDashboard({ active = true }) {
   const [debts, setDebts] = useState([]);
   const [summary, setSummary] = useState({ open: 0, cleared: 0 });
   const [loading, setLoading] = useState(true);
@@ -36,24 +36,6 @@ export default function DebtDashboard({ onSeedHermes, active = true }) {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [active, reload]);
-
-  function handleGenerateQuiz(debt) {
-    // 创建Hermes seed并切换到Hermes tab
-    const instruction = `#出题清债#
-考点: ${debt.kaodian}
-模块: ${debt.module}
-累计错误: ${debt.wrongCount}次
-连对进度: ${debt.recoveryProgress}
-掌握等级: ${debt.assessment?.label || '待评估'}${debt.assessment?.review_due ? '（待复测）' : ''}
-熟练度: ${debt.assessment?.fluency_label || '待评估'}
-
-请针对该考点出5道题，难度分布：easy 2题, mid 2题, hard 1题。题目要覆盖该考点的不同变式，不要重复同一场景只换数字。`;
-
-    // 使用App.jsx提供的seedHermes函数
-    if (onSeedHermes) {
-      onSeedHermes({ debtInstruction: instruction });
-    }
-  }
 
   const debtsByModule = debts.reduce((groups, debt) => {
     const module = debt.module || '未分类';
@@ -133,13 +115,6 @@ export default function DebtDashboard({ onSeedHermes, active = true }) {
                         </span>
                       </div>
                     </div>}
-
-                    {debt.status === 'debt' && <button
-                      className="generate-variant-btn"
-                      onClick={() => handleGenerateQuiz(debt)}
-                    >
-                      让 Hermes 出这个考点的题
-                    </button>}
                   </div>
                 ))}
               </div>
