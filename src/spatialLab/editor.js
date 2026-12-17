@@ -1,13 +1,8 @@
 import { blockKey, inBounds } from './kernel/model.js';
+import { PARTS } from './kernel/parts.js';
 
+export { PARTS };
 export const SIZE = 7;
-export const PARTS = [
-  { partId: 'A', color: '#ca7051', name: '陶红' },
-  { partId: 'B', color: '#63968b', name: '松绿' },
-  { partId: 'C', color: '#dba54d', name: '琥珀' },
-  { partId: 'D', color: '#738ca9', name: '雾蓝' },
-  { partId: 'E', color: '#aa7b88', name: '豆沙' },
-];
 
 // 每层从后向前、从左向右写，层序从下往上，与俯视图读序相同。
 function preset(name, layers) {

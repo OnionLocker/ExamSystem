@@ -1,10 +1,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { projectModel, renderSvg, sectionModel, renderSectionSvg } from '../src/spatialLab/kernel/index.js';
+import {
+  projectModel, renderSvg, sectionModel, renderSectionSvg,
+  assembleModel, assemblyViews, renderAssemblySvg,
+} from '../src/spatialLab/kernel/index.js';
 
 const usage = `node scripts/spatial-kernel.mjs project [--input model.json] [--out-dir output] [--connected]
-node scripts/spatial-kernel.mjs section [--input solid.json] [--out-dir output]`;
+node scripts/spatial-kernel.mjs section [--input solid.json] [--out-dir output]
+node scripts/spatial-kernel.mjs assembly [--input puzzle.json] [--out-dir output]`;
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -18,7 +22,7 @@ async function main() {
   });
   if (values.help) return console.log(usage);
   const [command] = positionals;
-  if (positionals.length !== 1 || !['project', 'section'].includes(command)) throw new Error(usage);
+  if (positionals.length !== 1 || !['project', 'section', 'assembly'].includes(command)) throw new Error(usage);
 
   let input = '';
   if (values.input && values.input !== '-') input = await readFile(values.input, 'utf8');
@@ -28,8 +32,8 @@ async function main() {
   }
   const model = JSON.parse(input);
   const dir = values['out-dir'];
+  if (command !== 'project' && values.connected) throw new Error('--connected 仅适用于 project');
   if (command === 'section') {
-    if (values.connected) throw new Error('--connected 仅适用于 project');
     const section = sectionModel(model);
     const svg = { color: renderSectionSvg(section), exam: renderSectionSvg(section, 'exam') };
     if (!dir) return console.log(JSON.stringify({ ...section, svg }));
@@ -41,21 +45,24 @@ async function main() {
     return;
   }
 
-  const views = projectModel(model, { connected: values.connected });
+  const assembly = command === 'assembly';
+  const result = assembly ? assembleModel(model) : { model, views: projectModel(model, { connected: values.connected }) };
+  const views = assembly ? assemblyViews(result) : result.views;
+  const render = assembly ? renderAssemblySvg : renderSvg;
   const svg = {};
   for (const [name, grid] of Object.entries(views)) {
-    svg[name] = { color: renderSvg(grid, 'color'), exam: renderSvg(grid, 'exam') };
+    svg[name] = { color: render(grid, 'color'), exam: render(grid, 'exam') };
   }
   if (dir) {
     await mkdir(dir, { recursive: true });
     for (const [name, files] of Object.entries(svg)) {
       for (const [mode, body] of Object.entries(files)) {
-        await writeFile(join(dir, `${name}.${mode}.svg`), body);
+        await writeFile(join(dir, `${encodeURIComponent(name)}.${mode}.svg`), body);
       }
     }
-    await writeFile(join(dir, 'projections.json'), JSON.stringify({ model, views }, null, 2) + '\n');
+    await writeFile(join(dir, assembly ? 'assembly.json' : 'projections.json'), JSON.stringify(result, null, 2) + '\n');
   } else {
-    console.log(JSON.stringify({ model, views, svg }));
+    console.log(JSON.stringify({ ...result, svg }));
   }
 }
 

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Box, Layers2, Puzzle, Rotate3D } from 'lucide-react';
 import ThreeViews from './ThreeViews.jsx';
 import CrossSection from './CrossSection.jsx';
+import Assembly from './Assembly.jsx';
 
 const MODULES = [
   { id: 'views', name: '三视图', icon: Box, page: ThreeViews },
   { id: 'sections', name: '截面实验', icon: Layers2, page: CrossSection },
-  { id: 'assembly', name: '立体拼合', icon: Puzzle },
+  { id: 'assembly', name: '立体拼合', icon: Puzzle, page: Assembly },
   { id: 'unfold', name: '翻滚展开', icon: Rotate3D },
 ];
 
