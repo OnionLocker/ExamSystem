@@ -1,9 +1,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { projectModel, renderSvg } from '../src/spatialLab/kernel/index.js';
+import { projectModel, renderSvg, sectionModel, renderSectionSvg } from '../src/spatialLab/kernel/index.js';
 
-const usage = 'node scripts/spatial-kernel.mjs project [--input model.json] [--out-dir output] [--connected]';
+const usage = `node scripts/spatial-kernel.mjs project [--input model.json] [--out-dir output] [--connected]
+node scripts/spatial-kernel.mjs section [--input solid.json] [--out-dir output]`;
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -16,7 +17,8 @@ async function main() {
     },
   });
   if (values.help) return console.log(usage);
-  if (positionals.length !== 1 || positionals[0] !== 'project') throw new Error(usage);
+  const [command] = positionals;
+  if (positionals.length !== 1 || !['project', 'section'].includes(command)) throw new Error(usage);
 
   let input = '';
   if (values.input && values.input !== '-') input = await readFile(values.input, 'utf8');
@@ -25,12 +27,25 @@ async function main() {
     for await (const chunk of process.stdin) input += chunk;
   }
   const model = JSON.parse(input);
+  const dir = values['out-dir'];
+  if (command === 'section') {
+    if (values.connected) throw new Error('--connected 仅适用于 project');
+    const section = sectionModel(model);
+    const svg = { color: renderSectionSvg(section), exam: renderSectionSvg(section, 'exam') };
+    if (!dir) return console.log(JSON.stringify({ ...section, svg }));
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'section.json'), JSON.stringify(section, null, 2) + '\n');
+    for (const [mode, body] of Object.entries(svg)) {
+      await writeFile(join(dir, `section.${mode}.svg`), body);
+    }
+    return;
+  }
+
   const views = projectModel(model, { connected: values.connected });
   const svg = {};
   for (const [name, grid] of Object.entries(views)) {
     svg[name] = { color: renderSvg(grid, 'color'), exam: renderSvg(grid, 'exam') };
   }
-  const dir = values['out-dir'];
   if (dir) {
     await mkdir(dir, { recursive: true });
     for (const [name, files] of Object.entries(svg)) {

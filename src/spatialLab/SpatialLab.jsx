@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { Box, Layers2, Puzzle, Rotate3D } from 'lucide-react';
 import ThreeViews from './ThreeViews.jsx';
+import CrossSection from './CrossSection.jsx';
 
 const MODULES = [
   { id: 'views', name: '三视图', icon: Box, page: ThreeViews },
-  { id: 'sections', name: '截面实验', icon: Layers2 },
+  { id: 'sections', name: '截面实验', icon: Layers2, page: CrossSection },
   { id: 'assembly', name: '立体拼合', icon: Puzzle },
   { id: 'unfold', name: '翻滚展开', icon: Rotate3D },
 ];
 
 export default function SpatialLab() {
   const [active, setActive] = useState(MODULES[0].id);
-  const Page = MODULES.find(({ id }) => id === active).page;
   return (
     <div className="@container mx-auto max-w-[1440px] space-y-4 text-[#1a1a1a]">
       <nav aria-label="空间工具" className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
@@ -27,7 +27,12 @@ export default function SpatialLab() {
           </button>
         ))}
       </nav>
-      <Page />
+      {/* 在工具之间来回对照时，保留搭建历史、截平面和相机姿态。 */}
+      <div>
+        {MODULES.map(({ id, page: Page }) => Page && (
+          <div key={id} hidden={active !== id}><Page /></div>
+        ))}
+      </div>
     </div>
   );
 }
