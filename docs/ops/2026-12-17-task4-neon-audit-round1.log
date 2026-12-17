@@ -1,0 +1,46 @@
+### 审计发现摘要
+
+对提交 `79bc61e`（基准 `39782f8` / `origin/main`）共 18 个变更文件完成只读审计，4 项核查全部通过，无阻塞项（Blocker）：
+
+1. **SO(3) 24 旋转群、手性镜像拒绝与精确覆盖求解器**：
+   - [rotations.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/rotations.js) 构造的 `CUBE_ROTATIONS` 恰为 24 个互异整数正交矩阵，逐一验算满足 $M M^T = M^T M = I$、$\det(M) = +1$、无 `-0`、乘法封闭且逆元均在群内（索引 0 为单位阵）；`quarterTurn` 与世界坐标轴右手系 $+90^\circ$ 左乘矩阵完全一致且遍历全部 24 态。
+   - [assembly.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/assembly.js) 使用 BigInt 位集 + MRV 启发式精确覆盖搜索（`solveAssembly` / `assembleModel`），仅使用 `uniqueOrientations`（严格子集自 `CUBE_ROTATIONS`，禁止任何反射）；在单测与 200 轮随机多立方体手性 fuzz（109 个严格手性块三轴及对角镜像全 0 解、91 个非手性块可经正旋转匹配）、双块手性组合镜像测试及同体积干扰项（T 形双骨牌、3D 棋盘奇偶陷阱、长条越界盒）中均精确返回 0 解。
+   - 内置 6 组预设（含 `3×2×2`、`3×3×2`、`4×2×2`、L 型异形、固定块缺口补全）与 75 组随机切分拼图（含阶梯异形、含孔负坐标靶体，共 298 组解）均通过 `validatePlacement` 及独立矩阵校验器双重回验，无重复解。
+
+2. **Headless 零 DOM 内核与 CLI 向后兼容**：
+   - `src/spatialLab/kernel/` 全目录（含 [assembly.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/assembly.js)、[rotations.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/rotations.js)、[assemblySvg.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/assemblySvg.js)、[parts.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/parts.js)、[index.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/index.js)）零浏览器/DOM/Canvas/Three.js 依赖，仅相互导入纯 ESM 内核模块。
+   - 单元测试三套全绿：`test-spatial-kernel.mjs` **10/10**、`test-spatial-section.mjs` **13/13**、`test-spatial-assembly.mjs` **15/15**（合计 **38/38**）。
+   - [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs) 三个子命令（`project` / `section` / `assembly`）冒烟通过；`assembly` 输出 `assembly.json` 与 `target`、`piece-*`、`assembled`、`exploded` 的 `.color.svg` / `.exam.svg`，临时目录产出的 40 张 SVG 全部通过 Python `ElementTree` XML 解析，且 `maxSolutions` 截断与 `reachedLimit` 精确生效。
+
+3. **UI 调性、功能完整与内核共用**：
+   - [SpatialLab.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/SpatialLab.jsx) 已启用「立体拼合」（`page: Assembly`），「三视图」与「截面实验」完好且以 `hidden` 保留切换状态，「翻滚展开」维持禁用并标注「即将上线」。
+   - 视觉延续暖纸色体系（`#e8d5b0` / `#ddc89f` / `#faf3e2` / `#fcf6e8` / `#1a1a1a`、`rounded-2xl` 卡片），与既有 `ThreeViews` / `CrossSection` 一致；ESLint 检查 0 错误 0 警告。
+   - [Assembly.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Assembly.jsx)、[AssemblyCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/AssemblyCanvas.jsx)、[assemblyPresets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/assemblyPresets.js)、[drawAssembly.js](file:///home/russellyuan/ExamSystem/src/spatialLab/drawAssembly.js) 均直接复用内核导出（`quarterTurn`、`applyRotation`、`normalizePiece`、`validatePlacement`、`solveAssembly`、`assemblyBlocks`、`assemblyViews`、`renderAssemblySvg`、`voxelFaces`），确保三维画布与无头 SVG 共用外露面、折边及爆炸位移算法。6 个预设（≥5）、XYZ 旋转/平移、碰撞与越界红显+`×`标记、爆炸拆解滑条、一键拼合、彩色/黑白线稿切换均已齐备。
+
+4. **生产安全与 `exam.db` 未动**：
+   - `git diff --name-only 39782f8..79bc61e` 不含 `data/` 与 `dist/`，工作区干净。
+   - SQLite 只读核对 6 表行数完全吻合基准；本机 `5173` 与 `3001` 端口健康存活。
+
+---
+
+### 实际运行的命令与关键结果摘录
+
+| 检查项 | 命令 | 关键结果 |
+| --- | --- | --- |
+| Git 状态与 Diff 范围 | `git status && git log -n 5 --oneline && git diff --stat 39782f8..79bc61e` 及 `git diff --name-only 39782f8..79bc61e \| grep -E '^(data/\|dist/)'` | `HEAD=79bc61e`，18 files changed (`+1560/-208`)，working tree clean，`NO_DATA_OR_DIST_IN_DIFF` |
+| 空间单元测试（合并与分项） | `node --test scripts/test-spatial-*.mjs` 及逐文件运行 | `test-spatial-kernel.mjs`: **10/10**；`test-spatial-section.mjs`: **13/13**；`test-spatial-assembly.mjs`: **15/15**；合计 **38/38 pass, 0 fail** |
+| ESLint 只读检查 | `node_modules/.bin/eslint src/App.jsx src/spatialLab scripts/*spatial*.mjs` | exit code `0`，无任何 warning/error |
+| 内核零 DOM 检查 | `grep -rnE '\b(window\|document\|...\|canvas\|Path2D\|three)\b' src/spatialLab/kernel/` | `ZERO_DOM_OR_THREE_MATCHES`；导入仅含 `./model.js`、`./plane.js`、`./parts.js`、`./rotations.js` |
+| CLI 三子命令冒烟（`mktemp -d`） | `spatial-kernel.mjs project --connected` / `section` / `assembly`（`maxSolutions: 5`, `maxSolutions: 1`, `mirror`）+ Python `xml.etree.ElementTree` | `project`/`section` 输出结构不变；`assembly` 输出 `assembly.json` + `target`/`piece-*`/`assembled`/`exploded` 双色 SVG；`maxSolutions=5` 返回 5 解、`maxSolutions=1` 返回 1 解、`mirror` 返回 `solvable: false, solutionCount: 0`；**40/40** SVG 通过 XML 解析 |
+| 数学群公理 & 手性/干扰项 Fuzz | `node --input-type=module -e "..."`（SO(3) 群封闭/正交/行列式 + 200 轮随机多立方体手性 + 双块手性 + 奇偶/长条同体积干扰项 + 75 组随机切分拼图） | 24 阵群公理与 `quarterTurn` 100% PASS；109 手性块全拒镜像、91 非手性块正旋转匹配；298 组解双重独立验证 PASS |
+| `exam.db` 只读校验 | `python3` (`sqlite3` `file:.../data/exam.db?mode=ro`) | `questions=8987`, `practice_sessions=404`, `practice_answers=5844`, `practice_drafts=3847`, `mistakes=1160`, `materials=414` |
+| 服务健康检查 | `curl` `127.0.0.1:5173/` 与 `127.0.0.1:3001/api/health` | `5173_http=200`；`3001_http=200` (`{"ok":true,"service":"exam-system-backend"}`) |
+
+---
+
+### 风险 / 备注（非阻塞）
+
+- [AssemblyCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/AssemblyCanvas.jsx#L84) 在 `impossible` 为真时文案写死为 `'无解 · 镜像不能靠旋转重合'`。当前 6 套内置预设中仅「手性 · 镜像陷阱」无解，展示准确；后续若新增非镜像类无解预设（如奇偶/体积陷阱），建议将无解提示改为通用文案或从预设字段读取。
+- 审计严格遵循只读约束，未执行 `npm run build` / 部署操作；当前 `5173` 服务存活，待部署后可再跑 `scripts/e2e-spatial-assembly.mjs` 与 `scripts/e2e-spatial-section.mjs` 做线上静态包验收。
+
+VERDICT: PASS
