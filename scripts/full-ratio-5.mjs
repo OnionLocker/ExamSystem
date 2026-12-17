@@ -10,23 +10,67 @@ const categories = ['言语理解与表达', '数量关系', '判断推理', '�
 const kernel = fileURLToPath(new URL('./spatial-kernel.mjs', import.meta.url));
 const list = value => Array.isArray(value) ? value : [];
 
-export function validateFullRatioManifest(m, rep) {
-  const error = msg => rep.err('manifest.json', msg);
-  const date = /^ai-fullratio5-(\d{8})-[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*-\d{2}$/.exec(m.batch_id)?.[1];
+export function validateSpecManifest(m, profile, title, error) {
+  const match = /^ai-([a-z0-9]+)-(\d{8})-[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*-\d{2}$/.exec(m.batch_id);
+  const date = match?.[2];
   const iso = date && date.replace(/^(....)(..)(..)$/, '$1-$2-$3');
-  if (typeof m.batch_id !== 'string' || !date || !Number.isFinite(Date.parse(iso))
+  if (typeof m.batch_id !== 'string' || match?.[1] !== profile || !Number.isFinite(Date.parse(iso))
       || new Date(iso).toISOString().slice(0, 10) !== iso) {
-    error('batch_id 须为 ai-fullratio5-YYYYMMDD-<slug>-<nn>，日期须有效');
-  } else if (m.source !== `广东省考行测-五道整体配比-${date}`) {
-    error('source 须为 广东省考行测-五道整体配比-YYYYMMDD，日期须与 batch_id 一致');
+    error(`batch_id 须为 ai-${profile}-YYYYMMDD-<slug>-<nn>，日期须有效`);
+  } else if (m.source !== `广东省考行测-${title}-${date}`) {
+    error(`source 须为 广东省考行测-${title}-YYYYMMDD，日期须与 batch_id 一致`);
   }
   if (m.kind !== 'ai-generated') error('kind 须为 ai-generated');
-  if (m.module !== undefined && m.module !== '混合') error('module 须为混合或省略');
   const constraints = m.generation.batch_constraints;
   if (constraints?.question_count !== 5) error('batch_constraints.question_count 须为 5');
+  return constraints;
+}
+
+export function validateFullRatioManifest(m, rep) {
+  const error = msg => rep.err('manifest.json', msg);
+  const constraints = validateSpecManifest(m, 'fullratio5', '五道整体配比', error);
+  if (m.module !== undefined && m.module !== '混合') error('module 须为混合或省略');
   if (JSON.stringify(constraints?.full_ratio_slots) !== '[1,2,3,4,5]') {
     error('batch_constraints.full_ratio_slots 须为 [1,2,3,4,5]');
   }
+}
+
+// 三种五题批次共用题号、单选、解析和配图约束。题序和标签范围由各自的流程决定。
+export function validateSpecQuestion(m, q, slot, materials, category, error) {
+  if (q.category !== category) error(`第 ${slot} 题 category 须为 ${category}`);
+  if (q.external_id !== `${m.batch_id}-Q00${slot}`) error('external_id 须与批次和题序一致');
+  if (q.source != null && q.source !== m.source) error('source 与批次不符');
+  if (q.question_type !== 'single' || typeof q.answer !== 'string' || !/^[A-D]$/.test(q.answer)) {
+    error('question_type 须为 single，answer 须为 A–D 单个字母');
+  }
+  const options = list(q.options);
+  if (options.length !== 4 || !['A', 'B', 'C', 'D'].every(key => options.some(o => o?.key === key))) {
+    error('options 必须有 A、B、C、D 四个不同的 key');
+  }
+  if (options.some(o => o?.text != null && typeof o.text !== 'string')) error('选项 text 须为字符串');
+  const choices = options.map(o => JSON.stringify([String(o?.text ?? '').trim(), list(o?.images)]));
+  if (new Set(choices).size !== choices.length) error('选项内容重复');
+  if (typeof q.explanation !== 'string' || !/\p{Script=Han}/u.test(q.explanation)) error('须有中文 explanation');
+  const tags = list(q.tags);
+  if (!tags.length || tags.some(tag => typeof tag !== 'string' || !tag.trim())) error('须填写 tags[0] 主知识点及有效标签');
+  const tag = typeof tags[0] === 'string' ? tags[0] : '';
+  const stem = list(q.stem_images);
+  const images = [...stem, ...options.flatMap(o => list(o?.images)), ...list(q.explanation_images),
+    ...list(materials.get(q.material_id)?.images)];
+  const textOnly = category === '言语理解与表达' || category === '数量关系';
+  if (textOnly && images.length) error('言语、数量只允许文字或公式');
+  if (!textOnly && images.some(img => typeof img !== 'string' || !img.endsWith('.svg'))) {
+    error('本题图片须为 .svg');
+  }
+  if ((category === '判断推理' || category === '科学推理') && !stem.length) error('stem_images 须包含 SVG 题图');
+  return { options, tag, images };
+}
+
+export function validateFigureImages(dir, q, images, spatial, rep, error) {
+  if (spatial && rep.ok) checkSpatial(dir, q.spatial, images, error);
+  if (!spatial && q.spatial != null) error('空间题须标注空间类');
+  const illustrated = list(q.options).filter(o => list(o?.images).length);
+  if (illustrated.length && illustrated.length !== 4) error('图推分图须给四个选项分别配图');
 }
 
 export function validateFullRatioQuestions(dir, m, questions, materials, rep) {
@@ -46,32 +90,8 @@ export function validateFullRatioQuestions(dir, m, questions, materials, rep) {
     if (!q) return;
     const slot = index + 1;
     const error = msg => rep.err(`questions[${index}]`, msg);
-    if (q.category !== categories[index]) error(`第 ${slot} 题 category 须为 ${categories[index]}`);
-    if (q.external_id !== `${m.batch_id}-Q00${slot}`) error('external_id 须与批次和题序一致');
-    if (q.source != null && q.source !== m.source) error('source 与批次不符');
-    if (q.question_type !== 'single' || typeof q.answer !== 'string' || !/^[A-D]$/.test(q.answer)) {
-      error('question_type 须为 single，answer 须为 A–D 单个字母');
-    }
-    const options = list(q.options);
-    if (options.length !== 4 || !['A', 'B', 'C', 'D'].every(key => options.some(o => o?.key === key))) {
-      error('options 必须有 A、B、C、D 四个不同的 key');
-    }
-    if (options.some(o => o?.text != null && typeof o.text !== 'string')) error('选项 text 须为字符串');
-    const choices = options.map(o => JSON.stringify([String(o?.text ?? '').trim(), list(o?.images)]));
-    if (new Set(choices).size !== choices.length) error('选项内容重复');
-    if (typeof q.explanation !== 'string' || !/\p{Script=Han}/u.test(q.explanation)) error('须有中文 explanation');
-    const tags = list(q.tags);
-    if (!tags.length || tags.some(tag => typeof tag !== 'string' || !tag.trim())) error('须填写 tags[0] 主知识点及有效标签');
-    const tag = typeof tags[0] === 'string' ? tags[0] : '';
+    const { options, tag, images } = validateSpecQuestion(m, q, slot, materials, categories[index], error);
     if (slot !== 5 && q.material_id) error('只有第 5 题可引用材料');
-    const stem = list(q.stem_images);
-    const images = [...stem, ...options.flatMap(o => list(o?.images)), ...list(q.explanation_images),
-      ...list(materials.get(q.material_id)?.images)];
-    if (slot <= 2 && images.length) error('言语、数量只允许文字或公式');
-    if (slot >= 3 && images.some(img => typeof img !== 'string' || !img.endsWith('.svg'))) {
-      error('本题图片须为 .svg');
-    }
-    if ((slot === 3 || slot === 4) && !stem.length) error('stem_images 须包含 SVG 题图');
 
     if (slot === 1) {
       const focus = tag.startsWith('言语理解与表达-逻辑填空-') ? '逻辑填空'
@@ -83,10 +103,7 @@ export function validateFullRatioQuestions(dir, m, questions, materials, rep) {
     if (slot === 3) {
       if (q.sub_category !== '图形推理' || !/^判断推理-图形推理-/.test(tag)) error('须为图形推理并使用对应主标签');
       const spatial = /^判断推理-图形推理-空间类(?:-|$)/.test(tag);
-      if (spatial && rep.ok) checkSpatial(dir, q.spatial, images, error);
-      if (!spatial && q.spatial != null) error('空间题须标注空间类');
-      const illustrated = options.filter(o => list(o?.images).length);
-      if (illustrated.length && illustrated.length !== 4) error('图推分图须给四个选项分别配图');
+      validateFigureImages(dir, q, images, spatial, rep, error);
     }
     if (slot === 4) {
       const subject = /^判断推理-科学推理-科学推理-(物理|化学|生物|地理|科技)$/.exec(tag)?.[1];

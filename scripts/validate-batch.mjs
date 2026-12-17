@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/validate-batch.mjs
 // 用法: node scripts/validate-batch.mjs <batch-dir>
-// 通用格式见 docs/IMPORT_SPEC.md，五道整体配比见 docs/ai-quiz-spec/
+// 通用格式见 docs/IMPORT_SPEC.md，五题批次见 docs/ai-quiz-spec/
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
+import { isTuxing5, isKexue5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -110,7 +111,9 @@ function validateManifest(dir, rep) {
     rep.err('manifest.json', '须为对象');
     return null;
   }
+  const module5 = isTuxing5(m) || isKexue5(m);
   if (isFullRatio5(m)) validateFullRatioManifest(m, rep);
+  if (module5) validateModule5Manifest(m, rep);
   const required = ['batch_id', 'source', 'region', 'year'];
   for (const k of required) {
     if (m[k] === undefined || m[k] === null || m[k] === '') {
@@ -137,7 +140,7 @@ function validateManifest(dir, rep) {
     if (!generation || typeof generation !== 'object' || Array.isArray(generation)) {
       rep.err('manifest.json', 'AI 生成批次必须提供 generation 参考题溯源信息');
     } else {
-      if (!isFullRatio5(m) && (!generation.style_marker || typeof generation.style_marker !== 'string')) {
+      if (!isFullRatio5(m) && !module5 && (!generation.style_marker || typeof generation.style_marker !== 'string')) {
         rep.err('manifest.json', 'generation.style_marker 必填');
       }
       checkContextRefs(
@@ -392,6 +395,9 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   });
 
   if (fullRatio) validateFullRatioQuestions(dir, manifest, arr, materialMap, rep);
+  if (isTuxing5(manifest) || isKexue5(manifest)) {
+    validateModule5Questions(dir, manifest, arr, materialMap, rep, resolveCanonicalTag);
+  }
 
   // 科技尚无独立粉笔叶子，仅五题配比的科学槽允许使用同形标签。
   const tech = fullRatio && extractPrimaryTag(arr[3]) === TECH_TAG ? arr[3] : null;
@@ -400,7 +406,12 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (manifest?.kind === 'ai-generated') {
     const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
-      validateAiQuestionTags(aiTargets, rep);
+      // 科学旧别名可能以「判断推理」开头，按配比所用的规范标签交给 Python 检查。
+      const targets = isKexue5(manifest) ? aiTargets.map(q => {
+        const resolved = resolveCanonicalTag(extractPrimaryTag(q));
+        return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;
+      }) : aiTargets;
+      validateAiQuestionTags(targets, rep);
     }
   }
 

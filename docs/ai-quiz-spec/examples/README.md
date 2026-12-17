@@ -1,5 +1,9 @@
 # 五题批次样例
 
+单模块提供[图形清单](tuxing-5.manifest.json)和[科学清单](kexue-5.manifest.json)。复制到各自目录并命名为 `manifest.json`，按[图形规范](../tuxing-5-schema.md)或[科学规范](../kexue-5-schema.md)另备题目、图片和所需的内核输入。`node --test scripts/test-ai-quiz-spec.mjs` 会在临时目录中为清单配上结构测试用题，检查通过和拒绝的情况。
+
+## 混合卷完整目录
+
 [sample-fullratio5](sample-fullratio5/) 是供格式测试的微型样例，未进行正式盲解。**只做校验，不入正式库。** 在仓库根目录运行以下命令，期望看到题目数 5 和退出码 0。
 
 ```sh

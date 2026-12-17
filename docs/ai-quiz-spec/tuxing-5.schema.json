@@ -1,0 +1,122 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 图形推理单模块五题套",
+  "description": "生成时使用规范标签，按键拆成同名 JSON 文件。实际配比、日期、题号和图片由 validate-batch.mjs 校验。",
+  "type": "object",
+  "required": ["manifest", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "kind", "module", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^ai-tuxing5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-[0-9]{2}$"
+        },
+        "kind": {"const": "ai-generated"},
+        "module": {"const": "图形题目"},
+        "source": {"type": "string", "pattern": "^广东省考行测-图形推理-[0-9]{8}$"},
+        "region": {"const": "广东-模拟"},
+        "year": {"const": 2026},
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": {"const": "ai-quiz-spec-tuxing5"},
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "plane_spatial_mix"],
+              "properties": {
+                "question_count": {"const": 5},
+                "plane_spatial_mix": {"enum": [{"plane": 3, "spatial": 2}, {"plane": 4, "spatial": 1}]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {"type": "array", "minItems": 5, "maxItems": 5, "items": {"$ref": "#/definitions/question"}}
+  },
+  "definitions": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "images": {"type": "array", "items": {"type": "string", "pattern": "^images/[^/\\\\?#%]+\\.svg$"}},
+    "question": {
+      "type": "object",
+      "required": [
+        "external_id",
+        "category",
+        "question_type",
+        "tags",
+        "stem",
+        "options",
+        "answer",
+        "explanation",
+        "sub_category",
+        "stem_images"
+      ],
+      "properties": {
+        "external_id": {"type": "string", "pattern": "^ai-tuxing5-.+-Q00[1-5]$"},
+        "question_type": {"const": "single"},
+        "tags": {"type": "array", "minItems": 1},
+        "stem": {"$ref": "#/definitions/text"},
+        "stem_images": {"allOf": [{"$ref": "#/definitions/images"}], "minItems": 1},
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["key"],
+            "properties": {
+              "key": {"enum": ["A", "B", "C", "D"]},
+              "text": {"type": "string"},
+              "images": {"$ref": "#/definitions/images"}
+            },
+            "anyOf": [
+              {"required": ["text"], "properties": {"text": {"$ref": "#/definitions/text"}}},
+              {"required": ["images"], "properties": {"images": {"minItems": 1}}}
+            ]
+          },
+          "allOf": [
+            {"contains": {"properties": {"key": {"const": "A"}}}},
+            {"contains": {"properties": {"key": {"const": "B"}}}},
+            {"contains": {"properties": {"key": {"const": "C"}}}},
+            {"contains": {"properties": {"key": {"const": "D"}}}}
+          ]
+        },
+        "answer": {"enum": ["A", "B", "C", "D"]},
+        "explanation": {"type": "string", "pattern": "[一-鿿]"},
+        "explanation_images": {"$ref": "#/definitions/images"},
+        "difficulty": {"type": "integer", "minimum": 1, "maximum": 5},
+        "category": {"const": "判断推理"},
+        "sub_category": {"const": "图形推理"},
+        "spatial": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["command", "input"],
+            "properties": {
+              "command": {"enum": ["project", "section", "assembly", "unfold"]},
+              "input": {"type": "string", "pattern": "^[A-Za-z0-9_-]+\\.json$"}
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "tags": {"items": {"type": "string", "pattern": "^判断推理-图形推理-(位置规律|样式规律|属性规律|数量规律|特殊规律|黑白块类)$"}},
+            "spatial": false
+          }
+        },
+        {
+          "properties": {"tags": {"items": {"type": "string", "pattern": "^判断推理-图形推理-空间类$"}}},
+          "required": ["spatial"]
+        }
+      ]
+    }
+  }
+}
