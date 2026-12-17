@@ -48,3 +48,9 @@ node scripts/import-batch.mjs "$batch"
 | practice_drafts | 3847 | 3847 |
 | mistakes | 1160 | 1160 |
 | materials | 414 | 414 |
+
+## Neon 首轮审核修复
+
+[首轮审核日志](2026-12-17-task6-neon-audit-round1.log)指出紧凑选项误触发了题干隐藏。做题和复盘页现用 `hasChoiceSheet` 控制选项布局，仅当 `stemEmbeddedInImage` 识别出审定版 `-question.png` 合版题时才给文字题干加 `sr-only`。合版 SVG 和单张空间内核 SVG 均保留可见题干与紧凑字母选项。
+
+`scripts/test-inline-review.mjs` 新增三种题图的 SSR 回归断言。隔离 Chromium 使用模拟 API 验证两页共 6 种组合均通过，AI 规范 27/27、空间 53/53、改动文件 ESLint 均通过。

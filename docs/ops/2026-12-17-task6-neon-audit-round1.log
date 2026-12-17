@@ -1,0 +1,66 @@
+### 简要发现摘要
+
+对提交 `ef8841f`（相对基准 `00fb185`）完成了只读审计。前 4 项与第 6 项核查均通过，但在第 5 项 **AI 练题 UI 渲染 SVG 题图** 中发现 1 个由本提交直接引入的功能性缺陷（Blocker）：合版 `.svg` 或单张空间内核 `.svg` 搭配 `A/B/C/D` 选项时，题干文字会被 `sr-only` 视觉隐藏，导致做题页与复盘页均看不到题干指令与条件。
+
+逐项核查结论：
+1. **模型无关（PASS）**：全量 diff 未引入任何模型 API key、厂商 SDK 或外部请求，`package.json` 无变更；[README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md#L1-L4) 明确外部 AI 或人工作者按规范文件与本地 CLI 即可出题。
+2. **`docs/ai-quiz-spec/` 完整可读（PASS）**：[README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md)、[full-ratio-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5-schema.md)、[full-ratio-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5.schema.json)、[figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md)、[science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md)、[text-slots.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/text-slots.md)、[neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md) 与 [sample-fullratio5](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/examples/sample-fullratio5/manifest.json) 完整可读，站内链接/锚点 0 断链；五槽顺序为 言语/数量/图形推理/科学推理/资料；Draft-07 Schema 通过 Ajv 校验；文档所列 21 个示例主标签全部通过 JS 与 Python 标签校验；文档内的盲解导出与空间内核命令均可复现。
+3. **`validate-batch` SVG 安全检查与五槽约束（PASS）**：[validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs)、[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py) 与 [full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs) 落实了 `.svg` 路径/非软链/小写后缀/500KB 告警/2MB 硬限与 XML 安全解析（24 个正反安全载荷全中），并在 `pipeline=ai-quiz-spec-fullratio5` 下强制五槽、SVG 媒体约束及空间内核 4 子命令重放比对；样例批次 0 error / 0 warning 通过。
+4. **`import-batch` 兼容与 SVG 复制（PASS）**：[import-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/import-batch.mjs) 在独立 `mktemp` 副本与临时 SQLite DB 中实测通过：不强制 `refctx` 与旧 `.gate.json`，拒绝重复 `batch_id`/`external_id`，将被引用的 `.svg` 逐字节复制到 `public/q-images/<batch_id>/` 并正确改写路径，不触碰 `ai_daily_batch_runs` / `reference_context_runs`；既有门禁与溯源单测在隔离环境中均通过。
+5. **AI 练题 UI / 列表可见性 / 既有模块识别（FAIL — 1 Blocker）**：[practiceModules.js](file:///home/russellyuan/ExamSystem/src/aiPractice/practiceModules.js) 与 [AIQuizHome.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizHome.jsx) 正确支持 `ai-fullratio5-*` 在「默认」和「时间」页显示「混合」、不污染「图形题目」等既有模块，[prod.js](file:///home/russellyuan/ExamSystem/server/prod.js#L29) 已提供 `image/svg+xml` 静态服务；但 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L166-L169) 扩展 `hasChoiceSheet` 匹配 `.svg` 后误触发 `sr-only` 隐藏题干文字（见下方 Blocker）。
+6. **测试、基线与 diff 范围（PASS）**：新增单测 27/27、空间单测 53/53、ESLint 0 报错、`data/exam.db` 只读六项基线保持 `8987/404/5844/3847/1160/414`，diff 不含 `data/` 或 `dist/`，工作区干净。
+
+---
+
+### Blocker 列表
+
+1. **[AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L166-L169)（连带 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L547) 与 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L1494)）**
+   - **问题**：本提交把 `hasChoiceSheet` 从仅匹配 `/-question\.png$/` 改为 `/(?:-question\.png|\.svg)$/`，本意仅为让合版 SVG 选项区使用 4 列紧凑字母按钮，但变量 `sheet` 同时控制做题页（L1494）与复盘页（L547）的题干容器类名：`className={sheet ? 'sr-only' : ...}`。Task 1 的审定 `-question.png` 已把中文题干绘入 PNG 内部，而 Task 6 规范要求 SVG 图推通过文字字段 `stem`（入库为 `content`）说明看图任务与条件（[figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L3-L10)、[full-ratio-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5-schema.md#L48-L50)），且 `spatial-kernel.mjs` 输出的 SVG 也不含中文题干。因此，任何符合规范的「合版 SVG + `options: A/B/C/D`」或「单张空间内核 SVG + 字母选项 `A/B/C/D`」在 `AIQuizSession` 做题与复盘界面中都会完全隐藏题干文本，用户无法看到提问内容与条件。
+   - **期望修复**：将「选项区使用紧凑 4 列按钮」（`hasChoiceSheet`，可继续覆盖 `-question.png` 和 `.svg`）与「题干已内嵌在题图内、页面文本仅对读屏可见」（仅对 `/-question\.png$/` 返回 `true`，对 `.svg` 保持 `content` 可见）拆分为两个判断；分别用于选项布局与 L547/L1494 的 `sr-only` 判断，并补充一条针对合版 `.svg` 题干可见性的单测/SSR 断言。
+
+---
+
+### 实际运行的命令与关键结果摘录
+
+1. **Git 状态与 diff 范围检查**
+   - `git status && git log -n 5 --oneline && git diff --stat 00fb185..ef8841f`
+     - 结果：working tree clean，`ef8841f` 领先 `origin/main` (`00fb185`) 1 个提交，26 files changed, 1023 insertions(+), 24 deletions(-)。
+   - `git diff --name-only 00fb185..ef8841f | grep -E '^(data|dist)/'`
+     - 结果：无匹配（`No data/ or dist/ in diff`）。
+   - `git diff 00fb185..ef8841f | grep -Eni '(api[_-]?key|sdk|openai|anthropic|genai|gemini|claude|gpt-|sk-|AIza|bearer|fetch\(|axios|http://|https://|process\.env)'`
+     - 结果：仅命中文档说明、SVG 命名空间 URI、Draft-07 Schema URI、单测攻击样例 URL 与单测 `EXAM_DB=':memory:'`，无任何模型密钥或厂商 SDK。
+
+2. **单元测试与样例校验**
+   - `node --test scripts/test-ai-quiz-spec.mjs` → `tests 27, pass 27, fail 0`
+   - `node --test scripts/test-spatial-*.mjs` → `tests 53, pass 53, fail 0`
+   - `node --test scripts/test-practice-modules.mjs` → `pass 1, fail 0` (`ok: practice modules / DAILY_SLUG tuxing`)
+   - `EXAM_DB=:memory: node scripts/validate-batch.mjs docs/ai-quiz-spec/examples/sample-fullratio5` → `✓ 校验通过  batch_id=ai-fullratio5-20261217-sample-01  题目=5`（0 warnings, 0 errors）
+   - `node scripts/test-question-paper-order.mjs` → 通过
+
+3. **ESLint、只读 DB 基线与服务健康检查**
+   - `npx eslint scripts/full-ratio-5.mjs scripts/import-batch.mjs scripts/test-ai-quiz-spec.mjs scripts/validate-batch.mjs src/aiPractice/AIQuizHome.jsx src/aiPractice/AIQuizSession.jsx src/aiPractice/practiceModules.js` → exit 0（0 errors, 0 warnings）
+   - `python3` 只读查询 `file:data/exam.db?mode=ro&immutable=1`：
+     - `questions: 8987` / `practice_sessions: 404` / `practice_answers: 5844` / `practice_drafts: 3847` / `mistakes: 1160` / `materials: 414`（`SUMMARY: 8987/404/5844/3847/1160/414`，审计前后两次复核完全一致）
+   - `curl -sS -m 5 http://127.0.0.1:3001/api/health` → `{"ok":true,"service":"exam-system-backend","time":"2026-12-17T14:02:58.832Z"}`
+   - `curl -sS -m 5 -I http://127.0.0.1:5173/` → `HTTP/1.1 200 OK`
+
+4. **规范文档、Schema、SVG 安全与隔离导入验证**
+   - 文档相对链接/锚点扫描 → `Broken links: []`；21 个文档示例主标签 JS + Python 双重校验 → `JS checked: 21 errors: 0`，Python `status: 0` `(all ok)`。
+   - Ajv 编译校验 [full-ratio-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5.schema.json) → `sample valid: true`，`minimal valid: true`，7 类负例全部 `rejected: true`。
+   - 对 [validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py) 执行 24 个正反安全载荷测试 → `Tested 24 SVG cases, mismatches: 0`。
+   - 文档内盲解隐藏答案脚本与 `spatial-kernel.mjs project` 命令在临时目录实测均通过。
+   - 隔离 `mktemp` 副本 + 临时 `EXAM_DB` 实测 `import-batch.mjs`：
+     - 导入 `sample-fullratio5`：`materials: 1`, `questions: 5`, `已复制 6 张图片`（6 张 SVG 逐字节一致，DB 路径改写为 `/q-images/ai-fullratio5-20261217-sample-01/*.svg`，`ai_daily_batch_runs=0`，`reference_context_runs=0`）。
+     - 重复导入同批次：退出码 1（`五题卷 batch_id 或 external_id 已存在，请使用新 ID`）。
+     - 导入最小变体（省略 `materials.json`、合版、`科技` 标签）：`materials: 0`, `questions: 5`, 仅复制被引用的 2 张 SVG。
+     - 隔离副本中运行 `test-batch-tag-gate.mjs` 与 `test-generation-provenance.mjs`：均输出 `ok`。
+   - Vite SSR 复现 `hasChoiceSheet(svgCombined)` → 返回 `true`，确认触发 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L547) / [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L1494) 的 `sr-only` 分支。
+
+---
+
+### 风险 / 备注（非 Blocker）
+
+- [validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py) 未显式检查根 `<svg>` 是否存在合法 `viewBox`（文档 [full-ratio-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5-schema.md#L62) 要求提供 `viewBox`）；[full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs#L56) 仅检查 A/B/C/D 四个 key 齐备，未强制按字母顺序排列（与 JSON Schema 一致，但略宽于 Markdown 文案）。
+- 本次提交未重新构建生产 `dist`（符合 Phase 2 范围）；待上述 Blocker 修复并复审通过后再统一构建部署。
+
+VERDICT: FAIL

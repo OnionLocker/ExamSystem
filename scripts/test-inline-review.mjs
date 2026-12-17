@@ -3,9 +3,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
-const server = await createServer({ configFile: false, server: { middlewareMode: true }, logLevel: 'silent',
+const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null }, logLevel: 'silent',
   plugins: [{ name: 'test-review-item', transform(code, id) {
     if (id.endsWith('/src/aiPractice/AIQuizSession.jsx')) return `${code}\nexport { ReviewItem, usesLegacyReading };`;
+    // The figure zoom dialog uses a document.body portal unavailable during SSR.
+    if (id.endsWith('/src/aiPractice/figureTrial/FigureImage.jsx')) return 'export default () => null;';
   } }],
 });
 const originalStorage = globalThis.localStorage;
@@ -61,6 +63,18 @@ try {
   assert.match(wrong, /katex/);
   assert.match(wrong, /00:45/);
   assert.match(wrong, /原题重做/);
+
+  for (const [image, embedded] of [['combined.svg', false], ['section.exam.svg', false], ['reviewed-question.png', true]]) {
+    const html = renderItem({
+      ...base, sub_category: '图形推理', stem_images: [`/q-images/${image}`],
+      options: [...'ABCD'].map(key => ({ key, text: key })),
+    });
+    const stem = html.match(/<div class="([^"]*)">原始题干<\/div>/);
+    assert.ok(stem, image);
+    assert.equal(stem[1].split(/\s+/).includes('sr-only'), embedded, image);
+    assert.match(html, /sm:grid-cols-4/);
+    assert.equal((html.match(/aria-label="选项 [A-D] /g) || []).length, 4);
+  }
 
   const correct = renderItem({ ...base, user_answer: 'A', is_correct: true });
   assert.match(option(correct, 'A'), /你的选择 · 正确/);

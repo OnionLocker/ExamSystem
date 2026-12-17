@@ -168,6 +168,9 @@ const hasChoiceSheet = (q) => isFigureQuestion(q)
   && q.stem_images?.length === 1 && /(?:-question\.png|\.svg)$/.test(q.stem_images[0])
   && optionsOf(q).length === 4 && optionsOf(q).every(o => o.key === o.text && !o.images?.length);
 
+// 只有审定版 PNG 已印上题干，合版和空间题 SVG 仍需显示题干文字。
+const stemEmbeddedInImage = (q) => hasChoiceSheet(q) && /-question\.png$/.test(q.stem_images[0]);
+
 const ImageList = ({ images, wide = false, figure = false }) => {
   if (!images || images.length === 0) return null;
   const size = wide
@@ -544,7 +547,7 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck, favoriteTip, on
         </button>
       </div>
       {favoriteTip && <FavoriteTipCard key={`${item.question_id}:${favoriteTip}`} tip={favoriteTip} onSave={onSaveTip} />}
-      <div className={sheet ? 'sr-only' : 'text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium'}>
+      <div className={stemEmbeddedInImage(item) ? 'sr-only' : 'text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium'}>
         <MathText text={item.content} />
       </div>
       <ImageList images={item.stem_images} figure={isFigureQuestion(item)} />
@@ -1491,7 +1494,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
                 </div>
               </div>
 
-              <div className={sheet ? 'sr-only' : 'text-[22px] leading-[1.8] text-[#1a1a1a] whitespace-pre-wrap break-words font-medium'}>
+              <div className={stemEmbeddedInImage(current) ? 'sr-only' : 'text-[22px] leading-[1.8] text-[#1a1a1a] whitespace-pre-wrap break-words font-medium'}>
                 <MathText text={current?.content} />
               </div>
               <ImageList images={current?.stem_images} figure={isFigureQuestion(current)} />
