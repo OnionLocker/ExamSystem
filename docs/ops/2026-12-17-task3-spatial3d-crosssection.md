@@ -165,3 +165,10 @@ curl --noproxy '*' -fsS http://127.0.0.1:5173/api/health
 ```
 
 刷新首页，检查「三视图」可用且「截面实验」恢复为「即将上线」。回滚无需改动数据库或重启服务。若使用了临时分离检出，恢复时执行 `git checkout main`、`npm run build`，重复上述 HTTP 验活和 Task 3 浏览器回归。
+
+## GitHub push 补记（盒子 gh）
+- 时间（Asia/Shanghai）：2026-12-17 17:13:33 +0800
+- 方式：盒子端从 gcp remote fast-forward merge 后，用 OnionLocker gh 凭据 push origin main
+- 结果：origin/main == HEAD == 1fb8e5a7ab119ee9acd761cb51db93c664da5d3c
+- 无 force-push，无历史改写
+
