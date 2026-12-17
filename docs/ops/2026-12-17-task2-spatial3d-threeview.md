@@ -128,3 +128,10 @@ curl --noproxy '*' -fsS http://127.0.0.1:3001/api/health
 ```
 
 如需重新部署当前主线，确认版本后执行 `git checkout main`、`npm run build`，重复上述前端重启和 HTTP 验活。
+
+## GitHub push 补记（盒子 gh）
+- 时间（Asia/Shanghai）：2026-12-17 16:42:40 +0800
+- 方式：从 gcp-debian 导出增量 bundle，盒子端用 OnionLocker gh 凭据 fast-forward push origin main
+- 结果：origin/main == HEAD == 40b9106f24f918e224cb4cd90762bbbdbc087d95
+- 无 force-push，无历史改写
+
