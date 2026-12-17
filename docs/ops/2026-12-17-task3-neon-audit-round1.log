@@ -1,0 +1,59 @@
+### 简要发现摘要
+
+本次对提交 `66e05b0`（基准 `2d0a64a` / `origin/main`，共变更 17 文件，`+1372 / -8`）执行了只读审计，四项核查全部通过，未发现阻塞项：
+
+1. **截面数学准确性（多面体 + 曲面）**：通过。
+   - 审校 [plane.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/plane.js)、[solids.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/solids.js)、[polygonSection.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/polygonSection.js)、[revolutionSection.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/revolutionSection.js)、[section.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/section.js) 与 [sectionSvg.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/sectionSvg.js)。
+   - 多面体：正方体可准确切出三角形、矩形/正方形、梯形/等腰梯形、五边形、六边形（含过六棱中点的正六边形，面积 $3\sqrt{3}$）；单测穷举与 5,000 组随机平面 fuzz 均只产出 `{0, 3, 4, 5, 6}` 边，不可能切出七边形。长方体、正三棱柱、正四面体、正四棱锥的真实棱长与截面面积一致。
+   - 旋转体：利用 $s^2 \le (r(y)-w)(r(y)+w)$ 双一次因子求精确区间，并用判别式 $b\cdot\text{mid}+kd=0$ 准确区分直边退化情形；圆柱（水平圆、斜切椭圆、过轴矩形、单/双底截断椭圆弓形）、圆锥（水平圆、完整椭圆、过顶点等腰三角形、平行母线抛物线弓形、更陡偏轴双曲线弓形）、圆台（过轴/过虚顶点等腰梯形、偏轴双曲线与双底抛物线弓形、上下底可互换）及空截面/贴外表面（`classicExamValid: false`）均准确。各 3,000 组随机 fuzz 平面与曲面误差 $\le 1.11\times 10^{-15}$，无 `NaN`/`Infinity`。
+2. **Headless 零 DOM 内核 & CLI 向后兼容**：通过。
+   - `src/spatialLab/kernel/` 静态检索与 Node 实测确认零 `window`/`document`/`Canvas`/`Path2D`/`Three.js`/`React` 依赖，纯 ESM 独立运行。
+   - [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs) 的 `project` 子命令完全兼容（[test-spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/test-spatial-kernel.mjs) 10/10 且 `--connected --out-dir` 正常产出 `projections.json` 与 6 张 SVG）；`section` 子命令支持 stdin / `--input` / `--out-dir`，17 组冒烟用例全部输出有效 `section.json`、`section.color.svg`、`section.exam.svg`（全部通过 XML 解析，线稿纯黑无填色/顶点圆点），非法输入仅写 stderr 并返回退出码 `1`。
+3. **UI 调性与无回归**：通过。
+   - [SpatialLab.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/SpatialLab.jsx) 已启用「截面实验」，默认展示且完整保留 [ThreeViews.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/ThreeViews.jsx)（通过 `hidden` 切换保留两模块状态），「立体拼合」与「翻滚展开」仍禁用并标注「即将上线」；[App.jsx](file:///home/russellyuan/ExamSystem/src/App.jsx#L818) 仅更新空间工具箱副标题文案。
+   - 视觉与 [index.css](file:///home/russellyuan/ExamSystem/src/index.css#L6-L18)（背景 `#e8d5b0`、`--color-white: #f2e4c4`）一致，[CrossSection.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/CrossSection.jsx) 与 [SectionCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/SectionCanvas.jsx) 统一使用 `#ddc89f` 边框、`#1a1a1a` 主墨色、`#e8d5b0`/`#f2e4c4` 暖纸底及 `rounded-2xl` 主卡片（黑白线稿预览区使用 `bg-[#fff]`，与三视图一致）。
+   - [CrossSection.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/CrossSection.jsx)、[drawSection.js](file:///home/russellyuan/ExamSystem/src/spatialLab/drawSection.js) 与 [sectionPresets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/sectionPresets.js)（8 种立体、15 组经典切法）均直接复用 [kernel/index.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/index.js) 导出接口，无重复几何求交实现；SVG 通过 `<img src="data:image/svg+xml;...">` 展示，无 XSS 风险。
+4. **生产安全与 `exam.db` 未动**：通过。
+   - SQLite 只读模式核对六表计数全部与基线逐项一致；`git diff 2d0a64a..66e05b0` 与工作区均未触碰 `data/`；本机 `5173` 服务与 `/api/health` 均返回 HTTP 200，且线上 `index.html` 与 `dist/index.html` 一致（指向含截面实验的最新分包 `App-9kP_Gj8Q.js` → `SpatialLab-B38dTTi1.js`）。
+
+---
+
+### 实际运行的命令与关键结果摘录
+
+- **Git 与变更范围检查**
+  - `git status --short --branch && git log -n 5 --oneline && git diff --stat 2d0a64a..66e05b0`
+  - `git diff --name-only 2d0a64a..66e05b0 -- data/ | wc -l` → `0`；`HEAD` 为 `66e05b0`，工作区干净。
+- **单元测试与只读 ESLint**
+  - `node --test scripts/test-spatial-kernel.mjs` → `tests 10, pass 10, fail 0`
+  - `node --test scripts/test-spatial-section.mjs` → `tests 13, pass 13, fail 0`
+  - `node --test scripts/test-spatial-*.mjs` → `tests 23, pass 23, fail 0`
+  - `node_modules/.bin/eslint src/App.jsx src/spatialLab scripts/spatial-kernel.mjs scripts/test-spatial-kernel.mjs scripts/test-spatial-section.mjs scripts/e2e-spatial-section.mjs` → `exit 0`（0 error / 0 warning）
+- **内核零 DOM 检索 + CLI 临时目录（`mktemp -d`）冒烟**
+  - `grep -rnE "import |window|document|HTMLElement|Canvas|Path2D|Three|three|react|React" src/spatialLab/kernel/` → 仅见内核内部相对导入与 `model.schema.json`。
+  - `node scripts/spatial-kernel.mjs project --connected --out-dir "$work/project"` → 生成 `projections.json` 与 `front/left/top.{color,exam}.svg`。
+  - `node scripts/spatial-kernel.mjs section --out-dir "$work/$name"`（17 组用例：正方体 3/4/梯/5/6 边形、圆柱 5 类、圆锥 5 类、圆台等腰梯形、空截面）→ 17 组 `section.json` 与 34 张 SVG 全部生成并通过 Python `xml.etree.ElementTree` 解析：
+    - `cube_hex`: `cls=六边形 detail=正六边形 e=6 c=0 area=5.1962`
+    - `cyl_trunc1 / cyl_trunc2`: `cls=椭圆弓形 e=1 c=1 / e=2 c=2`
+    - `cone_para / cone_hyper / cone_tri`: `cls=抛物线弓形 (1.9365) / 双曲线弓形 (1.4543) / 等腰三角形 (2.0000)`
+    - `empty_sec`: `cls=空截面 valid=False e=0 c=0 area=0.0000`
+- **补充对抗性数学边界与随机 Fuzz（纯内存 Node 执行）**
+  - 正方体 5,000 次随机平面：`edgeCounts = { 0: 968, 3: 1317, 4: 1699, 5: 734, 6: 282 }`（无 7+ 边、无 NaN）。
+  - 圆柱 / 圆锥 / 圆台各 3,000 次随机平面：`maxPlaneErr <= 1.11e-15`，`maxYViol <= 6.66e-16`，`maxRadViol <= 8.88e-16`。
+  - 15 组 `SECTION_PRESETS` 逐一经 `sectionModel` 校验，分类、有效性、面积全部与预期一致。
+- **生产 `exam.db` 只读核对与服务健康检查**
+  - Python `sqlite3.connect("file:data/exam.db?mode=ro", uri=True)` + `PRAGMA query_only = ON`：
+    - `questions=8987`、`practice_sessions=404`、`practice_answers=5844`、`practice_drafts=3847`、`mistakes=1160`、`materials=414`（6/6 匹配基线）。
+  - `curl` 检查：
+    - `GET http://127.0.0.1:5173/` → `HTTP 200`（1091 bytes，与 `dist/index.html` 逐字节一致）
+    - `GET http://127.0.0.1:5173/api/health` → `HTTP 200` `{"ok":true,"service":"exam-system-backend",...}`
+    - `GET http://127.0.0.1:5173/api/auth/check` → `HTTP 200` `{"authed":false}`
+
+---
+
+### 风险 / 备注（非阻塞）
+
+1. **极窄数值容差带（约 $10^{-11}$ 量级）**：在 [revolutionSection.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/revolutionSection.js#L26-L50) 中，当圆锥竖直截平面距底缘处于 $1\times 10^{-11}\sim 2\times 10^{-11}$（如 `normal=[0,0,1], offset=1-1.5e-11`，面积约 $1.8\times 10^{-16}$）时，`capWidth` 先于 `high - low <= eps` 将弦长置 `0`，导致 `caps === 0` 落入 `!caps` 分支而标成 `椭圆`；以及高细圆锥在距顶点约 $10^{-10}$ 处会被 `|b*mid + k*d| <= eps` 归入过顶点直线分支。该现象仅存在于 $10^{-11}$ 浮薄容差带（距离 $2.5\times 10^{-11}$ 及 UI 滑杆步长 `0.01` 下均完全准确），后续可在 `!caps && a >= 0` 时直接返回 `null` 收口。
+2. **默认高度兜底**：[drawSection.js](file:///home/russellyuan/ExamSystem/src/spatialLab/drawSection.js#L50) 使用 `solid.height / 2` 计算圆锥顶点；页面通过 [sectionPresets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/sectionPresets.js#L8) 始终传入 `height: 2`，无运行问题，但若外部直接对省略 `height` 的 `{ type: 'cone' }` 调用 `prepareSection` 会得到 `NaN`，后续建议改为 `(solid.height ?? 2) / 2` 以与 [solids.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/solids.js#L53) 对齐。
+3. **构建目录观察**：`dist/assets/` 中存有之前构建遗留的旧版本 `SpatialLab-*.js` 文件，当前活跃入口 `dist/index.html` → `index-D83HJfNi.js` → `App-9kP_Gj8Q.js` 已正确引用最新的 `SpatialLab-B38dTTi1.js`，无功能影响。
+
+VERDICT: PASS
