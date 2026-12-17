@@ -26,11 +26,12 @@ export function faceStyle(id, index, highlight) {
 }
 
 const number = (n) => +n.toFixed(6);
+const margin = 12;
 function svg(mode, width, height, content) {
   if (!['exam', 'color'].includes(mode)) throw new Error('未知绘图模式');
-  const w = Math.ceil(width + 24), h = Math.ceil(height + 24);
-  const bg = mode === 'exam' ? '<rect x="-12" y="-12" width="100%" height="100%" fill="#fff"/>' : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="-12 -12 ${w} ${h}">` +
+  const w = Math.ceil(width + 2 * margin), h = Math.ceil(height + 2 * margin);
+  const bg = mode === 'exam' ? `<rect x="-${margin}" y="-${margin}" width="100%" height="100%" fill="#fff"/>` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="-${margin} -${margin} ${w} ${h}">` +
     bg + '<g stroke-linejoin="round" stroke-linecap="round" font-family="sans-serif" font-weight="bold" text-anchor="middle">' +
     content.join('') + '</g></svg>';
 }
@@ -49,12 +50,22 @@ function panel({ pattern, id }, index, matrix, mode, highlight) {
     (side ? `<path d="${EDGE_PATHS[side]}" stroke="#d54017" stroke-width="8"/>` : '') + '</g>';
 }
 
-export function renderNetSvg({ faces }, mode = 'color', highlight) {
+// 图案和交互热区共用格子原点、尺寸与留白，窄屏等比缩放时仍逐面重合。
+export function netLayout(faces) {
   const xs = faces.map((f) => f.x), ys = faces.map((f) => f.y);
   const left = Math.min(...xs), top = Math.min(...ys);
-  const panels = faces.map((f, i) => panel(f, i,
-    [1, 0, 0, 1, (f.x - left) * 100 + 50, (f.y - top) * 100 + 50], mode, highlight));
-  return svg(mode, (Math.max(...xs) - left + 1) * 100, (Math.max(...ys) - top + 1) * 100, panels);
+  const size = 100;
+  return {
+    margin, size, width: (Math.max(...xs) - left + 1) * size, height: (Math.max(...ys) - top + 1) * size,
+    cells: faces.map(({ id, x, y }) => ({ id, x: (x - left) * size, y: (y - top) * size })),
+  };
+}
+
+export function renderNetSvg({ faces }, mode = 'color', highlight) {
+  const { width, height, cells, size } = netLayout(faces);
+  const panels = cells.map(({ x, y }, i) => panel(faces[i], i,
+    [1, 0, 0, 1, x + size / 2, y + size / 2], mode, highlight));
+  return svg(mode, width, height, panels);
 }
 
 // 从 (+1,+1,+1) 看向原点，仿射变换的两列分别是 u 与 −v 的投影。

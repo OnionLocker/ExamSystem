@@ -84,6 +84,36 @@ export function validateNet(cells) {
   return { valid, reason };
 }
 
+// 只对无标记的纸面轮廓合并八种平面对称，折叠和翻滚仍使用原面号与右手坐标系。
+function shapeKey(cells) {
+  const keys = [];
+  for (const swap of [false, true]) for (const a of [1, -1]) for (const b of [1, -1]) {
+    const xs = cells.map(({ x, y }) => a * (swap ? y : x));
+    const ys = cells.map(({ x, y }) => b * (swap ? x : y));
+    const left = Math.min(...xs), top = Math.min(...ys);
+    keys.push(xs.map((x, i) => [x - left, ys[i] - top].join()).sort().join('|'));
+  }
+  return keys.sort()[0];
+}
+
+const byShape = new Map(STANDARD_NETS.map((n) => [shapeKey(n.cells), n]));
+const reasons = {
+  CELL_COUNT: '需要恰好六个面块',
+  INVALID_COORDINATE: '面块坐标无效，请使用整数格',
+  DUPLICATE_CELL: '多个面块占用同一格',
+  INVALID_FACE_ID: '面块编号为空或重复',
+  DISCONNECTED: '存在不连通面块，请让面块沿边相连',
+  HINGE_CYCLE: '铰链姿态冲突，无法围成封闭正方体',
+  FACE_OVERLAP: '折叠时面片重叠，请调整面块位置',
+};
+
+export function classifyNet(cells) {
+  const result = validateNet(cells);
+  if (!result.valid) return { ...result, chineseReason: reasons[result.reason] };
+  const { id, group } = byShape.get(shapeKey(cells));
+  return { ...result, netId: id, group };
+}
+
 export const PATTERN_TYPES = Object.freeze([
   'arrow', 'diagonal', 'half-black', 'corner-triangle', 'L-mark', 'dot', 'letter', 'number',
 ]);
@@ -105,18 +135,25 @@ function patternFor(face, pattern, index) {
   return result;
 }
 
+// 平面预览也能给尚未连通的面块配图案，不必先构造立方体。
+export function patternedFaces(faces, patterns = {}) {
+  if (!patterns || typeof patterns !== 'object' || Array.isArray(patterns) ||
+      Object.keys(patterns).some((id) => !faces.some((f) => f.id === id))) {
+    throw new Error('patterns 必须按面编号提供');
+  }
+  return faces.map((f, i) => {
+    const pattern = Object.hasOwn(patterns, f.id) ? patterns[f.id] : { type: 'letter' };
+    return { ...f, pattern: patternFor(f.id, pattern, i) };
+  });
+}
+
 export function foldNet(cells, patterns = {}) {
   const result = analyze(cells);
   if (!result.valid) throw new Error('无效展开图 ' + result.reason);
-  if (!patterns || typeof patterns !== 'object' || Array.isArray(patterns) ||
-      Object.keys(patterns).some((id) => !result.faces.some((f) => f.id === id))) {
-    throw new Error('patterns 必须按面编号提供');
-  }
-  const faces = result.faces.map((f, i) => {
-    const pattern = Object.hasOwn(patterns, f.id) ? patterns[f.id] : { type: 'letter' };
-    // 调用方编辑结果时，不让一个面的坐标轴与另一个面共享可变数组。
-    return { ...f, u: [...f.u], v: [...f.v], normal: [...f.normal], pattern: patternFor(f.id, pattern, i) };
-  });
+  // 调用方编辑结果时，不让一个面的坐标轴与另一个面共享可变数组。
+  const faces = patternedFaces(result.faces, patterns).map((f) => ({
+    ...f, u: [...f.u], v: [...f.v], normal: [...f.normal],
+  }));
   return { ...result, faces };
 }
 

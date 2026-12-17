@@ -1,6 +1,6 @@
 import { dot } from './plane.js';
 import { CUBE_ROTATIONS, quarterTurn } from './rotations.js';
-import { foldNet, oppositePairs, sharedEdges, SIDES, STANDARD_NETS } from './nets.js';
+import { classifyNet, foldNet, oppositePairs, sharedEdges, SIDES, STANDARD_NETS } from './nets.js';
 
 const visible = ['top', 'front', 'right'];
 const sides = Object.entries(SIDES);
@@ -102,7 +102,7 @@ export function rollCube(cube, moves, rotationIndex = 0) {
 }
 
 export function unfoldModel({ mode = 'fold', netId, cells, patterns, candidateView, rollMoves }) {
-  if (!['fold', 'match', 'roll', 'render'].includes(mode)) throw new Error('未知展开模式');
+  if (!['fold', 'match', 'roll', 'render', 'classify'].includes(mode)) throw new Error('未知展开模式');
   if ((netId === undefined) === (cells === undefined)) throw new Error('请指定 netId 或 cells 其中一项');
   if (mode === 'match' && !candidateView) throw new Error('match 需要 candidateView');
   if (mode === 'roll' && !rollMoves) throw new Error('roll 需要 rollMoves');
@@ -110,6 +110,7 @@ export function unfoldModel({ mode = 'fold', netId, cells, patterns, candidateVi
     cells = STANDARD_NETS.find((n) => n.id === netId)?.cells;
     if (!cells) throw new Error('未知展开图编号');
   }
+  if (mode === 'classify') return { mode, ...classifyNet(cells) };
   const cube = foldNet(cells, patterns);
   const result = {
     mode, netId: netId ?? null, ...cube, oppositePairs: oppositePairs(cube),

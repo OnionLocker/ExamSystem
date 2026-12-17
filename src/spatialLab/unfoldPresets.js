@@ -3,6 +3,11 @@ const preset = (name, types, rotations) => ({
   patterns: Object.fromEntries(types.map((type, i) => ['ABCDEF'[i], { type, rotation: rotations[i] }])),
 });
 
+export function rotatePattern(patterns, face, step) {
+  const pattern = patterns[face];
+  return { ...patterns, [face]: { ...pattern, rotation: (pattern.rotation + step + 4) % 4 } };
+}
+
 export const UNFOLD_PRESETS = [
   preset('综合图案', ['corner-triangle', 'diagonal', 'arrow', 'half-black', 'L-mark', 'dot'], [1, 0, 0, 1, 3, 0]),
   preset('箭头辨向', ['arrow', 'arrow', 'arrow', 'arrow', 'arrow', 'arrow'], [0, 3, 1, 2, 0, 2]),

@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Vector3 } from 'three';
 import {
-  STANDARD_NETS, validateNet, foldNet, oppositePairs, sharedEdges, CUBE_ROTATIONS,
+  STANDARD_NETS, classifyNet, validateNet, foldNet, oppositePairs, sharedEdges, CUBE_ROTATIONS,
   cubeView, matchCubeView, rollCube, renderUnfoldSvg, unfoldModel,
 } from '../src/spatialLab/kernel/index.js';
 import { foldMatrices, orderedPanels, rollMatrix } from '../src/spatialLab/drawUnfold.js';
+import { rotatePattern } from '../src/spatialLab/unfoldPresets.js';
 
 const first = STANDARD_NETS[0];
 const loop = ['right', 'down', 'left', 'up'];
@@ -56,6 +57,25 @@ test('逐格生长穷举 35 种自由六连方，恰好 11 种是标准展开图
   assert.equal(new Set(STANDARD_NETS.map((n) => n.id)).size, 11);
 });
 
+test('11 种格形的旋转、反射、平移、换面与乱序输入都识别为同一模板，折叠保留原布局', () => {
+  for (const { cells, id: netId, group } of STANDARD_NETS) {
+    const expected = { valid: true, reason: null, netId, group };
+    assert.deepEqual(classifyNet(cells), expected);
+    for (const mirror of [1, -1]) {
+      let shape = cells.map(({ x, y }) => ({ x: mirror * x, y })).reverse();
+      for (let turn = 0; turn < 4; turn++) {
+        const moved = shape.map(({ x, y }, i) => ({ x: x - 35, y: y + 7, id: 'BFADEC'[i] }));
+        assert.deepEqual(classifyNet(moved), expected);
+        assert.deepEqual(classifyNet(shape), expected);
+        const cube = unfoldModel({ cells: moved, patterns });
+        assert.deepEqual(cube.faces.map(({ x, y, id }) => ({ x, y, id })), moved);
+        for (const f of cube.faces) near(v(f.u).cross(v(f.v)), v(f.normal));
+        shape = shape.map(({ x, y }) => ({ x: -y, y: x }));
+      }
+    }
+  }
+});
+
 test('全部展开图均生成六个外法向、三对相对面、十二条公共边及八个公共点', () => {
   for (const { cells } of STANDARD_NETS) {
     assert.deepEqual(validateNet(cells), { valid: true, reason: null });
@@ -98,8 +118,25 @@ test('拒绝格数错误、重复、非整数、断开、2×2 环及五格直线
     [first.cells.map((p) => ({ ...p, id: 'A' })), 'INVALID_FACE_ID'],
   ]) {
     assert.deepEqual(validateNet(cells), { valid: false, reason });
+    const { chineseReason, ...classification } = classifyNet(cells);
+    assert.deepEqual(classification, { valid: false, reason });
+    assert.match(chineseReason, /[\u4e00-\u9fff]/);
     assert.throws(() => foldNet(cells), new RegExp(reason));
   }
+});
+
+test('单面图案按顺逆时针模 4 旋转，保持其他面、图案值和折叠姿态不变', () => {
+  let current = patterns;
+  for (const [step, turns] of [[1, 0], [-1, 3], [-1, 2], [-1, 1], [-1, 0], [-1, 3]]) {
+    current = rotatePattern(current, 'C', step);
+    assert.deepEqual(current, { ...patterns, C: { type: 'half-black', rotation: turns } });
+    const cube = unfoldModel({ cells: first.cells, patterns: current });
+    assert.equal(cube.faces.find((f) => f.id === 'C').pattern.rotation, turns);
+    assert.deepEqual(cube.view, { ...cubeView(sample), front: { ...cubeView(sample).front, rotation: turns } });
+    assert.deepEqual(cube.hinges, sample.hinges);
+  }
+  assert.equal(patterns.C.rotation, 3);
+  assert.deepEqual(rotatePattern(patterns, 'F', 1).F, { type: 'number', value: 7, rotation: 0 });
 });
 
 test('任意平移和显式面编号不改变折叠几何，未编号时按输入顺序补 A–F', () => {
@@ -277,6 +314,17 @@ function run(input, ...args) {
   assert.equal(p.status, 0, p.stderr);
   return p.stdout && JSON.parse(p.stdout);
 }
+
+test('CLI classify 只报告格形或中文错误，断开的草稿不进入折叠或绘图', () => {
+  const mode = 'classify';
+  const cells = STANDARD_NETS.at(-1).cells;
+  assert.deepEqual(run({ mode, cells }), { mode, valid: true, reason: null, netId: '3-3-a', group: '3-3' });
+  const disconnected = [...cells.slice(1), { id: 'A', x: 7, y: -5 }];
+  const error = run({ mode, cells: disconnected });
+  assert.deepEqual(error, { mode, ...classifyNet(disconnected) });
+  assert.equal(error.reason, 'DISCONNECTED');
+  assert.match(error.chineseReason, /不连通/);
+});
 
 test('CLI 文件、stdin、--input - 往返一致，六份 SVG 通过 XML 解析，黑白稿只含黑白', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'unfold-'));

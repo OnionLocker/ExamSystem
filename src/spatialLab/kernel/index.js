@@ -8,7 +8,7 @@ export { planeFromPoints, pointOnPlane } from './plane.js';
 export { CUBE_ROTATIONS, applyRotation, quarterTurn, normalizePiece, uniqueOrientations } from './rotations.js';
 export { validatePlacement, solveAssembly, assembleModel } from './assembly.js';
 export { assemblyBlocks, assemblyViews, renderAssemblySvg } from './assemblySvg.js';
-export { STANDARD_NETS, PATTERN_TYPES, validateNet, foldNet, oppositePairs, sharedEdges } from './nets.js';
+export { STANDARD_NETS, PATTERN_TYPES, validateNet, classifyNet, foldNet, oppositePairs, sharedEdges } from './nets.js';
 export { cubeView, matchCubeView, rollCube, unfoldModel } from './unfold.js';
 export { renderUnfoldSvg, renderNetSvg, renderCubeSvg, renderRollSvg } from './unfoldSvg.js';
 

@@ -9,7 +9,8 @@ import {
 const usage = `node scripts/spatial-kernel.mjs project [--input model.json] [--out-dir output] [--connected]
 node scripts/spatial-kernel.mjs section [--input solid.json] [--out-dir output]
 node scripts/spatial-kernel.mjs assembly [--input puzzle.json] [--out-dir output]
-node scripts/spatial-kernel.mjs unfold [--input spec.json] [--out-dir output]`;
+node scripts/spatial-kernel.mjs unfold [--input spec.json] [--out-dir output]
+  unfold: {"mode":"classify","cells":[...]} 仅校验并识别格形，不绘图。`;
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -50,10 +51,12 @@ async function main() {
   const svg = {};
   if (command === 'unfold') {
     result = unfoldModel(model);
-    for (const mode of ['color', 'exam']) {
-      for (const [name, body] of Object.entries(renderUnfoldSvg(result, mode))) {
-        svg[name] ??= {};
-        svg[name][mode] = body;
+    if (result.mode !== 'classify') {
+      for (const mode of ['color', 'exam']) {
+        for (const [name, body] of Object.entries(renderUnfoldSvg(result, mode))) {
+          svg[name] ??= {};
+          svg[name][mode] = body;
+        }
       }
     }
   } else {
@@ -75,7 +78,7 @@ async function main() {
     const file = command === 'project' ? 'projections' : command;
     await writeFile(join(dir, file + '.json'), JSON.stringify(result, null, 2) + '\n');
   } else {
-    console.log(JSON.stringify({ ...result, svg }));
+    console.log(JSON.stringify(Object.keys(svg).length ? { ...result, svg } : result));
   }
 }
 
