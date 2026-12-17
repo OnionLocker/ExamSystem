@@ -1,0 +1,55 @@
+START_LOCAL=2026-12-17T08:27:03+0000
+正在等待全量只读测试 `npm test`（`node scripts/check.mjs`）运行完成，完成后将立即核对测试结果与数据库/构建文件哈希，并输出完整审计结论。
+### 1. 简要发现
+
+#### 1) 几何与公考三视图约定准确性
+- **坐标与视图基定义**：[index.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/index.js#L8-L12) 采用右手系（+X 向右、+Y 向上、+Z 朝前，视线沿 `-eye`，满足 `right × up = eye`）：
+  - **正视 `front`**：从 `+Z` 看，右 `+X`、上 `+Y`（左为 `-X`、右为 `+X`、上为 `+Y`）。
+  - **左视 `left`**：从 `−X` 看，右 `+Z`、上 `+Y`（左为后 `−Z`、右为前 `+Z`、上为 `+Y`）。
+  - **俯视 `top`**：从 `+Y` 看，右 `+X`、上 `−Z`（左为 `-X`、右为 `+X`、上为后 `−Z`、下为前 `+Z`）。
+  完全符合中国第一角画法及公考行测立体三视图“长对正、高平齐、宽相等”与“只描外轮廓和可见深度台阶边、共面合并无拼缝”的惯例。
+- **非对称样例独立手算 vs CLI 核对**：构造 12 块全轴不对称样例（+X 突出块 `(3,0,1)`、高度 3/2/1 不对称、`top` 含穿孔 `(1,0,1)`、含同部件深度差台阶边、共面分色边与背面遮挡块）并运行 CLI 投影：
+  - `front (4×3)`：`D... / AE.. / EEBC`，深度 `2... / 20.. / 0001`，`outline=14, step=3, part=2`。
+  - `left (3×3)`：`D.. / A.E / AAE`，深度 `0.. / 0.1 / 000`（`+X` 突出块被正确遮挡，同部件 `E` 深度 1/0 交界正确生成 `step` 边），`outline=14, step=1, part=2`。
+  - `top (4×3)`：`DAB. / A.BC / EEB.`，深度 `022. / 2.22 / 212.`（中央孔洞四条内轮廓均保留），`outline=18, step=4, part=3`。
+  逐格、逐深度、逐边（含 6 张 SVG）与手算 100% 一致，无 X/Y/Z 轴颠倒、左右镜像、上下颠倒或轮廓/台阶边错误。
+- **UI 标注、3D 相机、方向标与文档一致性**：[ThreeViews.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/ThreeViews.jsx#L35-L45) 卡片标注（`从 +Z/–X/+Y 看`、`右 ... · 上 ...`）、[VoxelCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/VoxelCanvas.jsx#L171-L178) 底部方向标、[scene.js](file:///home/russellyuan/ExamSystem/src/spatialLab/scene.js#L9-L18) 相机快捷视角均直接引用内核 `VIEWS` 与 `axisLabel`，与 [2026-12-17-task2-spatial3d-threeview-impl-notes.md](file:///home/russellyuan/ExamSystem/docs/ops/2026-12-17-task2-spatial3d-threeview-impl-notes.md#L17-L25) 表格一致；4 组预设在 `OrthographicCamera` 切至正/左/俯视时与内核逐格一致，且从 `top` 进入 `OrbitControls` `Spherical.makeSafe()` 仅偏移 `1.00e-6 rad` 无翻转。
+
+#### 2) 可脚本调用内核（Hydrogen 底座）
+- **零 DOM/浏览器依赖**：[index.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/index.js)、[model.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/model.js)、[svg.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/svg.js)、[model.schema.json](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/model.schema.json) 为纯 ESM + JSON Schema，纯 Node 环境（`window/document === undefined`）可直接 `import` 与通过 [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs) CLI 调用。
+- **结构化与双风格 SVG 输出**：`--out-dir` 写出 `projections.json`（含 `model` 与 `views.{front,left,top}.{view,width,height,cells,edges}`）以及 `{front,left,top}.{color,exam}.svg` 6 张图；彩色版含单元格填充、浅拼缝、`part/step/outline`，考试线稿版白底黑线仅保留 `step/outline`（无 `part` 线及颜色）；同时支持 stdin/stdout JSON 输出、`--connected` 六连通校验、空模型兜底与错误写 stderr（exit 1）。
+- **测试覆盖**：[test-spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/test-spatial-kernel.mjs) 10/10 通过，覆盖非对称读序/镜像校验（含 2×2×2 全部 255 种非空子集独立射线比对及三维相机逐格核对）、多部件共面与遮挡、水平/竖直台阶边与内孔轮廓、7 层堆叠越界与撤销重做、参数/XSS 颜色/六连通校验及 CLI stdin/文件往返。
+
+#### 3) UI/UX 与 ExamSystem 调性
+- **导航与懒加载接入**：[App.jsx](file:///home/russellyuan/ExamSystem/src/App.jsx#L39) 仅做 `lazy` 引入 `SpatialLab`、在 `NAV_ITEMS` 注册 `spatialLab`（`mergeNavOrder` 自动兼容已有用户自定义导航序）、复用 `phoneCompact` 移动端抽屉导航及顶栏标题，无其他路由/模块侵入。
+- **模块化**：[SpatialLab.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/SpatialLab.jsx#L5-L30) 提供 4 个模块入口，`三视图`可用，`截面实验`、`立体拼合`、`翻滚展开`标记「即将上线」并 `disabled`。
+- **交互与响应式**：[ThreeViews.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/ThreeViews.jsx)、[VoxelCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/VoxelCanvas.jsx)、[editor.js](file:///home/russellyuan/ExamSystem/src/spatialLab/editor.js) 完整实现 7×7×7 堆叠与边界提示、A–E 五色部件、添加/删除与右键删除、100 步撤销重做与清空、拖拽旋转、滚轮/双指/按钮缩放、等轴测/三视切换与重置、4 组带缩略图预设、统一 `frame` 等比缩放的彩色/黑白切换；容器查询 `@min-[860px]` / `@max-[860px]` 经隔离 Vite 构建验证准确编译为互补条件 `@container (width>=860px)` 与 `@container not (width>=860px)`。
+- **视觉一致性**：对照 [index.css](file:///home/russellyuan/ExamSystem/src/index.css#L6-L18)（`--color-white: #f2e4c4` 暖纸底、`#e8d5b0` 外底、`#1a1a1a` 墨黑）及既有页（如 [ModuleQueue.jsx](file:///home/russellyuan/ExamSystem/src/moduleQueue/ModuleQueue.jsx)），整体延续暖纸卡片、暖褐描边 `#ddc89f`、墨黑选中按钮（`bg-[#1a1a1a] text-white`）与 `rounded-2xl` / `rounded-xl` 圆角层次，黑白线稿区显式使用 `bg-[#fff]` 与卷面底色匹配。
+
+#### 4) 生产安全
+- **数据库零改动**：只读查询 `data/exam.db` 计数精确为 `questions=8987`、`practice_sessions=404`、`practice_answers=5844`，且测试前后 `data/exam.db`（`84dc4420...`）、`data/exam.db-wal`（`5c62f1a6...`）及 `dist/index.html`（`cfeea5f8...`）SHA-256 完全一致。
+- **改动面受控**：`git status` 仅改 `package.json`（新增 `three`）、`package-lock.json`（+7 行仅 `node_modules/three`）、`src/App.jsx`，新增目录仅 `src/spatialLab/`、`scripts/spatial-kernel.mjs`、`scripts/test-spatial-kernel.mjs`、`docs/ops/2026-12-17-task2-spatial3d-threeview-impl-notes.md`，未触碰 `server/`、既有题库或既有路由。
+- **全量测试归因**：`npm test` 中 `PASS test-spatial-kernel.mjs` 及其他既有核心单测通过；其余失败均与空间改动无关（既有 `test-daily-paper-order.mjs` 布局断言、当前环境默认 `python3` 缺 `PIL`/`cairosvg`/`playwright` 模块，以及宿主机 `ENOSPC` inotify watcher 上限导致的 5 个 Vite dev 测试失败）。
+
+---
+
+### 2. 亲自跑过的命令与关键结果摘要
+
+1. `node --test scripts/test-spatial-kernel.mjs`
+   - 结果：10/10 通过（耗时 506.5ms）。
+2. `node scripts/spatial-kernel.mjs project --input /tmp/neon-spatial-audit/asymmetric.json --out-dir /tmp/neon-spatial-audit --connected` 及 stdin / 空模型 / 断开模型 CLI 核验
+   - 结果：exit 0，写出 `projections.json` + 6 张 `{front,left,top}.{color,exam}.svg`，逐格/深度/轮廓/台阶边与手算全吻合；断开模型 exit 1 且错误仅走 stderr（`积木未通过共面相邻的六连通检查`）。
+3. 纯 Node 脚本核验内核零 DOM 依赖、4 组预设 3D 相机逐格对齐、方向标投影、`top` 视角 `OrbitControls` `Spherical.makeSafe()` 稳定性及 `fitView` 极值不裁剪
+   - 结果：`window: undefined document: undefined`；4 组预设三视 100% 对齐；`extreme7` 全部角点 NDC ≤ 0.900。
+4. `npx eslint src/spatialLab scripts/spatial-kernel.mjs scripts/test-spatial-kernel.mjs src/App.jsx`
+   - 结果：exit 0，0 error / 0 warning。
+5. `npx vite build --outDir /tmp/neon-spatial-audit/dist`（隔离输出目录，未写仓库 `dist/`）+ CSS 容器查询产物检索
+   - 结果：2,135 modules 构建成功（`SpatialLab-*.js` 140.88 kB / gzip 42.32 kB），`@container (width>=860px)` 与 `@container not (width>=860px)` 准确生成。
+6. `npm test`（`node scripts/check.mjs`）
+   - 结果：57/100 通过，其中 `PASS test-spatial-kernel.mjs`；所有失败均为既有/环境因素（`test-daily-paper-order.mjs`、默认 `python3` 缺 `PIL/cairosvg/playwright`、inotify `ENOSPC`），无任何由空间改动引入的新失败。
+7. 只读 SQLite 计数 + 前后 `sha256sum data/exam.db data/exam.db-wal dist/index.html` + `git status --short`
+   - 结果：`questions=8987`、`practice_sessions=404`、`practice_answers=5844`；三文件哈希前后完全一致，工作区保持只读无脏改动。
+
+VERDICT: PASS
+EXIT_CODE=0
+FINISHED_LOCAL=2026-12-17T08:34:01+0000

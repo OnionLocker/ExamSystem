@@ -16,6 +16,7 @@ import {
   Check,
   NotebookPen,
   Calculator,
+  Boxes,
   Hourglass,
   ListOrdered,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ const Cheatsheet = lazy(() => import('./cheatsheet/Cheatsheet.jsx'));
 const StudyBoost = lazy(() => import('./studyBoost/StudyBoost.jsx'));
 const Uploads = lazy(() => import('./uploads/Uploads.jsx'));
 const ScreenRecordings = lazy(() => import('./screenRecordings/ScreenRecordings.jsx'));
+const SpatialLab = lazy(() => import('./spatialLab/SpatialLab.jsx'));
 const AIQuizHome = lazy(() => import('./aiPractice/AIQuizHome.jsx'));
 const ShenlunHome = lazy(() => import('./shenlun/ShenlunHome.jsx'));
 const Knowledge = lazy(() => import('./knowledge/Knowledge.jsx'));
@@ -86,6 +88,7 @@ const NAV_ITEMS = [
   { id: 'moduleQueue', icon: ListOrdered, label: '模块队列' },
   { id: 'uploads', icon: Upload, label: '资料上传' },
   { id: 'screenRecordings', icon: Video, label: '录屏上传' },
+  { id: 'spatialLab', icon: Boxes, label: '空间工具箱' },
   { id: 'aiPractice', icon: Target, label: 'AI 练题' },
   { id: 'shenlun', icon: NotebookPen, label: '申论' },
 ];
@@ -225,9 +228,9 @@ const App = () => {
   const shenlunFs = activeTab === 'shenlun' && shenlunFullscreen;
   const knowledgeFs = activeTab === 'knowledge' && knowledgeFullscreen;
   const shellFs = shenlunFs || knowledgeFs;
-  // 手机上主要练数资：侧栏收成抽屉、去掉大留白；其它模块手机布局保持原样
+  // 速算和空间工具箱在手机上共用抽屉导航，给画布留出整行宽度。
   const isPhone = useIsPhone();
-  const phonePractice = isPhone && activeTab === 'practice' && !shellFs;
+  const phoneCompact = isPhone && (activeTab === 'practice' || activeTab === 'spatialLab') && !shellFs;
   const consumeTaskNavigation = () => setTaskNavigation(null);
 
   useEffect(() => {
@@ -683,7 +686,7 @@ const App = () => {
     // 屏幕外。100dvh 跟随动态视口；不支持的浏览器忽略 inline style，退回 h-screen。
     <div
       className={`flex h-screen text-[#1a1a1a] font-sans overflow-hidden overscroll-none ${
-        shellFs ? 'bg-white p-0' : phonePractice ? 'bg-[#e8d5b0] p-0' : 'bg-[#e8d5b0] p-4'
+        shellFs ? 'bg-white p-0' : phoneCompact ? 'bg-[#e8d5b0] p-0' : 'bg-[#e8d5b0] p-4'
       }`}
       style={{
         height: '100dvh',
@@ -692,7 +695,7 @@ const App = () => {
           ? 'env(safe-area-inset-top, 0px)'
           : shellFs && window.matchMedia('(pointer: coarse)').matches
           ? 'max(2rem, env(safe-area-inset-top, 0px))'
-          : phonePractice
+          : phoneCompact
             ? 'env(safe-area-inset-top, 0px)'
             : undefined,
         paddingBottom: knowledgeFs ? 'env(safe-area-inset-bottom, 0px)' : undefined,
@@ -700,13 +703,13 @@ const App = () => {
         paddingRight: knowledgeFs ? 'env(safe-area-inset-right, 0px)' : undefined,
       }}
     >
-      {phonePractice && phoneNavOpen && (
+      {phoneCompact && phoneNavOpen && (
         <div className="fixed inset-0 z-[80] bg-black/40" onClick={() => setPhoneNavOpen(false)} />
       )}
       <aside className={`${
         shellFs
           ? 'hidden'
-          : phonePractice
+          : phoneCompact
             ? (phoneNavOpen ? 'fixed inset-y-0 left-0 z-[90] bg-[#e8d5b0] shadow-2xl pt-[max(1rem,env(safe-area-inset-top))]' : 'hidden')
             : ''
       } w-24 lg:w-64 flex flex-col p-4 space-y-4 lg:space-y-6 min-h-0`}>
@@ -780,11 +783,11 @@ const App = () => {
       <main className={`flex-1 min-w-0 flex flex-col overflow-hidden ${
         shellFs
           ? 'bg-white'
-          : phonePractice
+          : phoneCompact
             ? 'bg-transparent'
             : 'bg-white/60 backdrop-blur-xl rounded-[3rem] shadow-2xl shadow-black/[0.03] border border-white/50'
       }`}>
-        {phonePractice && (
+        {phoneCompact && (
           <div className="flex items-center justify-between h-12 px-3 flex-shrink-0">
             <button
               type="button"
@@ -794,11 +797,11 @@ const App = () => {
             >
               学
             </button>
-            <span className="text-sm font-black tracking-tight">资料速算</span>
+            <span className="text-sm font-black tracking-tight">{activeTab === 'spatialLab' ? '空间工具箱' : '资料速算'}</span>
             <span className="w-9" />
           </div>
         )}
-        <header className={`${shellFs || phonePractice || activeTab === 'knowledge' ? 'hidden' : ''} h-24 flex items-center justify-between ${activeTab === 'studyBoost' ? 'px-4 sm:px-10' : 'px-10'}`}>
+        <header className={`${shellFs || phoneCompact || activeTab === 'knowledge' ? 'hidden' : ''} h-24 flex items-center justify-between ${activeTab === 'studyBoost' ? 'px-4 sm:px-10' : 'px-10'}`}>
           <div>
             <h2 className={`text-2xl font-black tracking-tight ${activeTab === 'studyBoost' ? 'whitespace-nowrap' : ''}`}>
               {activeTab === 'dashboard' && '欢迎回来，Russell！'}
@@ -808,19 +811,22 @@ const App = () => {
               {activeTab === 'moduleQueue' && '模块队列'}
               {activeTab === 'uploads' && '资料上传'}
               {activeTab === 'screenRecordings' && '录屏上传 · 做题视频留档'}
+              {activeTab === 'spatialLab' && '空间工具箱'}
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
             </h2>
-            <p className="text-sm font-medium text-slate-400">保持节奏，稳步提升。</p>
+            <p className="text-sm font-medium text-slate-400">{activeTab === 'spatialLab' ? '搭建立体模型，观察不同方向的投影。' : '保持节奏，稳步提升。'}</p>
           </div>
         </header>
 
         <div
           className={
-            phonePractice
+            phoneCompact
               ? 'flex-1 overflow-y-auto overscroll-y-contain px-3 pt-1 pb-24'
               : activeTab === 'shenlun'
                 ? (shenlunFs ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1 overflow-y-auto overscroll-y-contain p-10 pt-4 space-y-10')
+                : activeTab === 'spatialLab'
+                  ? 'flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 pb-8 lg:px-7 xl:px-10'
                 : activeTab === 'knowledge'
                   ? `flex-1 min-h-0 overflow-hidden px-3 pb-2 pt-2 sm:px-5 ${knowledgeFs ? '' : 'xl:px-8'}`
                   : activeTab === 'dashboard' || activeTab === 'studyBoost'
@@ -874,6 +880,8 @@ const App = () => {
 
           {activeTab === 'screenRecordings' && <ScreenRecordings />}
 
+          {activeTab === 'spatialLab' && <SpatialLab />}
+
           {activeTab === 'aiPractice' && (
             <AIQuizHome
               initialBatchId={taskNavigation?.taskType === 'ai_batch' ? taskNavigation.batchId : null}
@@ -895,7 +903,7 @@ const App = () => {
       </main>
 
       {renderEditor()}
-      <Suspense fallback={null}>{!shenlunFs && !knowledgeFs && !phonePractice && <Cheatsheet />}</Suspense>
+      <Suspense fallback={null}>{!shenlunFs && !knowledgeFs && !phoneCompact && <Cheatsheet />}</Suspense>
     </div>
   );
 };
