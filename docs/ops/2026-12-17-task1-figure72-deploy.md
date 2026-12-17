@@ -172,3 +172,11 @@ done
 ```
 
 恢复后再次按上表只读复核。移存目录保留在本机，直至确认无新增数据需要找回。
+
+## 远端同步补记（ExamBot）
+
+2026-12-17 Asia/Shanghai 约 16:05 后：服务器本机仍无 GitHub HTTPS 写入凭据。已在 Grok Bot 盒子上用已登录的 `gh`（OnionLocker）从 `gcp-debian:/home/russellyuan/ExamSystem` 快进拉取并执行 `git push origin main`。
+
+- 推送前远端：`bb3cc31bb7bbbe23a28df83abe0e96b8fa55caad`
+- 推送后远端/本地 HEAD：`1373c303a1dd1e9f00e64962d2d6906303b671b5`
+- 服务器已 `git fetch origin main`，`main` 与 `origin/main` 对齐。
