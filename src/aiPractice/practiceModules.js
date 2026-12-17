@@ -37,6 +37,7 @@ export const DAILY_SLUG = {
 };
 
 const DAILY_DATE_RE = /^daily-(\d{8})-/;
+const FULL_RATIO_RE = /^ai-fullratio5-(\d{4})(\d{2})(\d{2})-(.+)$/;
 const DAILY_SLUG_RE = /^daily-\d{8}-([a-z]+(?:-[a-z]+)*)-/i;
 const FIGURE_RE = /图形题目|(?:^|[^a-z])tuxing(?:[^a-z]|$)/i;
 
@@ -68,6 +69,8 @@ export function dailySourceFromBatchId(batchId, fallbackModule = '') {
 }
 
 export function moduleOf(item = {}) {
+  // 批次接口的 category 是组内 MAX(category)，单题收藏仍按原学科归类。
+  if (FULL_RATIO_RE.test(item.batch_id)) return item.question_type ? item.category : '混合';
   const text = blobOf(item);
   if (FIGURE_RE.test(text)) return '图形题目';
   if (MODULES.includes(item.module)) return item.module;
@@ -98,7 +101,8 @@ export function moduleOf(item = {}) {
 export function dailyDateOf(item = {}) {
   const planned = String(item.daily_plan_date || '').slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(planned)) return planned;
-  const match = `${item.batch_id || ''} ${item.category || ''}`.match(/daily-(\d{4})(\d{2})(\d{2})-/);
+  const match = FULL_RATIO_RE.exec(item.batch_id)
+    || `${item.batch_id || ''} ${item.category || ''}`.match(/daily-(\d{4})(\d{2})(\d{2})-/);
   if (match) return `${match[1]}-${match[2]}-${match[3]}`;
   return '';
 }
@@ -113,6 +117,8 @@ function normalizeTierTitle(source) {
 }
 
 export function nameOf(item = {}) {
+  const mixed = FULL_RATIO_RE.exec(item.batch_id);
+  if (mixed) return `${item.source || '五道整体配比'} · ${mixed[4]}`;
   const date = dailyDateOf(item);
   const module = moduleOf(item);
   let source = item.source || item.display_title || '';

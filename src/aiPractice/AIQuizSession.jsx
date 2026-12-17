@@ -163,9 +163,9 @@ const useTick = (running) => {
 // 图推的选项图是四个并排的横条，压到 420px 宽会看不清格子和线条
 const isFigureQuestion = (q) => q?.sub_category === '图形推理';
 
-// 仅审定稿把题干与四项合在一张题图。普通分图和文字题沿用原排版。
+// 合版题图已包含四项，按钮只显示选项字母。
 const hasChoiceSheet = (q) => isFigureQuestion(q)
-  && q.stem_images?.length === 1 && /-question\.png$/.test(q.stem_images[0])
+  && q.stem_images?.length === 1 && /(?:-question\.png|\.svg)$/.test(q.stem_images[0])
   && optionsOf(q).length === 4 && optionsOf(q).every(o => o.key === o.text && !o.images?.length);
 
 const ImageList = ({ images, wide = false, figure = false }) => {

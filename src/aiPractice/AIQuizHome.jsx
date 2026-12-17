@@ -267,7 +267,7 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
     queueMicrotask(() => {
       if (cancelled) return;
       const tab = batchTabOf(batch);
-      if (tab) setActiveModule(tab);
+      if (tab) setActiveModule(BATCH_TABS.includes(tab) ? tab : DEFAULT_TAB);
       if (canOpenBatch(batch)) {
         setActive({ batchId: batch.batch_id, reviewSessionId: batch.last_session_id || null });
       }
@@ -463,12 +463,12 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
   const emptyTitle = activeModule === DEFAULT_TAB
     ? '还没有题组'
     : activeModule === TIME_TAB
-      ? (dailyDates.length ? '这一天还没有定时题组' : '还没有定时任务题组')
+      ? (dailyDates.length ? '这一天还没有题组' : '还没有日练或五道整体配比题组')
       : activeModule === MOCK_PAPER_TAB ? '还没有整卷模拟试卷' : '这个模块还没有题组';
   const emptyHint = activeModule === DEFAULT_TAB
     ? '全部题组按生成时间从近到远排列，不按分类。'
     : activeModule === TIME_TAB
-      ? '只有定时任务产生的题组会出现在这里。普通题组请到所属模块里找。'
+      ? '这里按日期显示定时日练和五道整体配比题组。其他题组可在「默认」里找。'
       : activeModule === MOCK_PAPER_TAB
         ? '导入的外采整卷会在这里显示。'
         : '题组按出题时间排列。定时任务的题也会出现在「时间」里。';
@@ -639,7 +639,7 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
 
       {activeModule === TIME_TAB && dailyDates.length > 0 && (
         <div className="overflow-x-auto pb-1">
-          <div className="flex min-w-max gap-2" role="tablist" aria-label="定时日期">
+          <div className="flex min-w-max gap-2" role="tablist" aria-label="题组日期">
             {dailyDates.map((date) => {
               const selected = timeDate === date;
               return (

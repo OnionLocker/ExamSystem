@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" width="360" height="96">
+  <path d="M10 13h70v70H10z M100 13h70v70h-70z M190 13h70v70h-70z M280 13h70v70h-70z" fill="white" stroke="black" stroke-width="2"/>
+  <circle cx="24" cy="27" r="7"/>
+  <circle cx="156" cy="27" r="7"/>
+  <circle cx="246" cy="69" r="7"/>
+  <text x="315" y="60" font-size="36" text-anchor="middle">?</text>
+</svg>

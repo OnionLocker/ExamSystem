@@ -1,0 +1,49 @@
+# 第 3 题 · 图形推理
+
+固定 `category=判断推理`、`sub_category=图形推理`，至少一张 SVG 放在 `stem_images`。题干用文字说明看图任务。图中标记与文字统一，所有选项比例、视向约定和清晰度一致。
+
+## 平面题
+
+主标签可选 `判断推理-图形推理-位置规律`、`判断推理-图形推理-样式规律`、`判断推理-图形推理-属性规律`、`判断推理-图形推理-数量规律` 或 `判断推理-图形推理-黑白块类`。
+
+- 自绘黑白试卷风格 SVG。根元素写 `xmlns`、`viewBox` 及等比例宽高。描边黑色，填充只用 `none`、白、黑。留出边距，不引用外部字体和图片。缩到约 420 px 仍能分清接触与相交、实心与空心、开口与封闭。
+- **分图**用一张题干图和四张选项图，各选项单独写 `images`，参看[样例](../examples/sample-fullratio5/questions.json)。**合版**用一张图放题干和标明 A–D 的四项，各选项 `text` 等于 `key`，不写选项图片。
+- 先写明可验证的规律，再逐格验证。三个干扰项各偏离一个条件，例如旋转方向、移动步长或黑白变化。排查更简单的第二套规律。不得靠图注、文件名或不同画风暗示正确项。
+
+## 空间题
+
+主标签固定为 `判断推理-图形推理-空间类`。几何、视图和所有题图必须由仓库内核计算和绘制，禁止自行推算坐标后手绘。保留输入 JSON 和内核输出供复核。命令在仓库根目录执行，`batch` 指向自己的新目录。以下仅演示核对投影的文件流程。
+
+```sh
+mkdir -p "$batch/images"
+cat > "$batch/model.json" <<'JSON'
+{"blocks":[
+  {"x":0,"y":0,"z":0,"partId":"A","color":"#BC7346"},
+  {"x":1,"y":0,"z":0,"partId":"B","color":"#BC7346"},
+  {"x":1,"y":1,"z":0,"partId":"C","color":"#BC7346"}
+]}
+JSON
+node scripts/spatial-kernel.mjs project --input "$batch/model.json" --out-dir "$batch/render"
+cp "$batch/render/front.exam.svg" "$batch/images/front.svg"
+```
+
+第三题写入以下字段，核对 `render/projections.json` 中与题意相关的视图。选择不会直接泄露所求结果的题图。可以给出不同视图后让考生判断四条文字陈述，也可分别生成四张选项图。
+
+```json
+{
+  "tags": ["判断推理-图形推理-空间类"],
+  "spatial": [{"command": "project", "input": "model.json"}],
+  "stem_images": ["images/front.svg"]
+}
+```
+
+将命令中的 `project`、输入文件和清单同时替换，即可切换题型。以下链接提供可复现的完整输入。
+
+| command | JSON 主字段 | 读数和 SVG |
+|---|---|---|
+| [project](../../../scripts/test-spatial-kernel.mjs) | `blocks` 各含整数 x、y、z（0–63）、partId 和 #RRGGBB 的 color | `projections.json`，front、left、top |
+| [section](../../../scripts/test-spatial-section.mjs) | `{"solid":{"type":"cube","size":2},"plane":{"normal":[1,1,1]}}` | `section.json`，section |
+| [assembly](../../../scripts/test-spatial-assembly.mjs) | `target` 体素数组、`pieces` 各含 id 与 voxels，按需给 placements 或 fixed | `assembly.json`，target、部件和可用的拼合图 |
+| [unfold](../../../scripts/test-spatial-unfold.mjs) | `{"netId":"3-3-a"}`，按题意加 patterns、rollMoves 或 candidateView | `unfold.json`，net、cube、roll |
+
+每次运行用独立输出目录。对各模型可追加清单项，`input` 是批次根目录下的文件名，只用英文字母、数字、下划线或短横线加 `.json`。把需要的 `*.exam.svg`（优先）或 `*.color.svg` 原样复制到 `images/`，可改文件名。批次校验会重放同一 CLI 并比对题干、选项和解析图，裁剪、拼接、重存都会使内容不符。重放只证明图的来源。盲解仍要核对模型条件、视角、遮挡、镜像和所有干扰项。

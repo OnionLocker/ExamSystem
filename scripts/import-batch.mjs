@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import db from '../server/db.js'; // 自动跑 schema / migration
 import { resolveCanonicalTag, validateBatch } from './validate-batch.mjs';
+import { isFullRatio5 } from './full-ratio-5.mjs';
 import {
   DAILY_SLUG,
   moduleFromBatchId,
@@ -85,6 +86,8 @@ function verifyGenerationContexts(manifest, questions) {
   // collected / manual / 真题包跳过参考包反查；只有 ai-generated 才核验 generation context
   if (manifest.kind !== 'ai-generated') return [];
   const generation = manifest.generation || {};
+  if (isFullRatio5(manifest) && !generation.generation_contexts?.length
+      && !generation.evaluation_contexts?.length) return [];
   const groups = [
     {
       role: 'generate',
@@ -334,7 +337,17 @@ function main() {
     console.error('图推入库必须声明 ai-generated 和 figure_quiz');
     process.exit(1);
   }
-  if (manifest.kind === 'ai-generated') {
+  if (isFullRatio5(manifest)) {
+    // 五题卷由独立盲解放行，不签发旧流程的 .gate.json。阻止 UPSERT 覆盖已有批次或材料。
+    const existing = db.prepare('SELECT 1 FROM questions WHERE batch_id = ? OR external_id = ?');
+    const existingMaterial = db.prepare('SELECT 1 FROM materials WHERE batch_id = ? OR external_id = ?');
+    if (questions.some(q => existing.get(manifest.batch_id, q.external_id))
+        || [...materialMap.keys()].some(id => existingMaterial.get(manifest.batch_id, id))) {
+      console.error('五题卷 batch_id 或 external_id 已存在，请使用新 ID');
+      process.exit(1);
+    }
+    console.log('  ✓ 五道整体配比校验通过，独立盲解结论由导入方核对');
+  } else if (manifest.kind === 'ai-generated') {
     const gate = spawnSync(
       'python3',
       [path.join(ROOT, 'scripts', 'generation_gate.py'), 'verify', abs, '--for-import'],

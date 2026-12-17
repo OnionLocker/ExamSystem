@@ -1,0 +1,85 @@
+[
+  {
+    "external_id": "ai-fullratio5-20261217-sample-01-Q001",
+    "category": "言语理解与表达",
+    "sub_category": "细节判断",
+    "question_type": "single",
+    "tags": ["言语理解与表达-片段阅读-细节判断题"],
+    "stem": "某馆自本月起每周三延长开放至晚九点。夜间仅开放一楼阅览区，借还书服务仍于下午六点结束。根据这段文字，下列说法正确的是（ ）。",
+    "options": [
+      { "key": "A", "text": "该馆每天都开放至晚九点" },
+      { "key": "B", "text": "周三晚上八点可以借书" },
+      { "key": "C", "text": "周三晚上七点可以在一楼阅览" },
+      { "key": "D", "text": "夜间开放全部楼层" }
+    ],
+    "answer": "C",
+    "explanation": "延时仅限周三，一楼阅览区开放至晚九点，借还书服务六点结束。"
+  },
+  {
+    "external_id": "ai-fullratio5-20261217-sample-01-Q002",
+    "category": "数量关系",
+    "sub_category": "数学运算",
+    "question_type": "single",
+    "tags": ["数量关系-数学运算-工程问题"],
+    "stem": "一批零件，甲单独加工需要6天，乙单独加工需要12天。两人效率各自不变，合作2天后甲离开，乙还需几天完成？",
+    "options": [
+      { "key": "A", "text": "2" },
+      { "key": "B", "text": "3" },
+      { "key": "C", "text": "4" },
+      { "key": "D", "text": "6" }
+    ],
+    "answer": "D",
+    "explanation": "两天完成 $2(\\frac{1}{6}+\\frac{1}{12})=\\frac{1}{2}$，乙独做余下一半需6天。"
+  },
+  {
+    "external_id": "ai-fullratio5-20261217-sample-01-Q003",
+    "category": "判断推理",
+    "sub_category": "图形推理",
+    "question_type": "single",
+    "tags": ["判断推理-图形推理-位置规律"],
+    "stem": "黑点每步沿方框四角按同一方向移动一格。问号处应填入哪一项？",
+    "stem_images": ["images/sequence.svg"],
+    "options": [
+      { "key": "A", "images": ["images/a.svg"] },
+      { "key": "B", "images": ["images/b.svg"] },
+      { "key": "C", "images": ["images/c.svg"] },
+      { "key": "D", "images": ["images/d.svg"] }
+    ],
+    "answer": "B",
+    "explanation": "黑点从左上角顺时针移至右上角、右下角，下一步应在左下角。"
+  },
+  {
+    "external_id": "ai-fullratio5-20261217-sample-01-Q004",
+    "category": "科学推理",
+    "sub_category": "科学推理",
+    "subject": "物理",
+    "question_type": "single",
+    "tags": ["判断推理-科学推理-科学推理-物理"],
+    "stem": "如图，轻质杠杆水平平衡，两力均竖直向下。每格等长，右端的力 F 为多少？",
+    "stem_images": ["images/lever.svg"],
+    "options": [
+      { "key": "A", "text": "4 N" },
+      { "key": "B", "text": "6 N" },
+      { "key": "C", "text": "8 N" },
+      { "key": "D", "text": "9 N" }
+    ],
+    "answer": "A",
+    "explanation": "左、右力臂之比为2∶3，平衡时 6×2=F×3，得 F=4 N。"
+  },
+  {
+    "external_id": "ai-fullratio5-20261217-sample-01-Q005",
+    "category": "资料分析",
+    "question_type": "single",
+    "tags": ["资料分析-ABRX类-增长率计算模型"],
+    "material_id": "ai-fullratio5-20261217-sample-01-M001",
+    "stem": "该站2025年全年收件量同比增长了多少？",
+    "options": [
+      { "key": "A", "text": "10%" },
+      { "key": "B", "text": "11.1%" },
+      { "key": "C", "text": "12.5%" },
+      { "key": "D", "text": "15%" }
+    ],
+    "answer": "C",
+    "explanation": "增长量为10万件，除以基期80万件，得到12.5%。"
+  }
+]

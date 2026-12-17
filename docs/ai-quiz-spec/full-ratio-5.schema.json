@@ -1,0 +1,161 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 五道整体配比",
+  "description": "按键拆成同名 JSON 文件，图片和空间输入另附。跨文件一致性与内容检查见 validate-batch.mjs。",
+  "type": "object",
+  "required": ["manifest", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "kind", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": { "type": "string", "maxLength": 80, "pattern": "^ai-fullratio5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-[0-9]{2}$" },
+        "kind": { "const": "ai-generated" },
+        "module": { "const": "混合" },
+        "source": { "type": "string", "pattern": "^广东省考行测-五道整体配比-[0-9]{8}$" },
+        "region": { "enum": ["广东-模拟", "广东-省直", "广东-县级", "广东-乡镇", "广东-选调"] },
+        "year": { "type": "integer", "minimum": 1990, "maximum": 2100 },
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": { "const": "ai-quiz-spec-fullratio5" },
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "full_ratio_slots"],
+              "properties": {
+                "question_count": { "const": 5 },
+                "full_ratio_slots": { "const": [1, 2, 3, 4, 5] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "allOf": [{ "items": { "$ref": "#/definitions/question" } }],
+      "items": [
+        {
+          "allOf": [{ "$ref": "#/definitions/textOnly" }],
+          "properties": {
+            "category": { "const": "言语理解与表达" },
+            "sub_category": { "enum": ["逻辑填空", "中心理解", "细节判断"] }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/definitions/textOnly" }],
+          "required": ["sub_category"],
+          "properties": {
+            "category": { "const": "数量关系" },
+            "sub_category": { "const": "数学运算" }
+          }
+        },
+        {
+          "required": ["sub_category", "stem_images"],
+          "properties": {
+            "category": { "const": "判断推理" },
+            "sub_category": { "const": "图形推理" },
+            "stem_images": { "minItems": 1 },
+            "spatial": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["command", "input"],
+                "properties": {
+                  "command": { "enum": ["project", "section", "assembly", "unfold"] },
+                  "input": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.json$" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": ["sub_category", "stem_images"],
+          "properties": {
+            "category": { "const": "科学推理" },
+            "sub_category": { "const": "科学推理" },
+            "subject": { "enum": ["物理", "化学", "生物", "地理", "科技"] },
+            "stem_images": { "minItems": 1 }
+          }
+        },
+        {
+          "properties": {
+            "category": { "const": "资料分析" },
+            "material_id": { "$ref": "#/definitions/text" }
+          }
+        }
+      ]
+    },
+    "materials": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["external_id", "content"],
+        "properties": {
+          "external_id": { "$ref": "#/definitions/text" },
+          "content": { "$ref": "#/definitions/text" },
+          "images": { "$ref": "#/definitions/images" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "images": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^images/[^/\\\\?#%]+\\.svg$" }
+    },
+    "textOnly": {
+      "properties": {
+        "stem_images": { "maxItems": 0 },
+        "explanation_images": { "maxItems": 0 },
+        "options": { "items": { "properties": { "images": { "maxItems": 0 } } } }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["external_id", "category", "question_type", "tags", "stem", "options", "answer", "explanation"],
+      "properties": {
+        "external_id": { "type": "string", "pattern": "^ai-fullratio5-.+-Q00[1-5]$" },
+        "question_type": { "const": "single" },
+        "tags": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/text" } },
+        "stem": { "$ref": "#/definitions/text" },
+        "stem_images": { "$ref": "#/definitions/images" },
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["key"],
+            "properties": {
+              "key": { "enum": ["A", "B", "C", "D"] },
+              "text": { "type": "string" },
+              "images": { "$ref": "#/definitions/images" }
+            },
+            "anyOf": [
+              { "required": ["text"], "properties": { "text": { "$ref": "#/definitions/text" } } },
+              { "required": ["images"], "properties": { "images": { "minItems": 1 } } }
+            ]
+          },
+          "allOf": [
+            { "contains": { "properties": { "key": { "const": "A" } } } },
+            { "contains": { "properties": { "key": { "const": "B" } } } },
+            { "contains": { "properties": { "key": { "const": "C" } } } },
+            { "contains": { "properties": { "key": { "const": "D" } } } }
+          ]
+        },
+        "answer": { "enum": ["A", "B", "C", "D"] },
+        "explanation": { "type": "string", "pattern": "[一-鿿]" },
+        "explanation_images": { "$ref": "#/definitions/images" },
+        "difficulty": { "type": "integer", "minimum": 1, "maximum": 5 }
+      }
+    }
+  }
+}

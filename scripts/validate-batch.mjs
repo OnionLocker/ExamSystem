@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/validate-batch.mjs
 // 用法: node scripts/validate-batch.mjs <batch-dir>
-// 零依赖；校验规范见 docs/IMPORT_SPEC.md
+// 通用格式见 docs/IMPORT_SPEC.md，五道整体配比见 docs/ai-quiz-spec/
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeAnswer } from '../src/answers.js';
 import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenbiTree.js';
+import {
+  isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
+} from './full-ratio-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -32,7 +35,7 @@ const REGION_ENUM = new Set([
 ]);
 
 const QUESTION_TYPES = new Set(['single', 'multi', 'judge']);
-const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg']);
 const IMG_HARD_LIMIT = 2 * 1024 * 1024; // 2MB
 const IMG_SOFT_LIMIT = 500 * 1024; // 500KB 警告
 
@@ -45,6 +48,8 @@ const readJSON = (p) => JSON.parse(fs.readFileSync(p, 'utf-8'));
 const exists = (p) => fs.existsSync(p);
 
 class Report {
+  #svgFiles = new Map();
+
   constructor() {
     this.errors = [];
     this.warnings = [];
@@ -54,6 +59,22 @@ class Report {
   }
   warn(path, msg) {
     this.warnings.push({ path, msg });
+  }
+  queueSvg(rel, loc) {
+    this.#svgFiles.set(rel, loc);
+  }
+  checkSvgs(dir) {
+    if (!this.#svgFiles.size) return;
+    const check = spawnSync('python3', [path.join(ROOT, 'scripts/validate-svg.py')], {
+      cwd: dir, encoding: 'utf8', input: JSON.stringify([...this.#svgFiles.keys()]),
+    });
+    if (check.status !== 0) {
+      this.err('images', `SVG 校验失败: ${check.stderr?.trim() || check.error}`);
+      return;
+    }
+    for (const [rel, reason] of Object.entries(JSON.parse(check.stdout))) {
+      this.err(this.#svgFiles.get(rel), `SVG 非法: ${rel} ${reason}`);
+    }
   }
   get ok() {
     return this.errors.length === 0;
@@ -85,6 +106,11 @@ function validateManifest(dir, rep) {
     rep.err('manifest.json', `JSON 解析失败: ${e.message}`);
     return null;
   }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) {
+    rep.err('manifest.json', '须为对象');
+    return null;
+  }
+  if (isFullRatio5(m)) validateFullRatioManifest(m, rep);
   const required = ['batch_id', 'source', 'region', 'year'];
   for (const k of required) {
     if (m[k] === undefined || m[k] === null || m[k] === '') {
@@ -111,7 +137,7 @@ function validateManifest(dir, rep) {
     if (!generation || typeof generation !== 'object' || Array.isArray(generation)) {
       rep.err('manifest.json', 'AI 生成批次必须提供 generation 参考题溯源信息');
     } else {
-      if (!generation.style_marker || typeof generation.style_marker !== 'string') {
+      if (!isFullRatio5(m) && (!generation.style_marker || typeof generation.style_marker !== 'string')) {
         rep.err('manifest.json', 'generation.style_marker 必填');
       }
       checkContextRefs(
@@ -126,10 +152,8 @@ function validateManifest(dir, rep) {
         rep,
         { required: false },
       );
-      const allIds = [
-        ...(generation.generation_contexts || []),
-        ...(generation.evaluation_contexts || []),
-      ].map((item) => item?.context_id).filter(Boolean);
+      const allIds = [generation.generation_contexts, generation.evaluation_contexts]
+        .flat().map((item) => item?.context_id).filter(Boolean);
       if (new Set(allIds).size !== allIds.length) {
         rep.err('manifest.json', 'generate/evaluate context_id must be unique');
       }
@@ -200,6 +224,7 @@ function validateMaterials(dir, manifest, rep) {
   const map = new Map();
   arr.forEach((m, idx) => {
     const loc = `materials[${idx}]`;
+    if (!m || typeof m !== 'object') return rep.err(loc, '材料须为对象');
     if (!m.external_id) rep.err(loc, '缺 external_id');
     else if (seen.has(m.external_id))
       rep.err(loc, `external_id 重复: ${m.external_id}`);
@@ -239,8 +264,10 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (arr.length === 0) rep.warn('questions.json', '题目为空');
 
   const seen = new Set();
+  const fullRatio = isFullRatio5(manifest);
 
   arr.forEach((q, idx) => {
+    if (!q || typeof q !== 'object') return rep.err(`questions[${idx}]`, '题目须为对象');
     const loc = `questions[${idx}]${q.external_id ? ` (${q.external_id})` : ''}`;
 
     // external_id
@@ -252,7 +279,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
     // category
     if (!q.category) {
       rep.err(loc, '缺 category');
-    } else if (!(q.category in CATEGORY_ENUM)) {
+    } else if (!Object.hasOwn(CATEGORY_ENUM, q.category)) {
       rep.err(
         loc,
         `category 不在枚举内: "${q.category}"（允许: ${Object.keys(CATEGORY_ENUM).join(
@@ -261,7 +288,9 @@ function validateQuestions(dir, manifest, materialMap, rep) {
       );
     } else {
       const allowedSubs = CATEGORY_ENUM[q.category];
-      if (q.sub_category != null && q.sub_category !== '') {
+      // 五题卷的言语子类稍后与其主标签一起校验。
+      const verbalFocus = fullRatio && idx === 0 && q.category === '言语理解与表达';
+      if (!verbalFocus && q.sub_category != null && q.sub_category !== '') {
         if (allowedSubs.length === 0) {
           rep.err(loc, `${q.category} 不允许有 sub_category，但填了: ${q.sub_category}`);
         } else if (!allowedSubs.includes(q.sub_category)) {
@@ -290,6 +319,9 @@ function validateQuestions(dir, manifest, materialMap, rep) {
 
     // options & answer
     if (qt === 'judge') {
+      if (Array.isArray(q.options)) {
+        q.options.forEach((opt, j) => checkImagePaths(opt?.images, `${loc}.options[${j}].images`, dir, rep));
+      }
       if (!['A', 'B'].includes(normalizeAnswer(q.answer, 'judge')))
         rep.err(loc, `judge 题 answer 必须是 A/B（兼容 T/F、对/错），收到: ${q.answer}`);
     } else {
@@ -299,6 +331,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
         const keys = [];
         q.options.forEach((opt, j) => {
           const ol = `${loc}.options[${j}]`;
+          if (!opt || typeof opt !== 'object') return rep.err(ol, '选项须为对象');
           if (!opt.key) rep.err(ol, '缺 key');
           else if (!/^[A-E]$/.test(opt.key))
             rep.err(ol, `key 必须是 A/B/C/D/E，收到: ${opt.key}`);
@@ -358,10 +391,14 @@ function validateQuestions(dir, manifest, materialMap, rep) {
       rep.err(loc, `region 不在枚举内: ${region}`);
   });
 
-  validateBatchQuestionTags(arr, rep);
+  if (fullRatio) validateFullRatioQuestions(dir, manifest, arr, materialMap, rep);
+
+  // 科技尚无独立粉笔叶子，仅五题配比的科学槽允许使用同形标签。
+  const tech = fullRatio && extractPrimaryTag(arr[3]) === TECH_TAG ? arr[3] : null;
+  validateBatchQuestionTags(arr, rep, tech);
 
   if (manifest?.kind === 'ai-generated') {
-    const aiTargets = arr.filter((q) => !isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q)));
+    const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
       validateAiQuestionTags(aiTargets, rep);
     }
@@ -487,8 +524,9 @@ export function validateQuestionPrimaryTag(q) {
   return { exempt: false, resolved };
 }
 
-function validateBatchQuestionTags(questions, rep) {
+function validateBatchQuestionTags(questions, rep, tech) {
   (questions || []).forEach((q, idx) => {
+    if (q === tech) return;
     const loc = `questions[${idx}]${q?.external_id ? ` (${q.external_id})` : ''}`;
     const check = validateQuestionPrimaryTag(q);
     if (check.error) {
@@ -563,11 +601,25 @@ function checkImagePaths(paths, loc, dir, rep) {
       rep.err(loc, `图片文件不存在: ${rel}`);
       continue;
     }
-    const size = fs.statSync(abs).size;
-    if (size > IMG_HARD_LIMIT)
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) {
+      rep.err(loc, `图片不是普通文件: ${rel}`);
+      continue;
+    }
+    const size = stat.size;
+    if (size > IMG_HARD_LIMIT) {
       rep.err(loc, `图片超过硬上限 2MB: ${rel} (${(size / 1024).toFixed(0)}KB)`);
-    else if (size > IMG_SOFT_LIMIT)
+      continue;
+    }
+    if (size > IMG_SOFT_LIMIT)
       rep.warn(loc, `图片超过建议大小 500KB: ${rel} (${(size / 1024).toFixed(0)}KB)`);
+    if (ext === '.svg') {
+      if (!/^images\/[^/\\?#%]+\.svg$/.test(rel) || fs.realpathSync(abs) !== path.join(fs.realpathSync(dir), rel)) {
+        rep.err(loc, `SVG 须直接位于 images/ 下且使用 .svg 小写后缀，不能是链接: ${rel}`);
+        continue;
+      }
+      rep.queueSvg(rel, loc);
+    }
   }
 }
 
@@ -576,11 +628,12 @@ export function validateBatch(dir) {
   const rep = new Report();
   if (!exists(dir) || !fs.statSync(dir).isDirectory()) {
     rep.err('batch-dir', `不是目录或不存在: ${dir}`);
-    return rep;
+    return { rep };
   }
   const manifest = validateManifest(dir, rep);
   const materialMap = validateMaterials(dir, manifest, rep);
   const questions = validateQuestions(dir, manifest, materialMap, rep);
+  rep.checkSvgs(dir);
 
   return { rep, manifest, materialMap, questions };
 }

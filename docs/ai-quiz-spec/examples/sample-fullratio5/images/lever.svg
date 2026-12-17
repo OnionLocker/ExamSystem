@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 134" width="380" height="134">
+  <g fill="none" stroke="black" stroke-width="2">
+    <path d="M40 32H340 M40 23V90 M100 23V32 M160 23V32 M220 23V32 M280 23V32 M340 23V90"/>
+    <path d="M160 32l-14 24h28z M32 78l8 12 8-12 M332 78l8 12 8-12"/>
+  </g>
+  <g text-anchor="middle" font-size="20">
+    <text x="40" y="117">6 N</text>
+    <text x="340" y="117">F</text>
+  </g>
+</svg>
