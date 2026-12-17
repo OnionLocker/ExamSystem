@@ -1,0 +1,74 @@
+root agent idle; waiting for 1 background task(s) to finish
+正在运行独立的 Playwright 双端（1440×1050 桌面 + 390×844 触控）翻滚展开只读回归验证，等待执行完成后汇总完整审计结论。
+### 简要发现摘要
+
+对提交 `dad752e`（父提交 `d11b363`）完成只读审计，所有硬性验收项均通过，未发现阻塞项：
+
+1. **自由编辑自定义网校验与 11 类归类**：
+   - [nets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/nets.js#L88-L115) 实现 `classifyNet(cells)` 并经 [index.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/index.js#L11) 导出，[unfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfold.js#L104-L114) 与 [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs#L52-L81) 支持 `mode: "classify"`（仅输出校验/归类 JSON，不绘图）。
+   - 独立穷举全部 35 种自由六连方验证：恰有 11 种有效并一对一映射至全部 11 个 `STANDARD_NETS`（其全部 8 种 $D_4$ 旋转/反射 × 平移 × 换面 × 乱序共 88 组均准确归类）；其余 24 种无效（8 个 `HINGE_CYCLE`、16 个 `FACE_OVERLAP`），叠加断连/重复/非整数/格数错误/空面号等异常输入均返回合理 `reason` 与中文 `chineseReason`（覆盖全部 7 类错误码）。`validateNet` / `foldNet` 与 CLI 既有功能无回归。
+2. **UI 与交互体验**：
+   - [Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L327-L335)「标准展开图」选择器已包含 `自由编辑 / 自定义`；[NetGrid.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/NetGrid.jsx#L6-L54) 提供 6×6 固定原点网格（覆盖全部 11 种标准网及旋转态），支持点击选面、点空格移动、点另一面交换与还原布局，触控友好（`touch-manipulation`、`aspect-square`）。
+   - 布局无效时：[NetGrid.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/NetGrid.jsx#L48-L51) 显示中文错误提示，[Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L63-L69) 中「折叠」按钮、「折叠进度」滑杆与「六面体翻滚」模式均带 `disabled={!cube}` 及可见禁用态（`disabled:cursor-not-allowed disabled:opacity-40`），跳过 `foldNet`，2D 网格、图案编辑器与右侧对照图仍可正常编辑；有效时显示标准类名并恢复折叠/翻滚。
+   - 右侧「展开对照」基于 [unfoldSvg.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfoldSvg.js#L54-L62) 的 `netLayout` 与容器查询热区 [NetOverlay](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L181-L198) 实现桌面/移动端精确点选面，配合 [TurnTools](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L200-L212) 顺/逆时针 90° 旋转（经 [rotatePattern](file:///home/russellyuan/ExamSystem/src/spatialLab/unfoldPresets.js#L6-L9) 与左侧 3D 画布、底部编辑器、折叠效果同步且保持折叠进度）；`NetGrid` 的 `source` 状态本地隔离，与右侧选面旋转无交互冲突。
+   - 视觉与主题符合暖纸色系（`#e8d5b0`/`#f2e4c4`/`#ddc89f`/`#1a1a1a`、`rounded-2xl`），抽查 `/tmp/examsystem-task7/screens/` 桌面与移动端截图无溢出和错位；三视图/截面/立体拼合无回归。
+3. **Headless 零 DOM 与生产安全**：
+   - `src/spatialLab/kernel/` 零 `window`/`document`/`canvas` 等 DOM 引用；`git show dad752e --stat` 共 11 个文件，不含 `data/`。
+   - 对照 `/tmp/examsystem-task7/` 留存证据（[ops-evidence.md](file:///tmp/examsystem-task7/ops-evidence.md)、`unit.log`、`e2e-*.log`、`build.log`、`eslint.log`）并独立复跑单测、ESLint、Playwright、健康检查与数据库只读核验，结果完全一致。
+
+---
+
+### 实际运行的命令与关键结果摘录
+
+- **Git 与变更范围检查**：
+  ```bash
+  git status -sb && git log -n 5 --oneline && git show dad752e --stat
+  ```
+  结果：工作区干净，位于 `main`（`dad752e`，父提交 `d11b363`）；变更 11 个文件（`+491/-70`），不包含 `data/`。
+
+- **空间单测（4 套）**：
+  ```bash
+  node --test scripts/test-spatial-kernel.mjs scripts/test-spatial-section.mjs scripts/test-spatial-assembly.mjs scripts/test-spatial-unfold.mjs
+  ```
+  结果：`tests 56 / pass 56 / fail 0`（耗时 3.67s）。
+
+- **ESLint 与 Kernel 零 DOM 检查**：
+  ```bash
+  node_modules/.bin/eslint src/spatialLab/ scripts/spatial-kernel.mjs scripts/test-spatial-unfold.mjs scripts/e2e-spatial-unfold.mjs
+  grep -rnE '\b(window|document|HTMLElement|SVGElement|CanvasRenderingContext2D|navigator|localStorage|sessionStorage|createElement|getElementById|querySelector|requestAnimationFrame|ResizeObserver)\b' src/spatialLab/kernel/
+  ```
+  结果：`ESLINT_CLEAN`（0 error / 0 warning）；`ZERO_DOM_REFS_IN_KERNEL`。
+
+- **独立穷举 35 种自由六连方 + 88 组 $D_4$ 变换 + 11 组异常输入 + CLI（含 `mktemp` `--out-dir`）验证**：
+  ```bash
+  node --input-type=module <<'EOF' ... EOF
+  ```
+  结果：`EXHAUSTIVE_KERNEL_AUDIT_OK { freeHexominoes: 35, validStandardNets: 11, invalidHexominoReasons: { HINGE_CYCLE: 8, FACE_OVERLAP: 16 }, symmetriesTested: 88, malformedCasesTested: 11 }`，CLI `classify`（stdout 与临时目录 `unfold.json` 无 SVG 输出）及 `fold` 均通过。
+
+- **独立 Playwright 双端只读回归**（复用 `/tmp/spatial-task2-mjI1Zjif/browser`，`SPATIAL_SCREENSHOTS=""`）：
+  ```bash
+  node scripts/e2e-spatial-unfold.mjs
+  ```
+  结果：
+  - `PASS 1440×1050 三视图、截面、立体拼合、11 种展开图、预设、折叠动画和滑杆、相机、相对面和公共边、编辑、双模式 SVG、翻滚闭环、键盘与撤销重置、自由移动与交换、三类无效布局及修复、单面双向旋转与画布同步，错误 0`
+  - `PASS 390×844 三视图、截面、立体拼合、11 种展开图、预设、折叠动画和滑杆、相机、相对面和公共边、编辑、双模式 SVG、翻滚闭环、键盘与撤销重置、自由移动与交换、三类无效布局及修复、单面双向旋转与画布同步，错误 0`
+
+- **现网健康、静态产物一致性与 `exam.db` 只读核验**：
+  ```bash
+  curl -sS -o /dev/null -w "5173_HTTP=%{http_code}\n" http://127.0.0.1:5173/
+  curl -sS -w "\n3001_HTTP=%{http_code}\n" http://127.0.0.1:3001/api/health
+  sha256sum data/exam.db  # 并在 mktemp 副本以 mode=ro 查询六表行数
+  ```
+  结果：
+  - `5173_HTTP=200`（入口 `index.html` 与 `assets/SpatialLab-B2oASlhP.js` 的 SHA-256 均与 `dist/` 逐字节一致）；`3001_HTTP=200`（`{"ok":true,"service":"exam-system-backend",...}`）。
+  - `data/exam.db` 主库 SHA-256：`88a71aadfb75f8a78f942597b501ec184b2b8f0aa4ebb2d28bbf8baa1dc4f19f`（审计前后一致）；六表行数精确吻合：`questions=9002, practice_sessions=416, practice_answers=5844, practice_drafts=3847, mistakes=1160, materials=416`。
+
+---
+
+### 风险/备注（非阻塞）
+
+1. **未改动布局时动画中点击「还原布局」**：[Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L350) 与 [Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L366) 通过坐标串 `key` 卸载 `FoldControls` 来终止折叠动画；若布局本身与 `standard.cells` 相同且正在播放折叠动画时点击「还原布局」，`key` 未变化，正在进行的 `requestAnimationFrame` 会继续推进并覆盖 `setAmount(0)`。属极窄边界，不影响正常编辑。
+2. **类名后缀大小写略有差异**：[Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx#L332) 下拉项显示大写后缀（如 `1-4-1 · B`），[NetGrid.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/NetGrid.jsx#L49) 校验状态条显示小写后缀（`可折叠 · 1-4-1 · b`），后续如需视觉统一可顺手改为 `.toUpperCase()`。
+3. **WAL/SHM 变更记录**：`/tmp/examsystem-task7/db.diff` 记录构建前后台期间 `exam.db-wal` / `exam.db-shm` 哈希变动，主库 SHA-256 与 6 张核心表行数完全一致，已在 [ops-evidence.md](file:///tmp/examsystem-task7/ops-evidence.md#L33-L39) 如实披露。
+
+VERDICT: PASS
