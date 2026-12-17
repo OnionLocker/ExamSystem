@@ -1,0 +1,98 @@
+### 简要发现摘要
+
+本次对提交 `a452eea`（基准 `origin/main` = `7942795`）的「空间 3D 实验站：翻滚展开模块（Task5）」完成只读审计，4 项必检全部通过，无阻塞项：
+
+1. **11 标准网折叠、图案保真、视图匹配器与 SO(3) 翻滚数学完整**：
+   - [nets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/nets.js) 定义 11 种标准网（`1-4-1`×6、`2-3-1`×3、`2-2-2`×1、`3-3`×1），35 种自由六连方穷举及独立校验均确认全部折叠到 6 个互异外法向、3 对相对面、12 条公共边与 8 个公共点，右手系 `u × v = normal` 全程保持；2×2 方环（`HINGE_CYCLE`）、5 连格（`FACE_OVERLAP`）、断连（`DISCONNECTED`）等非法网均被干净拒绝。
+   - [unfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfold.js) 的 `cubeView` / `matchCubeView` 对全部 11 网 × 24 姿态方向保真，精确区分单面转 90°/180°/270°（`WRONG_FACE_ORIENTATION`）、相对面同现（`OPPOSITE_FACES_ADJACENT`）、镜像/里外翻（`INSIDE_OUT_OR_MIRROR`）与重复/未知面（`MISMATCHED_ADJACENCY`），并支持重复 `patternId` 逐姿态核验。
+   - `rollCube` 复用 [rotations.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/rotations.js) 的 24 个 SO(3) 整数矩阵：四方向连滚 4 次均复原面与朝向；`right → down → left → up` 闭环回到 `(0, 0)`，经独立 3×3 矩阵乘积 `R_x(-90°)·R_z(+90°)·R_x(+90°)·R_z(-90°)` 核验产生非平凡 holonomy 矩阵 `[[0,0,1],[-1,0,0],[0,-1,0]]`（绕体对角线转 120°，三圈复原）。
+2. **Headless 零 DOM 内核与 CLI 向后兼容**：
+   - 单元测试分模块全部通过：`project` 10/10、`section` 13/13、`assembly` 15/15、`unfold` 15/15（合计 53/53）。
+   - [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs) 四个子命令均冒烟通过，`unfold` 正常产出 `unfold.json` 与 `net` / `cube` /（有轨迹时）`roll` 的 `.color.svg` 和 `.exam.svg`，40 份 SVG 全部通过 XML 解析，非法输入退出码 1 且仅写 stderr。
+   - `src/spatialLab/kernel/` 全目录（含 [nets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/nets.js)、[unfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfold.js)、[unfoldSvg.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfoldSvg.js)）零 `document` / `window` / `canvas` / Three.js 依赖（仅 `unfoldSvg.js#L3` 注释提及 Canvas）。
+3. **UI 调性与四件套全激活无回归**：
+   - [SpatialLab.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/SpatialLab.jsx) 四模块「三视图」「截面实验」「立体拼合」「翻滚展开」全部 live，无「即将上线」；[App.jsx](file:///home/russellyuan/ExamSystem/src/App.jsx#L818) 同步更新入口说明。
+   - 沿用暖纸色体系（外壳 `#e8d5b0`，内部 `#f2e4c4` / `#ddc89f` / `#faf3e2` / `#fcf6e8` / `#1a1a1a`）与 `rounded-2xl` 卡片规范。
+   - 审阅 [Unfold.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/Unfold.jsx)、[UnfoldCanvas.jsx](file:///home/russellyuan/ExamSystem/src/spatialLab/UnfoldCanvas.jsx)、[unfoldPresets.js](file:///home/russellyuan/ExamSystem/src/spatialLab/unfoldPresets.js)、[drawUnfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/drawUnfold.js)：均直接共用内核算法与图案路径，完整实现折拆纸盒（11 网切换、5 预设、滑杆/双向动画、相对面/公共边、图案与旋转编辑、彩色/黑白线稿 SVG）与六面体翻滚（按钮与方向键、轨迹图与步骤列表、撤销/重置），ESLint 零错误零警告。
+4. **生产安全与 `exam.db` 未动**：
+   - 只读核对 6 张核心表行数完全匹配，数据库主文件及 WAL/SHM 尺寸与时间戳未变动；`git diff 7942795..HEAD -- data/` 为空；5173 与 3001 健康检查均为 HTTP 200。
+
+---
+
+### 实际运行的命令与关键结果摘录
+
+1. **Git 基准与 `data/` 变更核查**
+   ```text
+   $ git rev-parse --short HEAD origin/main && git status --short && git diff --name-only 7942795..HEAD -- data/
+   HEAD=a452eea
+   ORIGIN_MAIN=7942795
+   DATA_DIFF=
+   （工作区干净；7942795..a452eea 共变更 15 文件，未触碰 data/）
+   ```
+
+2. **空间单测（合并 + 分文件逐一核对）**
+   ```text
+   $ node --test scripts/test-spatial-*.mjs
+   tests 53 / pass 53 / fail 0
+
+   $ for f in scripts/test-spatial-*.mjs; do node --test "$f"; done
+   test-spatial-kernel.mjs   -> pass 10 / fail 0
+   test-spatial-section.mjs  -> pass 13 / fail 0
+   test-spatial-assembly.mjs -> pass 15 / fail 0
+   test-spatial-unfold.mjs   -> pass 15 / fail 0
+   ```
+
+3. **独立数学核验（11 网折叠、3 类非法网、全部 11 网方向图案匹配与 3 类拒绝码、独立 3×3 矩阵验证翻滚与 holonomy）**
+   ```text
+   $ node --input-type=module -e '...独立校验 11 网、非法网、matchCubeView、Rx/Rz 矩阵乘积...'
+   INDEPENDENT_MATH_AUDIT_OK
+   ```
+
+4. **全 4 个 CLI 子命令与 `unfold` 冒烟（`mktemp -d` 临时目录，含 3 类 matcher reject 与非法网错误退出）**
+   ```text
+   INVALID_NET_RC=1 MSG=无效展开图 HINGE_CYCLE
+   [project]              projections.json + front/left/top.{color,exam}.svg
+   [section]              section.json + section.{color,exam}.svg
+   [assembly]             assembly.json + target/assembled/exploded/piece-A/piece-B.{color,exam}.svg
+   [unfold-fold]          unfold.json + cube/net.{color,exam}.svg  (root=C, opposites=[['A','F'],['B','D'],['C','E']], sharedEdges=12)
+   [unfold-reject-orient] match={'match': False, 'reason': 'WRONG_FACE_ORIENTATION'}
+   [unfold-reject-opp]    match={'match': False, 'reason': 'OPPOSITE_FACES_ADJACENT'}
+   [unfold-reject-mirror] match={'match': False, 'reason': 'INSIDE_OUT_OR_MIRROR'}
+   [unfold-roll]          unfold.json + cube/net/roll.{color,exam}.svg  (rollTrace_len=5, end_pos=(0,0), end_matrix=[[0,0,1],[-1,0,0],[0,-1,0]])
+   ALL_SVGS_VALID=40
+   ```
+
+5. **内核零 DOM 依赖、ESLint 只读检查、UI 调性与「即将上线」排查**
+   ```text
+   $ grep -rnE '\b(document|window|canvas|Canvas|Path2D|HTMLElement|localStorage|requestAnimationFrame|navigator|DOMParser|getContext)\b|from ['"'"'"]three' src/spatialLab/kernel/
+   src/spatialLab/kernel/unfoldSvg.js:3:// 图案共用 100 × 100 纸面，原点在格心，+y 向下。Canvas 与 SVG 共用同一套路径。
+
+   $ npx --no-install eslint src/App.jsx src/spatialLab scripts/*spatial*.mjs
+   ESLINT_OK
+
+   $ grep -rn '即将上线' src/spatialLab/ src/App.jsx
+   NO_COMING_SOON
+   ```
+
+6. **生产 `exam.db` 只读核对与服务健康检查**
+   ```text
+   $ python3 ... sqlite3.connect('file:/home/russellyuan/ExamSystem/data/exam.db?mode=ro', uri=True) + PRAGMA query_only=ON
+   COUNTS: {'questions': 8987, 'practice_sessions': 404, 'practice_answers': 5844, 'practice_drafts': 3847, 'mistakes': 1160, 'materials': 414}
+   MATCH_EXPECTED: True
+   DB_FILES_UNTOUCHED: True
+
+   $ curl http://127.0.0.1:5173/ && curl http://127.0.0.1:3001/api/health
+   5173_http:200
+   {"ok":true,"service":"exam-system-backend","time":"2026-12-17T13:28:32.283Z"}
+   3001_http:200
+   ```
+
+---
+
+### 风险 / 备注
+
+- **非阻塞代码备注**：[drawUnfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/drawUnfold.js#L81-L85) 中 `occlusion()` 的 `separate(cross(edge, eye))` 在 `edge ∥ eye`（即该面完全侧对视线、投影面积为 0）时 `axis` 为零向量会提前返回 `0` 并回退到面心深度排序；因零面积面不遮挡其他面，且两面均有投影面积时 `cross(edge, eye)` 恒非零，不影响正确性，后续维护若顺手可加 `axis.lengthSq() > 1e-12` 防御。
+- **对称图案出题说明**：[unfold.js](file:///home/russellyuan/ExamSystem/src/spatialLab/kernel/unfold.js) 的 `matchCubeView` 严格比较 `rotation`（0–3）；对于视觉旋转对称的图案（如 `dot` 任意转、`diagonal` 转 180°），[实现说明](file:///home/russellyuan/ExamSystem/docs/ops/2026-12-17-task5-spatial3d-unfold-impl-notes.md#L50) 已明确提示出题端需避开肉眼不可区分的旋转干扰项，属预期契约。
+- 本次审计严格保持只读，未修改代码、未构建/部署 `dist`、未写入 `exam.db`、未执行任何 git 写操作。
+
+VERDICT: PASS
