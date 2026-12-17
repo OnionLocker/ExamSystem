@@ -176,3 +176,10 @@ curl --noproxy '*' -fsS http://127.0.0.1:5173/api/health
 ```
 
 使用上文浏览器环境运行回滚版本的 `node scripts/e2e-spatial-section.mjs`，确认三视图与截面实验可用，立体拼合恢复为「即将上线」。回滚无需操作数据库或重启服务。若采用临时检出，恢复时执行 `git checkout main` 和 `npm run build`，再复查上述 HTTP 请求并运行两套 Task 4 浏览器脚本。
+
+## GitHub push 补记（盒子 gh）
+- 时间（Asia/Shanghai）：2026-12-17 21:09:08 +0800
+- 方式：盒子端从 gcp remote fast-forward merge 后，用 OnionLocker gh 凭据 push origin main
+- 结果：origin/main == HEAD == 02f1e90fbf08ba5931ce0a84183b9bb410e7e3e8
+- 无 force-push，无历史改写
+
