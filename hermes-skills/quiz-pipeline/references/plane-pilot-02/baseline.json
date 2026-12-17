@@ -1,0 +1,162 @@
+[
+  {
+    "id": "b1-q1",
+    "batch": "b1",
+    "sources": [
+      "GD24-47"
+    ],
+    "family": "计量",
+    "step": "穿格定值",
+    "layout": "序列"
+  },
+  {
+    "id": "b1-q2",
+    "batch": "b1",
+    "sources": [
+      "GD25-49"
+    ],
+    "family": "轨迹",
+    "step": "分圈匀速推末帧",
+    "layout": "序列"
+  },
+  {
+    "id": "b1-q3",
+    "batch": "b1",
+    "sources": [
+      "GD27-47"
+    ],
+    "family": "平移拼合",
+    "step": "对位拼图求整体",
+    "layout": "九宫格"
+  },
+  {
+    "id": "b1-q4",
+    "batch": "b1",
+    "sources": [
+      "GD25-48"
+    ],
+    "family": "变换叠合",
+    "step": "分别旋转叠合求结果",
+    "layout": "两行类比"
+  },
+  {
+    "id": "b2-q1",
+    "batch": "b2",
+    "sources": [
+      "GD27-47"
+    ],
+    "family": "平移拼合",
+    "step": "对位拼图求缺件",
+    "layout": "两行类比"
+  },
+  {
+    "id": "b2-q2",
+    "batch": "b2",
+    "sources": [
+      "GD25-48"
+    ],
+    "family": "变换叠合",
+    "step": "分别旋转叠合求结果",
+    "layout": "两行类比"
+  },
+  {
+    "id": "b2-q3",
+    "batch": "b2",
+    "sources": [
+      "GD25-49"
+    ],
+    "family": "轨迹",
+    "step": "分圈匀速推末帧",
+    "layout": "序列"
+  },
+  {
+    "id": "b2-q4",
+    "batch": "b2",
+    "sources": [
+      "GD24-47"
+    ],
+    "family": "计量",
+    "step": "穿格递增",
+    "layout": "序列"
+  },
+  {
+    "id": "b3-q1",
+    "batch": "b3",
+    "sources": [
+      "GD24-47"
+    ],
+    "family": "计量",
+    "step": "穿格交替",
+    "layout": "序列"
+  },
+  {
+    "id": "b3-q2",
+    "batch": "b3",
+    "sources": [
+      "GD27-47"
+    ],
+    "family": "平移拼合",
+    "step": "对位拼图求整体",
+    "layout": "九宫格"
+  },
+  {
+    "id": "b3-q3",
+    "batch": "b3",
+    "sources": [
+      "GD25-48"
+    ],
+    "family": "变换叠合",
+    "step": "旋转叠合逆推构件",
+    "layout": "两行类比"
+  },
+  {
+    "id": "b3-q4",
+    "batch": "b3",
+    "sources": [
+      "GD25-49"
+    ],
+    "family": "轨迹",
+    "step": "分圈匀速推末帧",
+    "layout": "序列"
+  },
+  {
+    "id": "b4-q1",
+    "batch": "b4",
+    "sources": [
+      "GD25-49"
+    ],
+    "family": "轨迹",
+    "step": "分圈匀速补中帧",
+    "layout": "序列"
+  },
+  {
+    "id": "b4-q2",
+    "batch": "b4",
+    "sources": [
+      "GD25-48"
+    ],
+    "family": "变换叠合",
+    "step": "分别旋转叠合求结果",
+    "layout": "九宫格"
+  },
+  {
+    "id": "b4-q3",
+    "batch": "b4",
+    "sources": [
+      "GD24-47"
+    ],
+    "family": "计量",
+    "step": "穿格相加",
+    "layout": "九宫格"
+  },
+  {
+    "id": "b4-q4",
+    "batch": "b4",
+    "sources": [
+      "GD27-47"
+    ],
+    "family": "平移拼合",
+    "step": "对位拼图求整体",
+    "layout": "两行类比"
+  }
+]

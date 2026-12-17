@@ -17,6 +17,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import db from '../server/db.js';
+import {
+  resolveCanonicalTag,
+  validateQuestionPrimaryTag,
+} from './validate-batch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -48,6 +52,19 @@ const JUDGE_OPTIONS = [
   { key: 'B', text: '错误', images: [] },
 ];
 
+function resolvedZhentiTags(q) {
+  const rawList = Array.isArray(q.tags) && q.tags.length
+    ? q.tags
+    : (q.knowledge_point ? [q.knowledge_point] : (Array.isArray(q.knowledge_points) ? q.knowledge_points : []));
+  const cleaned = rawList.map((t) => String(t ?? '').trim()).filter(Boolean);
+  if (!cleaned.length) return [];
+  const resolved = resolveCanonicalTag(cleaned[0]);
+  if (resolved && resolved.aliased) {
+    return [resolved.canonicalTag, ...cleaned.slice(1).filter((t) => t !== resolved.canonicalTag)];
+  }
+  return cleaned;
+}
+
 const normalizeQuestion = (q, j) => {
   const rawOpts = q.options && typeof q.options === 'object' ? q.options : {};
   const keys = Object.keys(rawOpts);
@@ -67,6 +84,8 @@ const normalizeQuestion = (q, j) => {
     ? `【原题含图，图片未随文本导入】${q.figure_note ? ` 图注：${q.figure_note}` : ''}`
     : null;
 
+  const normalizedTags = resolvedZhentiTags(q);
+
   return {
     external_id: `${batchIdOf(j)}-${q.number}`,
     category: q.module || '未分类',
@@ -79,7 +98,8 @@ const normalizeQuestion = (q, j) => {
     explanation,
     explanation_images: '[]',
     difficulty: 2,
-    tags: JSON.stringify(q.knowledge_points || []),
+    tags: JSON.stringify(normalizedTags),
+    raw_tags: normalizedTags,
     source: `${j.year} ${j.exam}·${j.paper}·第 ${q.number} 题`,
     year: j.year ?? null,
     region: regionOf(j),
@@ -128,6 +148,22 @@ function importPaper(file) {
   const broken = withAnswer.filter((q) => q.broken).length;
   const keep = withAnswer.filter((q) => !q.broken);
 
+  const tagErrors = [];
+  for (const q of keep) {
+    const check = validateQuestionPrimaryTag({
+      category: q.category,
+      sub_category: q.sub_category,
+      tags: q.raw_tags,
+    });
+    if (check.error) {
+      tagErrors.push(`${q.external_id}: ${check.error}`);
+    }
+  }
+  if (tagErrors.length) {
+    const preview = tagErrors.slice(0, 5).join('；');
+    throw new Error(`知识点标签校验未通过（共 ${tagErrors.length} 题）：${preview}`);
+  }
+
   const report = {
     batchId, title: j.title, materials: 0,
     questions: keep.length, figured, noAnswer, broken,
@@ -137,7 +173,7 @@ function importPaper(file) {
   const run = db.transaction(() => {
     // 资料分析材料缺表/图，不再入库
     for (const q of keep) {
-      const { material_ref: _ref, has_figure: _hf, broken: _bk, unusable: _u, ...row } = q;
+      const { material_ref: _ref, has_figure: _hf, broken: _bk, unusable: _u, raw_tags: _rt, ...row } = q;
       upsertQ.run({ ...row, material_id: null, batch_id: batchId });
     }
   });
@@ -162,6 +198,7 @@ let totalQ = 0;
 let totalM = 0;
 let totalFig = 0;
 let totalBroken = 0;
+let failedFiles = 0;
 const skipped = [];
 for (const f of files) {
   try {
@@ -187,8 +224,14 @@ for (const f of files) {
         (warn.length ? `   (${warn.join('，')})` : ''),
     );
   } catch (e) {
+    failedFiles++;
     console.error(`  ✗ ${path.basename(f)}: ${e.message}`);
   }
+}
+
+if (failedFiles > 0) {
+  console.error(`\n✗ ${failedFiles} 个文件校验或导入失败`);
+  process.exit(1);
 }
 
 console.log(

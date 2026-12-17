@@ -2318,8 +2318,17 @@ def parse_args() -> argparse.Namespace:
         parser.error('--resume 沿用冻结计划，不能同时修改考点、题量、难度或使用 DSH 入口')
     if sum(bool(x) for x in (args.dsh_import, args.dsh_claims, args.dsh_check)) > 1:
         parser.error('--dsh-import / --dsh-claims / --dsh-check 只能选一个')
-    # 2026-11-06 用户定：题库一律由 DSH 本人撰写，脚本只做校验、签发与入库。
-    # 服务器模型出题通道整体停用；确需临时恢复时显式设 QUIZ_LITE_ALLOW_MODEL=1。
+    # 只判一次并绑定分流结果。程序出图直接返回，绝不放行到服务器模型通道。
+    from figure_quiz import is_figure_request
+    try:
+        args.program_figures = not (args.resume or args.balance_verbal) and is_figure_request(args)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    if args.program_figures:
+        if any((args.plan_file, args.dsh_check, args.dsh_claims, args.dsh_import, args.dsh_kit, args.prior_plan)):
+            parser.error('程序图推不能混用文字题审核、导入或冻结计划参数')
+        return args
+    # 服务器模型出题通道整体停用。
     dsh_mode = bool(args.dsh_import or args.dsh_claims or args.dsh_check or args.plan_only or args.balance_verbal)
     if not dsh_mode and args.resume is None and os.environ.get('QUIZ_LITE_ALLOW_MODEL') != '1':
         parser.error('外部模型出题已停用：题目由 DSH 撰写后走 --dsh-check / --dsh-import；'
@@ -2351,11 +2360,8 @@ def main() -> int:
             balance_answer_letters(questions, locked=set(), seed=str(args.batch_id))
             print(json.dumps(payload, ensure_ascii=False))
             return 0
-        # 带图题型（图形推理、空间类、科学推理）由程序出图：转给 figure_quiz，参数原样沿用
-        from figure_quiz import is_figure_request, run as run_figure
-        if is_figure_request(args):
-            if args.prior_plan:
-                raise ValueError('--prior-plan 仅支持言语和文字逻辑蓝图')
+        if args.program_figures:
+            from figure_quiz import run as run_figure
             return run_figure(args)
         today = local_today()
         if args.resume:

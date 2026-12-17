@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import db from '../server/db.js'; // 自动跑 schema / migration
-import { validateBatch } from './validate-batch.mjs';
+import { resolveCanonicalTag, validateBatch } from './validate-batch.mjs';
 import {
   DAILY_SLUG,
   moduleFromBatchId,
@@ -64,13 +64,21 @@ function resolvedTags(q) {
   const tags = Array.isArray(q.tags)
     ? q.tags.map((tag) => String(tag).trim()).filter(Boolean)
     : [];
-  if (tags.length) return tags;
-  const fallback = String(q.knowledge_point || '').trim();
-  if (fallback) return [fallback];
-  const points = Array.isArray(q.knowledge_points)
-    ? q.knowledge_points.map((tag) => String(tag).trim()).filter(Boolean)
-    : [];
-  return points;
+  const base = tags.length
+    ? tags
+    : (() => {
+        const fallback = String(q.knowledge_point || '').trim();
+        if (fallback) return [fallback];
+        return Array.isArray(q.knowledge_points)
+          ? q.knowledge_points.map((tag) => String(tag).trim()).filter(Boolean)
+          : [];
+      })();
+  if (!base.length) return base;
+  const resolved = resolveCanonicalTag(base[0]);
+  if (resolved && resolved.aliased) {
+    return [resolved.canonicalTag, ...base.slice(1).filter((t) => t !== resolved.canonicalTag)];
+  }
+  return base;
 }
 
 function verifyGenerationContexts(manifest, questions) {

@@ -197,6 +197,30 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
     nextQuestion();
   };
 
+  const submitChoice = (choiceNum) => {
+    if (feedback || !question || raceDone) return;
+    const timeMs = now - qStartedAt;
+    const isCorrect = judge(question, String(choiceNum));
+    const nextStats = {
+      ...stats,
+      correct: stats.correct + (isCorrect ? 1 : 0),
+      wrong: stats.wrong + (isCorrect ? 0 : 1),
+      totalMs: stats.totalMs + timeMs,
+      timeSegments: [...(stats.timeSegments || []), [qStartedAt, now]],
+      bestMs: isCorrect
+        ? stats.bestMs == null
+          ? timeMs
+          : Math.min(stats.bestMs, timeMs)
+        : stats.bestMs,
+    };
+    setStats(nextStats);
+    const ansLabel =
+      typeof question.displayAnswer === 'function'
+        ? question.displayAnswer(question.answer)
+        : question.answer;
+    scheduleAdvance({ ok: isCorrect, skipped: false, chosenIdx: choiceNum, answer: ansLabel }, nextStats);
+  };
+
   const submit = () => {
     if (feedback || !question || raceDone) return;
     if (input === '' || input === '-' || input === '.' || input === '/' || input === ':') return;
@@ -407,6 +431,21 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
         }
         return;
       }
+      const isChoiceQ = Array.isArray(question?.choices) && question.choices.length > 0;
+      if (isChoiceQ) {
+        const lower = e.key.toLowerCase();
+        if (e.key >= '1' && e.key <= '4') {
+          e.preventDefault();
+          submitChoice(Number(e.key));
+        } else if (lower === 'a' || lower === 'b' || lower === 'c' || lower === 'd') {
+          e.preventDefault();
+          submitChoice(lower.charCodeAt(0) - 96);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          skip();
+        }
+        return;
+      }
       if (e.key >= '0' && e.key <= '9') appendChar(e.key);
       else if (e.key === '.') appendChar('.');
       else if (e.key === '-' && input === '') appendChar('-');
@@ -500,8 +539,8 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
         card: 'bg-white/[0.04] border border-white/10 backdrop-blur',
         prompt: 'text-white',
         hint: 'text-white/35',
-        accent: 'text-[#6b5428]',
-        answer: 'text-[#6b5428]',
+        accent: 'text-[#ebd29a]',
+        answer: 'text-[#f0cf85]',
         inputBg: 'bg-black/30 border border-white/5',
         fbOk: 'bg-emerald-500/15 ring-1 ring-emerald-400/60',
         fbWrong: 'bg-[#ff6b6b]/15 ring-1 ring-[#ff6b6b]/60',
@@ -605,56 +644,93 @@ const PopupPractice = ({ catId: pCat, subId: pSub, mode: pMode, embedded = false
           className={`w-full rounded-2xl px-5 py-4 ${theme.card} shadow-sm transition-colors`}
         >
           <div
-            className={`text-center py-3 transition-all ${blurred ? 'blur-md' : ''}`}
+            className={`text-center py-2 transition-all ${blurred ? 'blur-md' : ''}`}
           >
             <p
-              className={`text-[28px] font-black tracking-tight break-words leading-tight ${theme.prompt}`}
+              className={`${
+                Array.isArray(question.choices)
+                  ? question.prompt.length > 34
+                    ? 'text-sm text-left leading-snug'
+                    : 'text-lg leading-snug'
+                  : 'text-[28px] leading-tight'
+              } font-black tracking-tight break-words ${theme.prompt}`}
             >
               {question.prompt}
             </p>
           </div>
 
-          {/* 输入/反馈区 */}
-          <div
-            className={`mt-2 rounded-xl h-14 flex items-center justify-center px-4 transition-all ${fbCls}`}
-          >
-            <div className="flex items-center justify-center space-x-3 min-w-0">
-              {feedback && (
-                <span
-                  className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
-                    feedback.ok
-                      ? 'bg-emerald-500 text-white'
-                      : feedback.skipped
-                        ? 'bg-slate-400 text-white'
-                        : 'bg-[#ff6b6b] text-white'
-                  }`}
-                  style={{ animation: 'pop 180ms ease-out' }}
-                >
-                  {feedback.ok ? (
-                    <Check size={16} strokeWidth={3.5} />
-                  ) : (
-                    <X size={16} strokeWidth={3.5} />
-                  )}
-                </span>
-              )}
-              <p className="text-2xl font-black tracking-tight truncate">
-                {feedback && !feedback.ok ? (
-                  <>
-                    {!feedback.skipped && (
-                      <span className={`mr-2 line-through ${theme.strike}`}>{input}</span>
-                    )}
-                    <span className={theme.answer}>{feedback.answer}</span>
-                  </>
-                ) : input === '' ? (
-                  <span className={`text-sm font-bold ${theme.hint}`}>
-                    {stealth ? '输入后回车' : '输入答案 · Enter'}
-                  </span>
-                ) : (
-                  <span className={`tabular-nums ${theme.prompt}`}>{input}</span>
-                )}
-              </p>
+          {/* 四选一按钮区 OR 输入/反馈区 */}
+          {Array.isArray(question.choices) && question.choices.length > 0 ? (
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              {question.choices.map((opt, idx) => {
+                const num = idx + 1;
+                const letter = ['A', 'B', 'C', 'D'][idx];
+                const isRight = Number(question.answer) === num;
+                const isPicked = feedback?.chosenIdx === num;
+                let btnCls = stealth
+                  ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-400'
+                  : 'border-white/15 bg-white/[0.06] text-white hover:border-[#ebd29a]';
+                if (feedback) {
+                  if (isRight) btnCls = 'border-emerald-400 bg-emerald-500/25 text-emerald-100';
+                  else if (isPicked && !feedback.ok) btnCls = 'border-[#ff6b6b] bg-[#ff6b6b]/25 text-white';
+                  else btnCls = 'border-white/5 bg-white/[0.02] opacity-40';
+                }
+                return (
+                  <button
+                    key={letter}
+                    type="button"
+                    disabled={Boolean(feedback)}
+                    onClick={() => submitChoice(num)}
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-bold transition-all ${btnCls}`}
+                  >
+                    <span className="font-black opacity-75 shrink-0">{letter}.</span>
+                    <span className="truncate">{opt}</span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          ) : (
+            <div
+              className={`mt-2 rounded-xl h-14 flex items-center justify-center px-4 transition-all ${fbCls}`}
+            >
+              <div className="flex items-center justify-center space-x-3 min-w-0">
+                {feedback && (
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
+                      feedback.ok
+                        ? 'bg-emerald-500 text-white'
+                        : feedback.skipped
+                          ? 'bg-slate-400 text-white'
+                          : 'bg-[#ff6b6b] text-white'
+                    }`}
+                    style={{ animation: 'pop 180ms ease-out' }}
+                  >
+                    {feedback.ok ? (
+                      <Check size={16} strokeWidth={3.5} />
+                    ) : (
+                      <X size={16} strokeWidth={3.5} />
+                    )}
+                  </span>
+                )}
+                <p className="text-2xl font-black tracking-tight truncate">
+                  {feedback && !feedback.ok ? (
+                    <>
+                      {!feedback.skipped && (
+                        <span className={`mr-2 line-through ${theme.strike}`}>{input}</span>
+                      )}
+                      <span className={theme.answer}>{feedback.answer}</span>
+                    </>
+                  ) : input === '' ? (
+                    <span className={`text-sm font-bold ${theme.hint}`}>
+                      {stealth ? '输入后回车' : '输入答案 · Enter'}
+                    </span>
+                  ) : (
+                    <span className={`tabular-nums ${theme.prompt}`}>{input}</span>
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

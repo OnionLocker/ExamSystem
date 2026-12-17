@@ -35,4 +35,6 @@
 - 本地广东真题 JSON 库：`/home/ubuntu/ExamSystem/data/zhenti/*.json`
 
 ### 路径四：网页「录屏上传」做题视频
-- 视频存放目录：`/home/ubuntu/ExamSystem/data/exam-videos/`（文件名为 `YYYYMMDD-HHMMSS_<备注或原名>.<ext>`，未指定具体文件时按修改时间取最新视频）
+- 视频存放目录：`/home/ubuntu/ExamSystem/data/exam-videos/`（文件名为 `YYYYMMDD-HHMMSS_<备注或原名>.<ext>`，未指定具体文件时按修改时间取最新视频）。
+- 读取前预处理瘦身（大文件/高帧率原片适用）：先用 `ffprobe` 查看大小、分辨率与帧率；若体积偏大（如超过 30–50 MB 或 30/60 fps），先用 `ffmpeg` 生成轻量副本再读取，**禁止覆盖或删除原文件**（输出到 `/tmp/` 并在分析后清理，避免污染 `data/exam-videos/`）。
+- 瘦身原则：**保时间轴、保文字清晰、只降冗余帧**——不加速播放（保证停留、卡顿与切题秒数真实可核），优先降帧率至 `1～2 fps`、保持原分辨率或仅轻微缩放并做轻度 H.264 压缩（如 `-vf fps=2 -c:v libx264 -crf 28`，无口述讲解时可 `-an`），严禁压糊题目数字、小数点与手写笔迹；超长整卷录屏可按篇/时间分段读取，复盘教学口径直接复用 `practice-review.md` 与对应模块教材。

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -11,10 +13,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import figure_quiz  # noqa: E402
+import quiz_lite  # noqa: E402
 from generation_gate import verify  # noqa: E402
 
 
@@ -26,6 +30,66 @@ def args_for(**kw):
 
 
 class FigurePipelineTest(unittest.TestCase):
+    def invoke(self, *flags):
+        out = io.StringIO()
+        argv = ["quiz_lite.py", "--batch-id", "20261216_test_figure_cli",
+                "--db", str(self.tmp / "cli.db"), "--output-dir", str(self.tmp / "cli"), *flags]
+        with patch.dict(os.environ, {"QUIZ_LITE_ALLOW_MODEL": "0"}), patch.object(sys, "argv", argv), \
+                patch.object(quiz_lite, "call", side_effect=AssertionError("不可调用模型")) as model, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = quiz_lite.main()
+            except SystemExit as exc:
+                code = exc.code
+            model.assert_not_called()
+        return code, out.getvalue()
+
+    def test_shared_entry_generates_and_verifies_without_model(self):
+        blueprint = {"slots": [{"tag": "判断推理-图形推理-黑白块类", "count": 1}]}
+        code, output = self.invoke("--module", "判断推理", "--blueprint", json.dumps(blueprint), "--no-import")
+        self.assertEqual(code, 0, output)
+        result = json.loads(output)
+        self.assertEqual(result["pipeline"], "figure_quiz")
+        self.assertEqual(result["imported"], 0)
+        self.assertTrue(verify(Path(result["batch_dir"]))["ok"])
+
+    def test_unavailable_requests_never_generate_or_downgrade(self):
+        tag = "判断推理-图形推理-空间类-三视图"
+        for flags, error in [
+            (["--tag", tag, "--variant", "最少方块"], "不能兑现"),
+            (["--tag", tag + "-双色反推"], "请用真题"),
+            (["--tag", tag, "--dsh-check", "ignored.json"], "不能混用"),
+            (["--tag", "科学推理-电学-串并联"], "科学推理仅使用真题"),
+            (["--module", "科学推理", "--plan-only"], "科学推理仅使用真题"),
+            (["--tag", "判断推理-逻辑判断-翻译推理"], "外部模型出题已停用"),
+            (["--blueprint", json.dumps([{"tag": tag, "count": 1, "kaofa_variant": "new"}])], "额外考法"),
+            (["--blueprint", json.dumps([{"tag": tag, "count": 1}]), "--difficulty", "hard"], "hard 已停用"),
+            (["--blueprint", json.dumps([{"tag": tag, "count": 1}, {"tag": "数量关系", "count": 1}])], "分两批"),
+        ]:
+            with self.subTest(flags=flags):
+                code, output = self.invoke(*flags)
+                self.assertNotEqual(code, 0)
+                self.assertIn(error, output)
+
+    def test_plan_all_families_and_keep_global_tier(self):
+        blueprint = [{"tag": figure_quiz.FIGURE_ROOT, "count": 12}]
+        code, output = self.invoke("--blueprint", json.dumps(blueprint), "--difficulty", "easy", "--plan-only")
+        self.assertEqual(code, 0, output)
+        slots = json.loads(output)["slots"]
+        self.assertEqual({s["family"] for s in slots}, {f["family"] for f in figure_quiz.list_families()})
+        self.assertTrue(all(s["difficulty"] == "easy" for s in slots))
+
+    def test_routing_keeps_original_blueprint_and_requires_matching_total(self):
+        path = self.tmp / "fig.json"
+        slot = {"tag": "判断推理-图形推理-位置规律", "count": 1}
+        path.write_text(json.dumps({"slots": [slot]}), encoding="utf-8")
+        args = args_for(blueprint="@" + str(path))
+        self.assertTrue(figure_quiz.is_figure_request(args))
+        path.write_text(json.dumps({"slots": [slot], "count": 2}), encoding="utf-8")
+        self.assertEqual(figure_quiz.plan(args)[1][0]["family"], "position")
+        with self.assertRaisesRegex(ValueError, "总题量"):
+            figure_quiz.plan(args_for(blueprint="@" + str(path)))
+
     def test_default_and_auto_plans_use_mid(self):
         for tier in (None, 'auto', 'mid'):
             _, slots = figure_quiz.plan(args_for(tag='判断推理-图形推理-空间类', count=4, difficulty=tier))
@@ -42,7 +106,10 @@ class FigurePipelineTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="figure-pipeline-"))
-        cls.db = Path(os.environ.get("EXAM_DB") or cls.tmp / "exam.db")
+        cls.db = cls.tmp / "exam.db"
+        env = patch.dict(os.environ, {"EXAM_DB": str(cls.db)})
+        env.start()
+        cls.addClassCleanup(env.stop)
         args = args_for(tag="判断推理-图形推理-空间类", count=4, batch_id="20261015_test_空间_01",
                         output_dir=cls.tmp / "out", db=cls.db)
         code = figure_quiz.run(args)

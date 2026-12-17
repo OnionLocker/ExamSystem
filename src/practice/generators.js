@@ -217,13 +217,10 @@ export const generators = {
     };
   },
   div5by3: () => {
-    const b = rand(100, 999);
-    const q = rand(10, 99);
+    const b = rand(150, 999);
+    const minQ = Math.max(11, Math.ceil(10000 / b));
+    const q = rand(minQ, 99);
     const a = q * b;
-    if (a < 10000) {
-      const factor = Math.ceil(10000 / a);
-      return withTol({ prompt: `${a * factor} ÷ ${b * factor} =`, answer: q });
-    }
     return withTol({ prompt: `${a} ÷ ${b} =`, answer: q });
   },
 
@@ -309,17 +306,21 @@ export const generators = {
       tolerance: 0.3,
     };
   },
-  // 百化分估算：给任意 % 数（不在表里），估算到最近的整数分母
+  // 百化分估算：覆盖省考高频非标准百分数（4.2% ~ 38%），填最接近整数分母并给偏大/偏小提示
   pctToFracEst: () => {
-    // 取单位分数百分比再加 ±2% 扰动；答案必须按扰动后的 pct 重算，
-    // 不能仍用种子分母（否则会像 9.2% 误标成 12，正确应为 11）
-    const f = pick(FRAC_TABLE.filter((x) => x.num === 1));
-    const noise = rand(-20, 20) / 10; // ±2%
-    const pct = Math.max(0.1, round1(f.pct + noise));
-    const den = Math.max(2, Math.round(100 / pct));
+    const seeds = [4.5, 5.2, 5.8, 6.4, 7.3, 8.1, 8.8, 9.5, 9.8, 10.6, 11.4, 12.1, 13.6, 14.8, 15.6, 17.5, 18.8, 21.3, 23.5, 26.8, 31.2, 36.4];
+    const base = pick(seeds);
+    const noise = rand(-4, 4) / 10;
+    const pct = Math.max(4.1, round1(base + noise));
+    const exactDen = 100 / pct;
+    const den = Math.max(2, Math.round(exactDen));
+    const stdPct = round1(100 / den);
+    const dir = pct > stdPct ? '略大于' : pct < stdPct ? '略小于' : '等于';
     return {
       prompt: `${pct}% ≈ 1/?（填最接近的整数分母）`,
       answer: den,
+      displayAnswer: () => `1/${den}（精确分母 ${exactDen.toFixed(1)}，${pct}% ${dir} ${stdPct}%）`,
+      explain: `1/${den} ≈ ${stdPct}%，本题 ${pct}% ${dir} 1/${den}，套算增长量时按方向微调即可`,
     };
   },
   // 常见平方数：11~29（与对照表一致）
@@ -1219,7 +1220,731 @@ export const generators = {
 
   // 百化分双向互译（百分数 → 分数 & 分数 → 百分数 随机混合）
   baihuafenMix: () => (Math.random() < 0.5 ? generators.pctToFrac() : generators.fracToPct()),
+
+  // ======================================================================
+  // 广东省考资料分析实战四选项专项（2026 升级版）
+  // 统一返回 { prompt, choices: [4], answer: 1..4, displayAnswer, explain, badge }
+  // ======================================================================
+
+  // 1. 审题防呆闪电判：多几倍减1 / 降幅扩大收窄反推 / 双分母骨架 / 累计与跨年口径 / 量级与术语
+  trapGuard: () => {
+    const mode = pick(['multiMinus1', 'reverseRate', 'doubleDen', 'periodCaliber', 'unitTerm']);
+
+    if (mode === 'multiMinus1') {
+      const k = pick([1.8, 2.2, 2.5, 2.8, 3.3, 3.5, 4.2, 4.6]);
+      const b = rand(140, 680);
+      const a = Math.round(b * k);
+      const askMore = Math.random() < 0.72; // 重点抽打“多/增长几倍”
+      const askPhrase = askMore ? pick(['比乙多约多少倍', '比乙增长了约多少倍']) : '约是乙的多少倍';
+      const ansVal = askMore ? round1(k - 1) : k;
+      const candSet = new Set([ansVal, askMore ? k : round1(k - 1)]);
+      const extras = [round1(k + 0.6), round1(k - 0.5), round1(k + 1), round1(k - 1.4), round1(k + 0.4)];
+      for (const v of extras) {
+        if (candSet.size >= 4) break;
+        if (v > 0.2 && !candSet.has(v)) candSet.add(v);
+      }
+      const sorted = [...candSet].sort((x, y) => x - y);
+      const choices = sorted.map((v) => `${v.toFixed(1)} 倍`);
+      const correctText = `${ansVal.toFixed(1)} 倍`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 倍数陷阱',
+        prompt: `已知甲为 ${a}，乙为 ${b}，则甲${askPhrase}？`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: askMore
+          ? `现期倍数 ${a} ÷ ${b} ≈ ${k.toFixed(1)} 倍；问“多/增长几倍”必须减 1 → ${k.toFixed(1)} − 1 = ${ansVal.toFixed(1)} 倍`
+          : `问“是几倍”直接相除不减 1：${a} ÷ ${b} ≈ ${k.toFixed(1)} 倍`,
+      });
+    }
+
+    if (mode === 'reverseRate') {
+      const sub = pick(['dropNarrow', 'dropWiden', 'riseUp', 'riseDown']);
+      const cur = round1(rand(65, 240) / 10); // 6.5% ~ 24.0%
+      const delta = round1(rand(12, Math.min(48, Math.floor((cur - 2) * 10))) / 10);
+      const sumVal = round1(cur + delta);
+      const diffVal = round1(cur - delta);
+      if (sub === 'dropNarrow') {
+        const correctText = `下降 ${sumVal.toFixed(1)}%`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 降幅反推',
+          prompt: `前三季度某行业营收同比下降 ${cur.toFixed(1)}%，降幅较上半年收窄 ${delta.toFixed(1)} 个百分点，则上半年同比变化为？`,
+          choices: [`下降 ${diffVal.toFixed(1)}%`, `下降 ${sumVal.toFixed(1)}%`, `增长 ${diffVal.toFixed(1)}%`, `增长 ${sumVal.toFixed(1)}%`],
+          correctText,
+          keepOrder: true,
+          explain: `降幅收窄 = 现在降得比原来少 → 原来降得更多 → 做加法：${cur.toFixed(1)}% + ${delta.toFixed(1)}% = 下降 ${sumVal.toFixed(1)}%`,
+        });
+      }
+      if (sub === 'dropWiden') {
+        const correctText = `下降 ${diffVal.toFixed(1)}%`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 降幅反推',
+          prompt: `前三季度某地区工业增加值同比下降 ${cur.toFixed(1)}%，降幅较上半年扩大 ${delta.toFixed(1)} 个百分点，则上半年同比变化为？`,
+          choices: [`下降 ${diffVal.toFixed(1)}%`, `下降 ${sumVal.toFixed(1)}%`, `增长 ${diffVal.toFixed(1)}%`, `增长 ${sumVal.toFixed(1)}%`],
+          correctText,
+          keepOrder: true,
+          explain: `降幅扩大 = 现在降得比原来多 → 原来降得更少 → 做减法：${cur.toFixed(1)}% − ${delta.toFixed(1)}% = 下降 ${diffVal.toFixed(1)}%`,
+        });
+      }
+      if (sub === 'riseUp') {
+        const correctText = `增长 ${diffVal.toFixed(1)}%`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 增速反推',
+          prompt: `2024年前三季度某市出口同比增长 ${cur.toFixed(1)}%，增速较上半年提高 ${delta.toFixed(1)} 个百分点，则上半年同比增速为？`,
+          choices: [`增长 ${diffVal.toFixed(1)}%`, `增长 ${sumVal.toFixed(1)}%`, `下降 ${diffVal.toFixed(1)}%`, `下降 ${sumVal.toFixed(1)}%`],
+          correctText,
+          keepOrder: true,
+          explain: `增速提高 = 现在涨得更快 → 原来涨得更慢 → 做减法：${cur.toFixed(1)}% − ${delta.toFixed(1)}% = 增长 ${diffVal.toFixed(1)}%`,
+        });
+      }
+      const correctText = `增长 ${sumVal.toFixed(1)}%`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 增速反推',
+        prompt: `2024年前三季度某省投资同比增长 ${cur.toFixed(1)}%，增速较上半年回落 ${delta.toFixed(1)} 个百分点，则上半年同比增速为？`,
+        choices: [`增长 ${diffVal.toFixed(1)}%`, `增长 ${sumVal.toFixed(1)}%`, `下降 ${diffVal.toFixed(1)}%`, `下降 ${sumVal.toFixed(1)}%`],
+        correctText,
+        keepOrder: true,
+        explain: `增速回落 = 现在涨得比原来慢 → 原来涨得更快 → 做加法：${cur.toFixed(1)}% + ${delta.toFixed(1)}% = 增长 ${sumVal.toFixed(1)}%`,
+      });
+    }
+
+    if (mode === 'doubleDen') {
+      const scenes = [
+        { span: '前三季度', spanN: 3, spanUnit: '季度', group: '4 个省市', groupN: 4, item: '每省市每季度' },
+        { span: '上半年', spanN: 6, spanUnit: '个月', group: '5 个园区', groupN: 5, item: '每园区每月' },
+        { span: '全年', spanN: 12, spanUnit: '个月', group: '3 个地市', groupN: 3, item: '每地市每月' },
+        { span: '一季度', spanN: 3, spanUnit: '个月', group: '8 家企业', groupN: 8, item: '每家企业每月' },
+        { span: '上半年', spanN: 2, spanUnit: '季度', group: '6 个县区', groupN: 6, item: '每县区每季度' },
+      ];
+      const sc = pick(scenes);
+      const val = rand(1800, 7600);
+      const r = round1(rand(60, 180) / 10);
+      const askBase = Math.random() < 0.7;
+      const prod = sc.spanN * sc.groupN;
+      if (askBase) {
+        const correctText = `${val} ÷ (1 + ${r}%) ÷ (${sc.groupN} × ${sc.spanN})`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 双分母骨架',
+          prompt: `2024年${sc.span}，某区域 ${sc.group} 合计营收 ${val} 亿元（同比增长 ${r}%）。求 2023 年${sc.span}平均${sc.item}营收，正确列式骨架是？`,
+          choices: [
+            correctText,
+            `${val} ÷ (1 + ${r}%) ÷ ${sc.groupN}`,
+            `${val} ÷ (1 + ${r}%) ÷ ${sc.spanN}`,
+            `${val} ÷ (${sc.groupN} × ${sc.spanN})`,
+          ],
+          correctText,
+          explain: `两个“每”必须锁死双分母 ÷ (${sc.groupN} × ${sc.spanN}) = ÷ ${prod}，且问上年须同步除 (1 + ${r}%)`,
+        });
+      }
+      const correctText = `${val} ÷ (${sc.groupN} × ${sc.spanN})`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 双分母骨架',
+        prompt: `2024年${sc.span}，某区域 ${sc.group} 合计营收 ${val} 亿元（同比增长 ${r}%）。求 2024 年${sc.span}平均${sc.item}营收，正确列式骨架是？`,
+        choices: [
+          correctText,
+          `${val} ÷ ${sc.groupN}`,
+          `${val} ÷ ${sc.spanN}`,
+          `${val} ÷ (1 + ${r}%) ÷ (${sc.groupN} × ${sc.spanN})`,
+        ],
+        correctText,
+        explain: `问当年现期不用除 (1+r)，但两个“每”缺一不可，分母必须是 ${sc.groupN} × ${sc.spanN} = ${prod}`,
+      });
+    }
+
+    if (mode === 'periodCaliber') {
+      const sub = pick(['monthFromYtd', 'gapBase', 'stockToNew']);
+      if (sub === 'monthFromYtd') {
+        const m10 = rand(2100, 4800);
+        const add = rand(220, 680);
+        const m11 = m10 + add;
+        const correctText = `${m11} − ${m10} = ${add}`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 累计与当月',
+          prompt: `已知 1—11 月累计产值 ${m11} 亿元，1—10 月累计产值 ${m10} 亿元，则 11 月当月产值列式应为？`,
+          choices: [correctText, `${m11} ÷ 11`, `(${m11} − ${m10}) ÷ 11`, `${m10} ÷ 10`],
+          correctText,
+          explain: `当月值 = 本月累计 − 上月累计，绝不能拿累计值直接除以月份数`,
+        });
+      }
+      if (sub === 'gapBase') {
+        const val = rand(3200, 8900);
+        const r1 = round1(rand(50, 180) / 10);
+        const r2 = round1(rand(50, 180) / 10);
+        const correctText = `${val} ÷ (1 + ${r1}% + ${r2}% + ${r1}%×${r2}%)`;
+        return makeChoiceQ({
+          badge: '审题防呆 · 隔年基期',
+          prompt: `2024年某指标为 ${val} 亿元，2024 年同比增 ${r1}%，2023 年同比增 ${r2}%，求 2022 年该指标最省心的列式是？`,
+          choices: [
+            correctText,
+            `${val} ÷ (1 + ${r1}% + ${r2}%)`,
+            `${val} ÷ (1 + ${r1}%)`,
+            `${val} × (1 − ${r1}% − ${r2}%)`,
+          ],
+          correctText,
+          explain: `先合成隔年增速 R = r1 + r2 + r1×r2，再做一次基期除法；漏掉 r1×r2 是常见陷阱`,
+        });
+      }
+      const prev = rand(80, 180);
+      const add = rand(18, 55);
+      const cur = prev + add;
+      const correctText = `${cur} − ${prev} = ${add} 万个`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 存量与增量',
+        prompt: `截至 2024 年末累计建成充电桩 ${cur} 万个，截至 2023 年末累计建成 ${prev} 万个，则 2024 年当年新建多少？`,
+        choices: [correctText, `${cur} 万个`, `${cur} ÷ 12 万个`, `${cur} + ${prev} 万个`],
+        correctText,
+        explain: `“截至某年末累计建成”是时点存量，当年新建量 = 年末存量 − 上年末存量`,
+      });
+    }
+
+    // mode === 'unitTerm'
+    const sub = pick(['surplusBase', 'yiDivWan', 'pctVsPp']);
+    if (sub === 'surplusBase') {
+      const cur = rand(12000, 32000);
+      const drop = rand(2100, 6800);
+      const correctText = `${cur} + ${drop} = ${cur + drop} 亿元`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 增减方向',
+        prompt: `2024年贸易顺差 ${cur} 亿元，比上年减少 ${drop} 亿元，则 2023 年贸易顺差为？`,
+        choices: [correctText, `${cur} − ${drop} = ${cur - drop} 亿元`, `${cur} ÷ (1 − ${round1((drop / cur) * 100)}%)`, `${drop} 亿元`],
+        correctText,
+        explain: `现期比上年“减少”了 ${drop}，说明上年基期更大 → 基期 = 现期 + 减少量`,
+      });
+    }
+    if (sub === 'yiDivWan') {
+      const unitVal = rand(11, 48) * 1000 + rand(1, 9) * 100; // e.g. 12900 元/人
+      const popWan = round1(rand(350, 960) / 10); // 35.0 ~ 96.0 万人
+      const totYi = round1((unitVal * popWan) / 10000); // 亿元
+      const exact = Math.round((totYi * 10000) / popWan);
+      const exactStr = `${exact} 元/人`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 亿万量级',
+        prompt: `某市总营收 ${totYi} 亿元，从业人员 ${popWan} 万人，则人均营收的正确量级约是？`,
+        choices: [
+          `${Math.round(exact / 100)} 元/人`,
+          `${Math.round(exact / 10)} 元/人`,
+          exactStr,
+          `${exact * 10} 元/人`,
+        ],
+        correctText: exactStr,
+        keepOrder: true,
+        explain: `1 亿 ÷ 1 万 = 1 万元，${totYi} ÷ ${popWan} ≈ ${(totYi / popWan).toFixed(2)} 万元/人 ≈ ${exact} 元/人`,
+      });
+    }
+    const a = pick([8, 10, 12, 16, 20, 25]);
+    const step = pick([2, 4, 5]);
+    const b = a + step;
+    const askPp = Math.random() < 0.5;
+    const relPct = round1((step / a) * 100);
+    if (askPp) {
+      const correctText = `上升 ${step} 个百分点`;
+      return makeChoiceQ({
+        badge: '审题防呆 · 百分点',
+        prompt: `某项比重由 ${a}% 上升至 ${b}%，表述正确的是？`,
+        choices: [correctText, `上升 ${relPct}%`, `上升 ${step}%`, `上升 ${relPct} 个百分点`],
+        correctText,
+        explain: `两个百分数直接做差得到的是“百分点”（${b} − ${a} = ${step} 个百分点），不是百分比`,
+      });
+    }
+    const correctText = `${relPct}%`;
+    const cand = new Set([relPct, step, round1((step / b) * 100), b, round1(relPct + 10), round1(relPct / 2)]);
+    const pctOpts = [...cand].slice(0, 4).sort((x, y) => x - y).map((v) => `${v}%`);
+    return makeChoiceQ({
+      badge: '审题防呆 · 相对涨幅',
+      prompt: `某项率从 ${a}% 升到 ${b}%，其相对涨幅（增长率）是？`,
+      choices: pctOpts,
+      correctText,
+      keepOrder: true,
+      explain: `相对涨幅 = (${b} − ${a}) ÷ ${a} = ${step} ÷ ${a} = ${relPct}%，注意分母是基期 ${a}`,
+    });
+  },
+
+  // 2. 秒杀定性综合（统一四选项结构：两期比重差 + 混合增速线段 + 增量比重）
+  qualitativeKill: () => {
+    const mode = pick(['twoPeriod', 'mixSide', 'mixBias', 'growthShare']);
+
+    if (mode === 'twoPeriod') {
+      const a = round1(rand(25, 360) / 10);
+      let b = round1(rand(25, 360) / 10);
+      if (Math.abs(a - b) < 1.2) b = round1(a + pick([2.4, -2.4, 3.8, -3.8]));
+      const gap = round1(Math.abs(a - b));
+      const rise = a > b;
+      const correctText = rise ? `上升，且差值 < ${gap} 个百分点` : `下降，且差值 < ${gap} 个百分点`;
+      return makeChoiceQ({
+        badge: '定性秒杀 · 两期比重差',
+        prompt: `部分增速 a = ${a}%，整体增速 b = ${b}%，两期比重差（现期 − 基期）如何判定？`,
+        choices: [
+          `上升，且差值 < ${gap} 个百分点`,
+          `上升，且差值 ≥ ${gap} 个百分点`,
+          `下降，且差值 < ${gap} 个百分点`,
+          `下降，且差值 ≥ ${gap} 个百分点`,
+        ],
+        correctText,
+        explain: `升降只看 a 与 b：a ${rise ? '>' : '<'} b 故比重${rise ? '上升' : '下降'}；且 |差值| 必小于 |a − b| = ${gap} 个百分点`,
+      });
+    }
+
+    if (mode === 'mixSide') {
+      const total = rand(240, 860) * 10;
+      const shareA = rand(28, 72);
+      const amtA = Math.round((total * shareA) / 100);
+      const r = round1(rand(30, 220) / 10);
+      const delta = round1(pick([2.2, 3.5, 4.8, 6.2, 8.4]) * pick([1, -1]));
+      const a = round1(Math.max(0.8, r + delta));
+      const bMore = a < r;
+      const amtB = total - amtA;
+      const bApprox = round1((r * total - a * amtA) / amtB);
+      const correctText = bMore ? `大于 ${r}%` : `小于 ${r}%`;
+      return makeChoiceQ({
+        badge: '定性秒杀 · 混合增速',
+        prompt: `总量 ${total}（增速 ${r}%），由 A、B 两部分组成，其中 A = ${amtA}（增速 ${a}%），则 B 的增速一定？`,
+        choices: [`大于 ${r}%`, `小于 ${r}%`, `等于 ${r}%`, `介于 ${Math.min(a, r)}% 与 ${Math.max(a, r)}% 之间`],
+        correctText,
+        explain: `混合居中原则：A 增速（${a}%）在整体（${r}%）${a > r ? '上方' : '下方'}，则 B 必在另一侧（实算约 ${bApprox}%）`,
+      });
+    }
+
+    if (mode === 'mixBias') {
+      const r1 = round1(rand(40, 120) / 10);
+      const r2 = round1(r1 + pick([6, 8, 10, 12]));
+      const mid = round1((r1 + r2) / 2);
+      const bigFirst = Math.random() < 0.5;
+      const baseA = bigFirst ? rand(550, 900) : rand(180, 360);
+      const baseB = bigFirst ? rand(180, 360) : rand(550, 900);
+      const correctText = bigFirst ? `介于 ${r1}% 与 ${mid}% 之间` : `介于 ${mid}% 与 ${r2}% 之间`;
+      return makeChoiceQ({
+        badge: '定性秒杀 · 混合偏向',
+        prompt: `整体由 A、B 组成：A 基期 ${baseA}（增速 ${r1}%），B 基期 ${baseB}（增速 ${r2}%），则整体增速位于哪一区间？`,
+        choices: [
+          `小于 ${r1}%`,
+          `介于 ${r1}% 与 ${mid}% 之间`,
+          `介于 ${mid}% 与 ${r2}% 之间`,
+          `大于 ${r2}%`,
+        ],
+        correctText,
+        keepOrder: true,
+        explain: `两率中点为 ${mid}%，${bigFirst ? 'A' : 'B'} 基期更大，整体增速居中且偏向基期大的一侧 → ${correctText}`,
+      });
+    }
+
+    const share = round1(rand(120, 680) / 10);
+    const a = round1(rand(30, 300) / 10);
+    let b = round1(rand(30, 300) / 10);
+    if (Math.abs(a - b) < 1) b = round1(a + pick([2.1, -2.1, 3.4, -3.4]));
+    const correctText = a > b ? `大于 ${share}%` : `小于 ${share}%`;
+    return makeChoiceQ({
+      badge: '定性秒杀 · 增量比重',
+      prompt: `某部分现期占比 ${share}%，部分增速 a = ${a}%，整体增速 b = ${b}%（均为正增长），则增量比重（部分增量 ÷ 整体增量）与现期比重相比？`,
+      choices: [`大于 ${share}%`, `小于 ${share}%`, `等于 ${share}%`, '无法判定'],
+      correctText,
+      explain: `正增长下，增量比重 = 现期比重 × [a/(1+a)] ÷ [b/(1+b)]；因 a ${a > b ? '>' : '<'} b，故增量比重${a > b ? '大于' : '小于'}现期比重`,
+    });
+  },
+
+  // 3. 估商代入与拆分：近距除法四选项，专练“拿中间界线反乘分母”与“基准数拆分”
+  quotientSub: () => {
+    const mode = pick(['pctClose', 'pctClose', 'pctClose', 'unitClose', 'order10']);
+
+    if (mode === 'pctClose') {
+      const den = rand(3200, 18500);
+      const truePct = round1(rand(185, 845) / 10); // 18.5% ~ 84.5%
+      const num = Math.round((den * truePct) / 100);
+      const exact = (num / den) * 100;
+      const step = round1(Math.max(1.2, exact * (rand(34, 46) / 1000))); // 相邻差 3.4%~4.6%
+      const pos = rand(0, 3);
+      const vals = [0, 1, 2, 3].map((i) => round1(exact + (i - pos) * step));
+      const choices = vals.map((v) => `${v.toFixed(1)}%`);
+      const correctText = `${vals[pos].toFixed(1)}%`;
+      const neighbor = pos < 3 ? vals[pos + 1] : vals[pos - 1];
+      const mid = round1((vals[pos] + neighbor) / 2);
+      const prod = Math.round((den * mid) / 100);
+      const cmp = num > prod ? '>' : '<';
+      return makeChoiceQ({
+        badge: '估商代入 · 近距比重',
+        prompt: `${num} ÷ ${den} ≈ ?`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: `相邻选项约差 ${step.toFixed(1)} 个百分点（禁用截两位）；拿界线 ${mid.toFixed(1)}% 反乘：${den} × ${mid.toFixed(1)}% ≈ ${prod}，分子 ${num} ${cmp} ${prod} → 精确约 ${exact.toFixed(2)}%，选 ${correctText}`,
+      });
+    }
+
+    if (mode === 'unitClose') {
+      const den = rand(115, 890);
+      const q = round2(rand(120, 680) / 100); // 1.20 ~ 6.80
+      const num = round1(den * q);
+      const exact = num / den;
+      const step = round2(Math.max(0.05, exact * (rand(36, 52) / 1000)));
+      const pos = rand(0, 3);
+      const vals = [0, 1, 2, 3].map((i) => round2(exact + (i - pos) * step));
+      const choices = vals.map((v) => v.toFixed(2));
+      const correctText = vals[pos].toFixed(2);
+      const neighbor = pos < 3 ? vals[pos + 1] : vals[pos - 1];
+      const mid = round2((vals[pos] + neighbor) / 2);
+      const prod = round1(den * mid);
+      const cmp = num > prod ? '>' : '<';
+      return makeChoiceQ({
+        badge: '估商代入 · 反向乘法',
+        prompt: `${num} ÷ ${den} ≈ ?`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: `拿界线 ${mid.toFixed(2)} 反乘分母：${den} × ${mid.toFixed(2)} ≈ ${prod}，被除数 ${num} ${cmp} ${prod} → 精确约 ${exact.toFixed(3)}，选 ${correctText}`,
+      });
+    }
+
+    // 10倍量级 + 近距混合（如 5.5 / 5.9 / 55 / 59）
+    const den = rand(1120, 3850);
+    const small = round1(rand(24, 82) / 10); // 2.4 ~ 8.2
+    const isBig = Math.random() < 0.6;
+    const delta = round1(Math.max(0.3, small * 0.075));
+    const pairSmall = [small, round1(small + delta)];
+    const pairBig = [round1(small * 10), round1((small + delta) * 10)];
+    const pickHigh = Math.random() < 0.5;
+    const target = isBig ? (pickHigh ? pairBig[1] : pairBig[0]) : (pickHigh ? pairSmall[1] : pairSmall[0]);
+    const num = Math.round(den * target);
+    const exact = num / den;
+    const allVals = [pairSmall[0], pairSmall[1], pairBig[0], pairBig[1]];
+    const choices = allVals.map((v) => `${v.toFixed(1)} 倍`);
+    const correctText = `${target.toFixed(1)} 倍`;
+    const otherSameOrder = isBig ? (pickHigh ? pairBig[0] : pairBig[1]) : (pickHigh ? pairSmall[0] : pairSmall[1]);
+    const mid = round1((target + otherSameOrder) / 2);
+    return makeChoiceQ({
+      badge: '估商代入 · 量级与近距',
+      prompt: `${num} 是 ${den} 的约多少倍？`,
+      choices,
+      correctText,
+      keepOrder: true,
+      explain: `先定量级排除一半（结果在 ${isBig ? '几十倍' : '几倍'}），再拿 ${mid.toFixed(1)} 反乘 ${den} 得 ${Math.round(den * mid)} 对比 ${num} → 精确 ${exact.toFixed(2)} 倍`,
+    });
+  },
+
+  // 4. 分数比较（倍数法 / 差分法）
+  fracCompare: () => {
+    const askMax = Math.random() < 0.72;
+    const baseRate = rand(65, 360) / 1000; // 6.5% ~ 36.0%
+    const d1 = rand(3200, 9800);
+    const n1 = Math.max(120, Math.round(d1 * baseRate));
+    const r1 = n1 / d1;
+
+    // 强对手：分母拉开 1.35~2.3 倍，比值只差 4%~10%，逼出倍数法/差分法
+    const scale = Math.random() < 0.5 ? rand(135, 225) / 100 : rand(45, 72) / 100;
+    const d2 = Math.max(1800, Math.round(d1 * scale));
+    const gapFactor = askMax ? rand(900, 958) / 1000 : rand(1045, 1110) / 1000;
+    const n2 = Math.max(80, Math.round(d2 * r1 * gapFactor));
+    const r2 = n2 / d2;
+
+    // 另外两个弱干扰项（一眼可排，贴近考场四选一）
+    const makeWeak = (multMin, multMax) => {
+      const d = rand(2400, 12500);
+      const mult = rand(multMin, multMax) / 1000;
+      const n = Math.max(60, Math.round(d * r1 * mult));
+      return { n, d, r: n / d };
+    };
+    const w3 = askMax ? makeWeak(720, 840) : makeWeak(1180, 1340);
+    const w4 = askMax ? makeWeak(640, 790) : makeWeak(1260, 1460);
+
+    const items = [
+      { n: n1, d: d1, r: r1 },
+      { n: n2, d: d2, r: r2 },
+      w3,
+      w4,
+    ];
+    // 按真实值重新确定真正冠军和亚军，防止取整后顺序翻转
+    const sortedByVal = [...items].sort((a, b) => (askMax ? b.r - a.r : a.r - b.r));
+    const best = sortedByVal[0];
+    const second = sortedByVal[1];
+    const fmtF = (x) => `${x.n} / ${x.d}`;
+    const choices = shuffle(items).map(fmtF);
+    const correctText = fmtF(best);
+
+    // 构造倍数法示范（明确写出大分子分数相对小分子分数的倍数，杜绝“前者/后者”歧义）
+    const bigN = best.n >= second.n ? best : second;
+    const smlN = bigN === best ? second : best;
+    const nRatio = (bigN.n / smlN.n).toFixed(2);
+    const dRatio = (bigN.d / smlN.d).toFixed(2);
+    const biggerOne = Number(nRatio) > Number(dRatio) ? bigN : smlN;
+    return makeChoiceQ({
+      badge: '分数比较 · 倍数/差分',
+      prompt: `以下四个分数中，数值${askMax ? '最大' : '最小'}的是？`,
+      choices,
+      correctText,
+      keepOrder: true, // choices already shuffled
+      explain: `核心对决 ${fmtF(best)}（${(best.r * 100).toFixed(2)}%）与 ${fmtF(second)}（${(second.r * 100).toFixed(2)}%）；倍数法看 ${fmtF(bigN)} 相对 ${fmtF(smlN)}：分子 ${nRatio} 倍 vs 分母 ${dRatio} 倍 → ${fmtF(biggerOne)} 更大`,
+    });
+  },
+
+  // 5. 基期量（带四选项 + 误差分档）
+  baseQtyChoice: () => {
+    const isNeg = Math.random() < 0.25;
+    const current = rand(1800, 9600);
+    const rAbs = round1(rand(42, 320) / 10); // 4.2% ~ 32.0%
+    const r = isNeg ? -rAbs : rAbs;
+    const exact = current / (1 + r / 100);
+    const tier = pick(['wide', 'mid', 'trap']);
+
+    let vals;
+    let badge;
+    if (tier === 'wide') {
+      badge = '基期量 · 宽松估算';
+      vals = spreadAround(exact, rand(95, 130) / 1000, 0);
+    } else if (tier === 'trap') {
+      badge = '基期量 · 方向与防坑';
+      const wrongDir = Math.round(current * (1 + r / 100)); // 乘反方向陷阱
+      vals = spreadWithTrap(exact, wrongDir, rand(42, 62) / 1000, 0);
+    } else {
+      badge = '基期量 · 常规精度';
+      vals = spreadAround(exact, rand(42, 58) / 1000, 0);
+    }
+    const ansNum = Math.round(exact);
+    const choices = vals.map((v) => String(v));
+    const correctText = String(ansNum);
+
+    let tip;
+    if (rAbs <= 10) {
+      const approx = Math.round(current * (1 - r / 100));
+      tip = `|r|≤10% 用化除为乘：${current} × (1 ${isNeg ? '+' : '−'} ${rAbs}%) ≈ ${approx}（真值略大，约 ${ansNum}）`;
+    } else {
+      const nExact = round1(100 / rAbs);
+      const nInt = Math.max(2, Math.round(nExact));
+      const stdPct = round1(100 / nInt);
+      const rough = Math.round((current * nInt) / (isNeg ? nInt - 1 : nInt + 1));
+      const bias =
+        Math.abs(rAbs - stdPct) < 0.4
+          ? ''
+          : rAbs > stdPct
+            ? (isNeg ? '，因降幅略大于 ' + stdPct + '% 须上调' : '，因增速略大于 ' + stdPct + '% 须下调')
+            : (isNeg ? '，因降幅略小于 ' + stdPct + '% 须下调' : '，因增速略小于 ' + stdPct + '% 须上调');
+      tip = `${rAbs}% ≈ 1/${nExact}（近 1/${nInt}=${stdPct}%），粗算 ${current} × ${nInt}/${isNeg ? nInt - 1 : nInt + 1} ≈ ${rough}${bias}`;
+    }
+    return makeChoiceQ({
+      badge,
+      prompt: `现期量 ${current}，同比${isNeg ? '下降' : '增长'} ${rAbs}%，基期量约为？`,
+      choices,
+      correctText,
+      keepOrder: true,
+      explain: `${tip}（精确 ${exact.toFixed(1)}）`,
+    });
+  },
+
+  // 6. 增长量（带四选项 + 漏除 1+r 陷阱）
+  growthAmtChoice: () => {
+    const isNeg = Math.random() < 0.22;
+    const current = rand(1200, 8800);
+    const rAbs = round1(rand(45, 360) / 10);
+    const r = isNeg ? -rAbs : rAbs;
+    const exact = Math.abs((current * (r / 100)) / (1 + r / 100));
+    const trapNoDiv = current * (rAbs / 100); // 漏除 1±r 陷阱
+    const useTrap = rAbs >= 4.5 && rAbs <= 16 && Math.abs(trapNoDiv - exact) / exact >= 0.035;
+    const decimals = exact < 100 ? 1 : 0;
+    const ansVal = decimals === 1 ? round1(exact) : Math.round(exact);
+    const trapVal = decimals === 1 ? round1(trapNoDiv) : Math.round(trapNoDiv);
+    const vals = useTrap
+      ? spreadWithTrap(exact, trapVal, rand(45, 75) / 1000, decimals)
+      : spreadAround(exact, rand(55, 95) / 1000, decimals);
+    const fmt = (v) => (decimals === 1 ? v.toFixed(1) : String(v));
+    const choices = vals.map(fmt);
+    const correctText = fmt(ansVal);
+    const nExact = round1(100 / rAbs);
+    const n = Math.max(2, Math.round(nExact));
+    const stdPct = round1(100 / n);
+    const den = isNeg ? n - 1 : n + 1;
+    const bhfEst = (current / den).toFixed(decimals);
+    const bias =
+      Math.abs(rAbs - stdPct) < 0.35
+        ? ''
+        : rAbs > stdPct
+          ? `，因 ${rAbs}% > ${stdPct}% 须上调`
+          : `，因 ${rAbs}% < ${stdPct}% 须下调`;
+    const trapNote = useTrap ? `；注意 ${fmt(trapVal)} 是漏除 (1${isNeg ? '−' : '+'}r) 的陷阱！` : '';
+    return makeChoiceQ({
+      badge: useTrap ? '增长量 · 防漏除陷阱' : '增长量 · 百化分直算',
+      prompt: `现期量 ${current}，同比${isNeg ? '下降' : '增长'} ${rAbs}%，同比${isNeg ? '减少量' : '增长量'}约为？`,
+      choices,
+      correctText,
+      keepOrder: true,
+      explain: `${rAbs}% ≈ 1/${nExact}（近 1/${n}=${stdPct}%）→ ${current} ÷ ${den} ≈ ${bhfEst}${bias}（精确 ${exact.toFixed(1)}）${trapNote}`,
+    });
+  },
+
+  // 7. 一般增长率与间隔增长率（带四选项）
+  growthRateChoice: () => {
+    const mode = pick(['generalBase', 'generalDelta', 'interval', 'interval']);
+
+    if (mode === 'interval') {
+      const r1 = round1(rand(60, 260) / 10);
+      const r2 = round1(rand(50, 240) / 10);
+      const prod = round2((r1 * r2) / 100);
+      const exact = round1(r1 + r2 + prod);
+      const trapSum = round1(r1 + r2);
+      const vals = spreadWithTrap(exact, trapSum, rand(40, 65) / 1000, 1);
+      const choices = vals.map((v) => `${v.toFixed(1)}%`);
+      const correctText = `${exact.toFixed(1)}%`;
+      return makeChoiceQ({
+        badge: '间隔增长率 · 防漏乘积项',
+        prompt: `2024 年同比增长 ${r1}%，2023 年同比增长 ${r2}%，则 2024 年较 2022 年增长约？`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: `R = ${r1}% + ${r2}% + ${r1}%×${r2}% = ${trapSum.toFixed(1)}% + ${prod.toFixed(2)}% ≈ ${exact.toFixed(1)}%（${trapSum.toFixed(1)}% 漏了乘积项）`,
+      });
+    }
+
+    if (mode === 'generalDelta') {
+      const base = rand(1200, 7600);
+      const delta = Math.round(base * (rand(85, 420) / 1000));
+      const cur = base + delta;
+      const exact = round1((delta / base) * 100);
+      const trapCurDen = round1((delta / cur) * 100); // 拿现期当分母的经典错误
+      const vals = spreadWithTrap(exact, trapCurDen, rand(48, 75) / 1000, 1);
+      const choices = vals.map((v) => `${v.toFixed(1)}%`);
+      const correctText = `${exact.toFixed(1)}%`;
+      return makeChoiceQ({
+        badge: '一般增长率 · 基期作分母',
+        prompt: `现期量 ${cur}，比上年增加 ${delta}，同比增长率约为？`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: `基期 = ${cur} − ${delta} = ${base}，增长率 = ${delta} ÷ ${base} ≈ ${exact.toFixed(1)}%（注意 ${trapCurDen.toFixed(1)}% 是误用现期作分母的陷阱）`,
+      });
+    }
+
+    const base = rand(1100, 6800);
+    const rate = rand(120, 580) / 1000;
+    const cur = Math.round(base * (1 + rate));
+    const exact = round1(((cur - base) / base) * 100);
+    const vals = spreadAround(exact, rand(42, 68) / 1000, 1);
+    const choices = vals.map((v) => `${v.toFixed(1)}%`);
+    const correctText = `${exact.toFixed(1)}%`;
+    return makeChoiceQ({
+      badge: '一般增长率 · 拆分速算',
+      prompt: `基期量 ${base}，现期量 ${cur}，同比增长率约为？`,
+      choices,
+      correctText,
+      keepOrder: true,
+      explain: `增量 = ${cur - base}，增长率 = ${cur - base} ÷ ${base} ≈ ${exact.toFixed(1)}%`,
+    });
+  },
+
+  // 8. 基期比重与平均数增长率（带四选项 + 方向/漏除陷阱）
+  ratioAvgChoice: () => {
+    const mode = pick(['baseRatio', 'avgGrowth']);
+
+    if (mode === 'baseRatio') {
+      const ratioNow = round1(rand(180, 720) / 10);
+      const a = round1(rand(35, 260) / 10);
+      let b = round1(rand(35, 260) / 10);
+      if (Math.abs(a - b) < 3.5) b = round1(Math.max(1.5, a + pick([5.5, -5.5, 7.2, -7.2])));
+      const exact = round1((ratioNow * (1 + b / 100)) / (1 + a / 100));
+      const revDir = round1((ratioNow * (1 + a / 100)) / (1 + b / 100)); // 分子分母颠倒的反向陷阱
+      const diff = Math.max(0.8, round1(Math.abs(exact - ratioNow)));
+      const further = exact < ratioNow ? round1(Math.max(1, exact - diff * 1.15)) : round1(exact + diff * 1.15);
+      const candSet = new Set([exact, ratioNow, revDir, further]);
+      while (candSet.size < 4) {
+        candSet.add(round1(exact + (candSet.size + 1) * 1.3));
+      }
+      const sorted = [...candSet].sort((x, y) => x - y);
+      const choices = sorted.map((v) => `${v.toFixed(1)}%`);
+      const correctText = `${exact.toFixed(1)}%`;
+      const baseLower = a > b;
+      return makeChoiceQ({
+        badge: '基期比重 · 先定方向再微调',
+        prompt: `现期部分占比 ${ratioNow}%，部分增速 ${a}%，整体增速 ${b}%，则基期比重约为？`,
+        choices,
+        correctText,
+        keepOrder: true,
+        explain: `部分增速 ${a}% ${baseLower ? '>' : '<'} 整体 ${b}% → 基期比重比现期 ${ratioNow}% ${baseLower ? '低' : '高'}（先砍两项）；微调 ${ratioNow}% × (1+${b}%)/(1+${a}%) ≈ ${exact.toFixed(1)}%`,
+      });
+    }
+
+    const a = round1(rand(45, 280) / 10);
+    let b = round1(rand(20, 220) / 10);
+    if (Math.abs(a - b) < 2.8) b = round1(Math.max(1.2, a + pick([4.6, -4.6, 6.4, -6.4])));
+    const diff = round1(a - b);
+    const exact = round1((a - b) / (1 + b / 100));
+    const vals = spreadWithTrap(exact, diff, rand(55, 85) / 1000, 1, false);
+    const choices = vals.map((v) => `${v >= 0 ? '' : ''}${v.toFixed(1)}%`);
+    const correctText = `${exact.toFixed(1)}%`;
+    return makeChoiceQ({
+      badge: '平均数增长率 · 防漏除 (1+b)',
+      prompt: `总量增长 ${a}%，份数增长 ${b}%，则平均数同比增长率约为？`,
+      choices,
+      correctText,
+      keepOrder: true,
+      explain: `公式 (a − b) ÷ (1 + b) = ${diff.toFixed(1)}% ÷ ${(1 + b / 100).toFixed(3)} ≈ ${exact.toFixed(1)}%（注意 ${diff.toFixed(1)}% 是漏除 1+b 的陷阱）`,
+    });
+  },
 };
+
+// ---------------- 四选项辅助构造（保证唯一、有序、无边界歧义） ----------------
+function makeChoiceQ({ prompt, choices, correctText, explain, badge, keepOrder = false }) {
+  const finalChoices = keepOrder ? choices : shuffle(choices);
+  const answer = finalChoices.indexOf(correctText) + 1;
+  const letter = ['A', 'B', 'C', 'D'][answer - 1] || String(answer);
+  return {
+    prompt,
+    choices: finalChoices,
+    answer,
+    explain,
+    badge,
+    displayAnswer: () => `${letter}. ${correctText}`,
+  };
+}
+
+function fmtRound(val, decimals) {
+  if (decimals <= 0) return Math.round(val);
+  const factor = 10 ** decimals;
+  return Math.round(val * factor) / factor;
+}
+
+function spreadAround(exact, stepPct, decimals, positiveOnly = true) {
+  const ans = fmtRound(exact, decimals);
+  const step = Math.max(decimals > 0 ? 0.4 : 2, Math.abs(exact) * stepPct);
+  let pos = rand(0, 3);
+  if (positiveOnly && exact - pos * step <= 0) pos = 0;
+  const set = new Set();
+  for (let i = 0; i < 4; i += 1) {
+    const v = i === pos ? ans : fmtRound(exact + (i - pos) * step, decimals);
+    set.add(v);
+  }
+  let bump = 1;
+  while (set.size < 4) {
+    set.add(fmtRound(ans + bump * step, decimals));
+    bump += 1;
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+function spreadWithTrap(exact, trap, stepPct, decimals, positiveOnly = true) {
+  const ans = fmtRound(exact, decimals);
+  const tr = fmtRound(trap, decimals);
+  const minGap = Math.max(decimals > 0 ? 0.3 : 2, Math.abs(exact) * 0.025);
+  if (Math.abs(tr - ans) < minGap || (positiveOnly && tr <= 0)) {
+    return spreadAround(exact, stepPct, decimals, positiveOnly);
+  }
+  const set = new Set([ans, tr]);
+  const step = Math.max(minGap * 1.35, Math.abs(tr - ans));
+  const candidates = [
+    fmtRound(ans - step, decimals),
+    fmtRound(ans + step, decimals),
+    fmtRound(tr + (tr > ans ? step : -step), decimals),
+    fmtRound(ans + step * 2, decimals),
+    fmtRound(ans - step * 2, decimals),
+  ];
+  for (const c of candidates) {
+    if (set.size >= 4) break;
+    if (positiveOnly && c <= 0) continue;
+    const tooClose = [...set].some((x) => Math.abs(x - c) < minGap * 0.8);
+    if (!tooClose) set.add(c);
+  }
+  let k = 1;
+  while (set.size < 4) {
+    const c = fmtRound(Math.max(...set) + step * k, decimals);
+    if (![...set].some((x) => Math.abs(x - c) < minGap * 0.8)) set.add(c);
+    k += 1;
+  }
+  return [...set].sort((a, b) => a - b);
+}
 
 // 动态生成 mulByN（避免重复代码）
 [2, 3, 4, 5, 6, 9].forEach((n) => {
@@ -1389,47 +2114,77 @@ export const getSub = (catId, subId) => {
   return findDrillItem(subId);
 };
 
-// 合并后的「资料速算 · 闪电快算」精选训练清单（3 组共 13 项，直击广东省考资料分析）
+// 精选「资料分析快训」矩阵（4 组 × 4 项 = 16 项，严格对齐 4 列无缺口：基础加减乘除 + 防呆找数 + 估算底功 + 实战四选一）
 export const ZILIAO_DRILL_GROUPS = [
   {
-    id: 'spotAndKill',
-    name: '找数与秒杀定性',
-    desc: '练材料定位眼力与考场 5 秒定性判断',
+    id: 'basicFourOps',
+    name: '基础手速 · 加减乘除',
+    desc: '每天 3 分钟手速发动机：表格求和、差值防错、估商反乘与直除保底',
     subs: [
-      { id: 'findBasic', catId: 'readSpot', name: '找数 · 基础', gen: 'findBasic', kind: 'selfReport', hint: '快速锁定材料里的数值、增速与时间口径' },
-      { id: 'findAdv', catId: 'readSpot', name: '找数 · 进阶', gen: 'findAdv', kind: 'selfReport', hint: '找多组数据并核对列式要点' },
-      { id: 'twoPeriodRatioDiff', catId: 'dataKill', name: '两期比重差秒判定', gen: 'twoPeriodRatioDiff', kind: 'input', hint: '比较 a 与 b 判升降，且 |差| < |a−b|' },
-      { id: 'mixtureRateEstimate', catId: 'dataKill', name: '混合增长率线段定性', gen: 'mixtureRateEstimate', kind: 'input', hint: '整体增速居中，偏向基期量大的一侧' },
+      { id: 'rollingAdd3', catId: 'speedOps', name: '加法 · 高位滚加', gen: 'rollingAdd3', kind: 'input', hint: '2~3 个三位数从高位往低位连加，提速表格多行求和' },
+      { id: 'subComplement3', catId: 'speedOps', name: '减法 · 凑整消借位', gen: 'subComplement3', kind: 'input', hint: '三位数多减加回消灭借位，杜绝增量与顺差减错十位' },
+      { id: 'mul2x2', catId: 'basic', name: '乘法 · 两位快算', gen: 'mul2x2', kind: 'input', hint: '估商代入反乘与拆分乘法的直接心算底功（允许 ±1% 误差）' },
+      { id: 'div5by3', catId: 'basic', name: '除法 · 五位除三位', gen: 'div5by3', kind: 'input', hint: '选项极近时截三位直除求前两位，考场保底基本功' },
     ],
   },
   {
-    id: 'coreCalc',
-    name: '百化分与核心底功',
-    desc: '覆盖资料分析 70% 的基础算式转换与截位',
+    id: 'spotAndGuard',
+    name: '审题防呆与找数',
+    desc: '先止住白丢分与长文找数失速，锁死列式骨架再动笔',
     subs: [
-      { id: 'baihuafenMix', catId: 'aux', name: '百化分互译', gen: 'baihuafenMix', kind: 'input', hint: '1/3 ~ 1/19 百分数与分数双向快译' },
-      { id: 'pctToFracEst', catId: 'aux', name: '百化分估算', gen: 'pctToFracEst', kind: 'input', hint: '非标准百分数就近取近似分数' },
-      { id: 'subComplement3', catId: 'speedOps', name: '三位数凑整减法', gen: 'subComplement3', kind: 'input', hint: '多减加回消灭借位，提速增量相减' },
-      { id: 'div5by3', catId: 'basic', name: '五位数除三位数', gen: 'div5by3', kind: 'input', hint: '截位直除求首位、次位与数量级' },
+      { id: 'trapGuard', catId: 'dataKill', name: '审题防呆闪电判', gen: 'trapGuard', kind: 'choice', recommended: true, hint: '多几倍减 1、降幅反推、双分母、累计当月与量级陷阱' },
+      { id: 'findBasic', catId: 'readSpot', name: '找数 · 基础', gen: 'findBasic', kind: 'selfReport', hint: '长段材料快速锁定指标、增速与时间口径' },
+      { id: 'findAdv', catId: 'readSpot', name: '找数 · 进阶', gen: 'findAdv', kind: 'selfReport', hint: '多组数据联动定位并核对列式要点' },
+      { id: 'qualitativeKill', catId: 'dataKill', name: '秒杀定性综合', gen: 'qualitativeKill', kind: 'choice', hint: '两期比重差、混合增速线段与增量比重 5 秒定性' },
     ],
   },
   {
-    id: 'highFreq',
-    name: '省考高频公式直算',
-    desc: '围绕广东省考必考与提速重点反复形成肌肉记忆',
+    id: 'coreEstimate',
+    name: '核心估算底功',
+    desc: '练就选项反乘、倍数比较与非标准百化分，压缩单题用时',
     subs: [
-      { id: 'baseQtyRough', catId: 'data', name: '基期量', gen: 'baseQtyRough', kind: 'input', hint: 'A ÷ (1 + r) 快速估算与近似修正' },
-      { id: 'growthAmt', catId: 'data', name: '增长量', gen: 'growthAmt', kind: 'input', hint: '百化分直算 A ÷ (n ± 1)' },
-      { id: 'growthRate', catId: 'data', name: '增长率', gen: 'growthRate', kind: 'input', hint: '增量 ÷ 基期，快速估算百分比' },
-      { id: 'baseRatio', catId: 'data', name: '基期比重', gen: 'baseRatio', kind: 'input', hint: '(A/B) × (1+b)/(1+a) 先定现期再调偏' },
-      { id: 'avgGrowth', catId: 'data', name: '平均数增长率', gen: 'avgGrowth', kind: 'input', hint: '(a − b) ÷ (1 + b) 一步出结果' },
+      { id: 'quotientSub', catId: 'data', name: '估商代入与拆分', gen: 'quotientSub', kind: 'choice', recommended: true, hint: '3%~5% 近距除法，用选项界线反乘分母一刀定音' },
+      { id: 'fracCompare', catId: 'data', name: '分数比较闪电战', gen: 'fracCompare', kind: 'choice', recommended: true, hint: '一大一小先排，再用倍数法/差分法 10 秒决胜负' },
+      { id: 'baihuafenMix', catId: 'aux', name: '百化分双向互译', gen: 'baihuafenMix', kind: 'input', hint: '1/3 ~ 1/19 百分数与分数双向条件反射' },
+      { id: 'pctToFracEst', catId: 'aux', name: '百化分非标准估算', gen: 'pctToFracEst', kind: 'input', hint: '非标准百分数就近转化并判断偏大/偏小修正方向' },
+    ],
+  },
+  {
+    id: 'highFreqChoice',
+    name: '省考高频实战算（带选项）',
+    desc: '全部带四选项与常见陷阱值，逼出“先看选项间距再动手”本能',
+    subs: [
+      { id: 'baseQtyChoice', catId: 'data', name: '基期量 · 实战', gen: 'baseQtyChoice', kind: 'choice', hint: '正负增速覆盖，按选项宽窄在化除为乘与百化分间切换' },
+      { id: 'growthAmtChoice', catId: 'data', name: '增长量 · 实战', gen: 'growthAmtChoice', kind: 'choice', hint: '百化分直算 A ÷ (n ± 1)，专破漏除 1+r 陷阱' },
+      { id: 'growthRateChoice', catId: 'data', name: '增长率与间隔增速', gen: 'growthRateChoice', kind: 'choice', hint: '一般增速防错分母 + 间隔增速防漏乘积项' },
+      { id: 'ratioAvgChoice', catId: 'data', name: '基期比重与平均数增速', gen: 'ratioAvgChoice', kind: 'choice', hint: '先判方向排两项，再破漏除 1+b 与现期陷阱' },
     ],
   },
 ];
 
+// 兼容旧任务跳转别名（历史链接或计划仍指向旧 ID 时平滑落到新版对应项）
+const LEGACY_DRILL_ALIAS = {
+  add3: 'rollingAdd3',
+  add4: 'rollingAdd3',
+  addOrSub3: 'rollingAdd3',
+  addsub3: 'rollingAdd3',
+  sub3: 'subComplement3',
+  mul3x1: 'mul2x2',
+  mulEst: 'mul2x2',
+  div3by1: 'div5by3',
+  twoPeriodRatioDiff: 'qualitativeKill',
+  mixtureRateEstimate: 'qualitativeKill',
+  baseQtyRough: 'baseQtyChoice',
+  growthAmt: 'growthAmtChoice',
+  growthRate: 'growthRateChoice',
+  baseRatio: 'ratioAvgChoice',
+  avgGrowth: 'ratioAvgChoice',
+};
+
 export const findDrillItem = (subId) => {
+  const targetId = LEGACY_DRILL_ALIAS[subId] || subId;
   for (const group of ZILIAO_DRILL_GROUPS) {
-    const hit = group.subs.find((s) => s.id === subId);
+    const hit = group.subs.find((s) => s.id === targetId);
     if (hit) return { ...hit, groupId: group.id, groupName: group.name };
   }
   return null;

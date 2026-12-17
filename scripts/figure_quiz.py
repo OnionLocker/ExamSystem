@@ -3,12 +3,11 @@
 """带图题专项出题：程序生成题目结构 → 只从结构画图 → 独立判题器只看图核对 → 签收据 → 入库。
 
 不调用任何模型，题图、答案、解析都由题型族程序给出（见 scripts/figure_families/）。
-Hermes 不直接调这个脚本：quiz_lite.py 收到带图考点时会转到这里，参数完全一样。
+quiz_lite.py 收到已支持的图推考点时转到这里。科学推理和未覆盖的考法使用真题。
 
 用法：
   python3 scripts/figure_quiz.py --tag '判断推理-图形推理-空间类-六面体' --count 5 --batch-id 20261015_hermes_六面体_01
   python3 scripts/figure_quiz.py --tag '判断推理-图形推理-空间类' --count 5 ...   # 空间类各题型轮着出
-  python3 scripts/figure_quiz.py --module '科学推理' --count 5 ...               # 科学推理各题型轮着出
 """
 
 from __future__ import annotations
@@ -31,25 +30,25 @@ from scheduler_common import DB, ROOT, local_today  # noqa: E402
 from service_node import service_node  # noqa: E402
 
 MAX_COUNT = 15
-MODULE_SCOPES = {"判断推理": "判断推理-图形推理", "科学推理": "科学推理"}
+FIGURE_ROOT = "判断推理-图形推理"
+SCIENCE_ROOTS = ("科学推理", "判断推理-科学推理")
 
 
 def _get_families():
     from figure_families import families
-    return families
+    return families()
 
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def scope_families(tag: str) -> list:
-    """考点或范围 -> 题型族列表。精确题型族优先；父级范围（如 空间类、科学推理-电学）展开成其下全部题型族。"""
+def scope_families(tag: str, registry=None) -> list:
+    """只在已登记图推族中匹配。细分标签不向上回落到宽泛的父级。"""
     tag = (tag or "").strip()
-    try:
-        fams = list(_get_families()().values())
-    except (ImportError, ModuleNotFoundError):
+    if tag != FIGURE_ROOT and not tag.startswith(FIGURE_ROOT + "-"):
         return []
+    fams = (registry if registry is not None else _get_families()).values()
     exact = [f for f in fams if f.TAG == tag]
     if exact:
         return exact
@@ -60,53 +59,84 @@ def scope_title(tag: str, fams: list) -> str:
     if len(fams) == 1 and fams[0].TAG == tag:
         return fams[0].TITLE
     parts = tag.split("-")
-    if tag.startswith("科学推理"):
-        return "-".join(parts[1:]) or "科学推理"
     return "-".join(parts[2:]) or (parts[1] if len(parts) > 1 else tag)
 
 
-def requested_tags(args, routing: bool = False) -> list[tuple[str, int, str | None]]:
-    """routing=True 是 quiz_lite 转发判断用：只认显式考点，模块名只把「科学推理」整体当带图题。"""
+def _requested_slots(args, routing=False):
+    if args.module == "科学推理":
+        raise ValueError("科学推理仅使用真题，不能由图推程序生成")
     if args.blueprint:
         text = args.blueprint.strip()
         if text.startswith("@"):
             text = Path(text[1:]).expanduser().read_text(encoding="utf-8")
+            if routing:
+                # 后续规划使用分流时读到的同一份蓝图，避免文件在两次读取之间被替换。
+                args.blueprint = text
         data = json.loads(text)
         raw = data.get("slots") if isinstance(data, dict) else data
-        if not isinstance(raw, list) or not raw:
+        if not isinstance(raw, list) or not raw or not all(isinstance(s, dict) for s in raw):
             raise ValueError("blueprint 需要非空的 slots 列表")
-        return [(str(s.get("tag") or ""), s.get("count"), s.get("difficulty")) for s in raw]
-    scopes = {"科学推理": "科学推理"} if routing else MODULE_SCOPES
-    tag = args.tag or scopes.get(args.module or "", "")
+        if not routing and isinstance(data, dict):
+            extra = data.keys() - {"slots", "status", "module", "count", "source"}
+            if extra or data.get("module", "判断推理") != "判断推理":
+                raise ValueError(f"图推蓝图模块或额外约束不受支持：{sorted(extra)}")
+            if "count" in data and (type(data["count"]) is not int or
+                                    any(type(s.get("count")) is not int for s in raw) or
+                                    data["count"] != sum(s["count"] for s in raw)):
+                raise ValueError("图推蓝图总题量与槽位不一致")
+        return raw
+    # 统一入口中单独的“判断推理”仍属文字模块；独立图推脚本才有此默认范围。
+    tag = args.tag or (FIGURE_ROOT if not routing and args.module == "判断推理" else "")
     count = args.count if args.count is not None else 5
-    return [(tag, count, args.difficulty)] if tag else []
+    return [{"tag": tag, "count": count, "difficulty": args.difficulty}] if tag else []
 
 
 def is_figure_request(args) -> bool:
-    """quiz_lite 用：这个请求是不是带图题。部分带图、部分文字的请求直接报错，不混出。"""
-    try:
-        tags = [tag for tag, _, _ in requested_tags(args, routing=True)]
-    except (ValueError, json.JSONDecodeError):
-        return False
-    hits = [bool(scope_families(tag)) for tag in tags]
+    """先按范围分流。缺依赖或表外图推在图推路径明确报错，绝不转至模型。"""
+    tags = [str(s.get("tag") or "").strip() for s in _requested_slots(args, routing=True)]
+    if any(t == root or t.startswith(root + "-") for t in tags for root in SCIENCE_ROOTS):
+        raise ValueError("科学推理仅使用真题，不能由图推程序生成")
+    hits = [t == FIGURE_ROOT or t.startswith(FIGURE_ROOT + "-") for t in tags]
     if any(hits) and not all(hits):
         raise ValueError("带图题和文字题请分两批出：同一批只能全是带图题型或全是文字题")
     return bool(tags) and all(hits)
 
 
 def plan(args) -> tuple[str, list[dict]]:
-    from figure_families import families
-    from figure_families.core import TIERS
-    slots = []
-    requested = requested_tags(args)
+    requested = _requested_slots(args)
     if not requested:
-        raise ValueError("需要 --tag、--blueprint，或 --module 判断推理/科学推理")
-    for index, (tag, count, difficulty) in enumerate(requested):
-        fams = scope_families(tag)
+        raise ValueError("需要 --tag、--blueprint，或 --module 判断推理")
+    if args.module and args.module != "判断推理":
+        raise ValueError("程序图推只支持判断推理模块")
+    if args.blueprint and (args.tag or args.count is not None):
+        raise ValueError("--blueprint 与 --tag/--count 互斥")
+    if any(getattr(args, k, None) for k in ("variant", "focus", "theme", "theme_rules", "sources", "as_of", "question_type")):
+        raise ValueError("程序图推只支持题型、题量和难度，不能兑现额外考法或主题约束，请用真题")
+    if args.difficulty == "hard":
+        raise ValueError("图形推理 hard 已停用")
+    try:
+        from figure_families.core import TIERS
+        families = _get_families()
+    except (ImportError, OSError) as exc:
+        raise ValueError(f"图推绘图依赖不可用：{exc}") from exc
+    slots = []
+    for index, slot in enumerate(requested):
+        extra = slot.keys() - {"tag", "count", "difficulty", "family", "scope_title"}
+        if extra:
+            raise ValueError(f"程序图推无法兑现额外考法约束：{sorted(extra)}，请用真题")
+        tag, count = str(slot.get("tag") or "").strip(), slot.get("count")
+        difficulty = slot.get("difficulty") or args.difficulty
+        if args.difficulty in TIERS and difficulty != args.difficulty:
+            raise ValueError("图推槽位难度与 --difficulty 冲突")
+        fams = scope_families(tag, families)
         if not fams:
-            raise ValueError(f"不是程序出图支持的题型：{tag}")
+            raise ValueError(f"不是程序出图支持的题型：{tag}，请用真题")
+        if "family" in slot and [f.NAME for f in fams] != [slot["family"]]:
+            raise ValueError("图推蓝图的 family 与标签不一致")
         if isinstance(count, bool) or not isinstance(count, int) or count < 1:
             raise ValueError("槽位 count 须为正整数")
+        if len(slots) + count > MAX_COUNT:
+            raise ValueError(f"带图题专项题量须为 1–{MAX_COUNT}")
         if difficulty not in (None, "", "auto", *TIERS):
             raise ValueError("图形推理 difficulty 须为 easy / mid / auto；hard 已停用")
         title = scope_title(tag, fams)
@@ -115,7 +145,7 @@ def plan(args) -> tuple[str, list[dict]]:
             fam = fams[(offset + k) % len(fams)]
             slots.append({"tag": fam.TAG, "count": 1, "difficulty": difficulty if difficulty in TIERS else "mid", "family": fam.NAME,
                           "scope_title": title})
-    modules = {families()[s["family"]].CATEGORY for s in slots}
+    modules = {families[s["family"]].CATEGORY for s in slots}
     if len(modules) != 1:
         raise ValueError(f"一个批次只能一个模块，收到 {sorted(modules)}")
     merged: list[dict] = []
@@ -146,7 +176,7 @@ def difficulty_label(slots: list[dict]) -> str:
 def build(module: str, slots: list[dict], batch_id: str, batch_dir: Path, source: str, progress=None) -> tuple[list, list]:
     from figure_families.audit import part_paths
     from figure_families.core import LETTERS, make_item
-    fams = _get_families()()
+    fams = _get_families()
     total = sum(s["count"] for s in slots)
     rng = random.Random(f"letters|{batch_id}")
     letters = balanced_letters(total, rng)
@@ -270,7 +300,7 @@ def register_tags(slots: list[dict], db: Path) -> None:
     from fenbi_taxonomy import parse_fenbi_tag
     from kaodian_profile import ensure_schema, register_knowledge_point
 
-    fams = _get_families()()
+    fams = _get_families()
     with sqlite3.connect(db, timeout=30) as conn:
         ensure_schema(conn)
         for slot in slots:
@@ -374,7 +404,7 @@ def run(args) -> int:
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="带图题专项出题（程序出图 + 独立判题器）")
-    parser.add_argument("--module", default="", help="判断推理 / 科学推理")
+    parser.add_argument("--module", default="", help="判断推理")
     parser.add_argument("--tag", help="题型族标签或父级范围，如 判断推理-图形推理-空间类-六面体、判断推理-图形推理-空间类")
     parser.add_argument("--count", type=int)
     parser.add_argument("--blueprint", help='{"slots":[{"tag":"...","count":3,"difficulty":"mid"}]}，内联 JSON 或 @路径')
@@ -389,7 +419,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def list_families() -> list[dict]:
-    return [{"tag": f.TAG, "title": f.TITLE, "module": f.CATEGORY, "family": f.NAME} for f in _get_families()().values()]
+    return [{"tag": f.TAG, "title": f.TITLE, "module": f.CATEGORY, "family": f.NAME} for f in _get_families().values()]
 
 
 if __name__ == "__main__":

@@ -803,7 +803,7 @@ const App = () => {
             <h2 className={`text-2xl font-black tracking-tight ${activeTab === 'studyBoost' ? 'whitespace-nowrap' : ''}`}>
               {activeTab === 'dashboard' && '欢迎回来，Russell！'}
               {activeTab === 'studyBoost' && '词语学习'}
-              {activeTab === 'practice' && '资料速算 · 找数 · 快算 · 演算'}
+              {activeTab === 'practice' && '资料快训 · 找数 · 防呆 · 速算'}
               {activeTab === 'drillTimer' && '刷题倒计时 · 空格切换模块'}
               {activeTab === 'moduleQueue' && '模块队列'}
               {activeTab === 'uploads' && '资料上传'}

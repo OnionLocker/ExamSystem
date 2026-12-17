@@ -14,6 +14,7 @@ from kaodian_taxonomy import (
     ZILIAO_BASE,
     ZILIAO_CMP,
     ZILIAO_DELTA,
+    ZILIAO_JUDGE,
     ZILIAO_MIX,
     ZILIAO_QI,
     ZILIAO_RATE,
@@ -338,19 +339,19 @@ def gd_slots_20(paper_tier: str = "mid") -> list[dict]:
         s(FAMILY_BASE_SHARE, ZILIAO_BASE, KIND_BASE, "基期量：由现期量和同比增速反推上年值；适用时可用误乘(1-r)、方向反置等错路，逐项给出真实错误算式"),
         s(FAMILY_GROWTH, ZILIAO_DELTA, KIND_DELTA, "增长量：已知现期与增速求增长量A×r/(1+r)；适用时可用误用A×r等真实错路"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_POINT, "百分点：两项增速或比率之差、或某增速比上年提高/回落多少个百分点；选项用“个百分点”。干扰项不得等于两增速的相对比值（如7.4%/5.0%-1=48%或1.48倍），否则按相对比较也成立；混淆单位的干扰项写成“高X%”且X等于百分点差"),
-        s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
+        s(FAMILY_JUDGE, ZILIAO_JUDGE, KIND_JUDGE, ""),
         # M02 表格
         s(FAMILY_SHARE_ADD, ZILIAO_SHARE, KIND_SHARE, "现期比重：表中某分项占合计比重；数值精度按实际设问确定"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_RATE, "增长率：由表中两年数值计算同比增长率，或在至多4项中比较增长率"),
         s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数增长率：表中某分项的户均、人均或单位产出比上年增长百分之几，用(a-b)/(1+b)，a为总量增速、b为数量增速；题干含“平均”“户均”“人均”等；适用时可用a-b直接相减或分母用错等真实错路"),
         s(FAMILY_SHARE_ADD, ZILIAO_QI, KIND_MULTIPLE, "倍数：现期倍数或基期倍数（A是B的多少倍），基期倍数须各自反推；数值精度按实际设问确定"),
-        s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
+        s(FAMILY_JUDGE, ZILIAO_JUDGE, KIND_JUDGE, ""),
         # M03 多年柱图
         s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_ANNUAL, "年均增长：用图中首末年份数据求年均增长量或年均增长率，年份差n须正确；题干含“年均”"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_INTERVAL, "间隔增长率：正文给某指标连续两年同比增速r1、r2，求现期比两年前增长百分之几R=r1+r2+r1×r2；解析写明“间隔增长率”，适用时可用漏掉交叉项等真实错路"),
         s(FAMILY_GROWTH, ZILIAO_DELTA, KIND_DELTA, "增长量：读图中相邻年份数值相减，或求增长量最多的年份（枚举范围内全部年份）"),
         s(FAMILY_BASE_SHARE, ZILIAO_SHARE_DIFF, KIND_SHARE_CHANGE, "比重比较/变化：按具体变式比较同期两组占比，或判断、计算两期比重变化；两期比重差可用a/b×(r1-r2)/(1+r1)，错路按本题关系选择"),
-        s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
+        s(FAMILY_JUDGE, ZILIAO_JUDGE, KIND_JUDGE, ""),
         # M04 双系列柱图
         s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数：用图中某类别数值与正文给出的对应数量求平均数（如每个机构、每名人员对应量），或比较两类别平均数；不出读图排序题"),
         s(FAMILY_SHARE_ADD, ZILIAO_SHARE, KIND_SHARE, "比重：某城市或类别占合计比重，合计由正文给出或图中求和；数值精度按实际设问确定"),
@@ -360,7 +361,7 @@ def gd_slots_20(paper_tier: str = "mid") -> list[dict]:
           "只需比较各类别增速与合计增速的大小，不必算出比重；恰有一个类别比重上升（或下降）。"
           "解析逐项写“X项：部分增速−合计增速=a%−b%=…个百分点”并判方向；计算清单correct=1，正确项1、错项0",
           quick=True),
-        s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
+        s(FAMILY_JUDGE, ZILIAO_JUDGE, KIND_JUDGE, ""),
     ]
     for material_index, slot_index in enumerate((4, 9, 14, 19)):
         slots[slot_index].update(judge_slot_fields(material_index))
@@ -479,7 +480,7 @@ KIND_TAGS = {
     KIND_INTERVAL: ZILIAO_RATE, KIND_DIFF_GROWTH: ZILIAO_RATE, KIND_DELTA: ZILIAO_DELTA,
     KIND_PROJECTION: ZILIAO_DELTA, KIND_BASE: ZILIAO_BASE, KIND_CUMULATIVE: ZILIAO_BASE,
     KIND_MULTIPLE: ZILIAO_QI, KIND_DETAIL: ZILIAO_QI, KIND_TEXT_READING: ZILIAO_QI, KIND_MIX: ZILIAO_MIX,
-    KIND_DELTA_SHARE: ZILIAO_SPEC, KIND_COUNT: ZILIAO_CMP, KIND_SORT: ZILIAO_CMP,
+    KIND_DELTA_SHARE: ZILIAO_SPEC, KIND_COUNT: ZILIAO_CMP, KIND_SORT: ZILIAO_CMP, KIND_JUDGE: ZILIAO_JUDGE,
 }
 
 GD_JUDGE_FORM_POOL = (
@@ -688,7 +689,7 @@ def gd_rotating_paper(paper_tier: str = "mid", rng=None, recent_kinds: list | No
                     elif kind == KIND_DIFF_GROWTH:
                         slot["brief"] += "。本题须求差值本身的增长率"
                 slots.append(slot)
-            slots.extend(_slot(FAMILY_JUDGE, ZILIAO_CMP, "", paper_tier, KIND_JUDGE) for _ in range(judges[index]))
+            slots.extend(_slot(FAMILY_JUDGE, ZILIAO_JUDGE, "", paper_tier, KIND_JUDGE) for _ in range(judges[index]))
         non_exact = [s for s in slots if s.get("option_format") not in (None, "exact")]
         if len(non_exact) < NON_EXACT_MIN:
             candidates = [s for s in slots if s.get("kind") in KIND_SPECS and not s.get("quick")
@@ -817,7 +818,7 @@ def gd_slots_5(paper_tier: str = "mid") -> list[dict]:
         s(FAMILY_SHARE_ADD, ZILIAO_SHARE, KIND_SHARE, "现期比重；数值精度按实际设问确定"),
         s(FAMILY_GROWTH, ZILIAO_RATE, KIND_RATE, "增长率"),
         s(FAMILY_AVG_CMP, ZILIAO_AVG, KIND_AVERAGE, "平均数或平均数增长率"),
-        s(FAMILY_JUDGE, ZILIAO_CMP, KIND_JUDGE, ""),
+        s(FAMILY_JUDGE, ZILIAO_JUDGE, KIND_JUDGE, ""),
     ]
     slots[-1].update(judge_slot_fields(0))
     return slots

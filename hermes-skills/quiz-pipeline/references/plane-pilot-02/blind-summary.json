@@ -1,0 +1,320 @@
+{
+  "a1": {
+    "key": "D",
+    "main_blind": [
+      "D",
+      "D"
+    ],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "c26f1a6b0f04537ede4e07b1e4743d3f269bf55a28fa7b8ac0a62655d7407ff1"
+  },
+  "a2": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "B"
+    ],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "8bd96552cbf4ee631962164deaaf0edfb145fbbae717e3308adb5741bc0365e8"
+  },
+  "a3": {
+    "key": "A",
+    "main_blind": [
+      "A",
+      "A"
+    ],
+    "final_blind": [
+      "A",
+      "A"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "247b6477c420d9c6f8cb9200ace59f84e6c009fe89e56d4755dfcc0aa6df66fe"
+  },
+  "a4": {
+    "key": "C",
+    "main_blind": [
+      "C",
+      "C"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "0e2f8b406ff6a46bfb89c0eb6f0c0df0f4d105274917a04af7cf9ac5d5d2fdef"
+  },
+  "a5": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "B"
+    ],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "37f1261bb8babb8afced1c417e68149c38ce72c52b2717bdb415b833e04d2982"
+  },
+  "a6": {
+    "key": "C",
+    "main_blind": [
+      "C",
+      "C"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "5dbcdf619515a7dcf302caff0b8eaffe80d5d37a8a1622d5b6a4a702d633dd3f"
+  },
+  "b1": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "B"
+    ],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "f553792f116c84b40e89ab133b5f079731d00bb273134a62b997353c65166736"
+  },
+  "b2": {
+    "key": "D",
+    "main_blind": [
+      "D",
+      "D"
+    ],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "4b80831f15424dded752272d39916c3928aa480308ad982ac7577e691d0fd40e"
+  },
+  "b3": {
+    "key": "C",
+    "main_blind": [
+      "C",
+      "C"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "a289e7c0856507c1203c303b95bb890ca64884889c1ad4adbab860175812d5ed"
+  },
+  "b4": {
+    "key": "A",
+    "main_blind": [
+      "A",
+      "A"
+    ],
+    "final_blind": [
+      "A",
+      "A"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "310bcecf7af0fd6967d1d899bb970d8470c22dce62436d629210eaf537809a07"
+  },
+  "b5": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "A"
+    ],
+    "final_blind": [
+      "B",
+      "A"
+    ],
+    "scored": false,
+    "why": "另一种读法只看第三列。相邻黑格的四段间距均为 1、2、3、4，各出现一次，可选 A。它没解释前两列，故保留作对照。",
+    "png_sha256": "f9d1dc31c8a8f0893bfbce676ea7854f9a4f8ef5e8d745e2e0b492fb60b6c3eb"
+  },
+  "b6": {
+    "key": "D",
+    "main_blind": [
+      "?",
+      "A"
+    ],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "b43e8320dc21687033e1870a3a3f32d23984a62b5dfb4e513c2aa50b804bd91d"
+  },
+  "c1": {
+    "key": "C",
+    "main_blind": [
+      "C",
+      "C"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "5056784ba03a9107645b21692709c80fa5927d5a8baab10e5d611267fb8ddc8f"
+  },
+  "c2": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "B"
+    ],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "12d83aa5d0920ff8c5f1b1b070a9fce09c613cca2d758b1ee6a4a2d0136ff6db"
+  },
+  "c3": {
+    "key": "D",
+    "main_blind": [
+      "D",
+      "D"
+    ],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "be3ce8cf4cdcd33bd8d8108779169135959d6bab6db71b428f236eab62bc204c"
+  },
+  "c4": {
+    "key": "B",
+    "main_blind": [
+      "B",
+      "B"
+    ],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "df7fe5169d363409139c5e85bf44efdca316f6a35e9ca1b90091751c4eee4dce"
+  },
+  "c5": {
+    "key": "C",
+    "main_blind": [
+      "C",
+      "C"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "dfe5f5704c25d9ecd13822b23ba7980244542cfeaea3c78a69263bdf22b6241e"
+  },
+  "c6": {
+    "key": "A",
+    "main_blind": [
+      "A",
+      "A"
+    ],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": false,
+    "why": "若数灰格之间共用的边，前两行也满足 1＋1＝2、0＋0＝0，末行 3＋0＝3 则指向 C。两种算法都能解释整行。",
+    "png_sha256": "8f42d66464f71249900df3d00881689ef081fc778c089320add415b021abda99"
+  },
+  "d1": {
+    "key": "B",
+    "main_blind": [],
+    "final_blind": [
+      "D",
+      "B"
+    ],
+    "scored": false,
+    "why": "也可数所有水平线段。前五图为 2、3、2、3、2，只有 D 延续到 3。这个规律与按两面直角数判断给出不同选项。",
+    "png_sha256": "1deaab6076f14c640031ee0a0457d7d97bbb5908ee48f9e59ddf87543a9b7693"
+  },
+  "d2": {
+    "key": "C",
+    "main_blind": [],
+    "final_blind": [
+      "?",
+      "B"
+    ],
+    "scored": false,
+    "why": "另有两种分法。以边长的六分之一为单位，按黑区总面积奇偶可选 B。按是否有高大于宽的黑区可选 D。",
+    "png_sha256": "02bc08984d0eed974fba5d1c5875d9614945176c0c3f678179bb4efeaedd091b"
+  },
+  "d3": {
+    "key": "B",
+    "main_blind": [],
+    "final_blind": [
+      "B",
+      "B"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "63a54898d1fc237d4ea07ac235c51edaf55d2e772252269c2cdd4a86998d196c"
+  },
+  "d4": {
+    "key": "C",
+    "main_blind": [],
+    "final_blind": [
+      "C",
+      "C"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "05ffaf6b01ed6b91f8d2a18bcf41c30ae76857feb82dcb3fecd4a6cf402b981a"
+  },
+  "d5": {
+    "key": "D",
+    "main_blind": [],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "c48e6319c94f8a3099a69dbf411cc52c2ab3cefe278e4dbd7c507613702a3fe4"
+  },
+  "d6": {
+    "key": "D",
+    "main_blind": [],
+    "final_blind": [
+      "D",
+      "D"
+    ],
+    "scored": true,
+    "why": "",
+    "png_sha256": "d965c0793bc0e2e335bba7eb00ff385ae033a2d9850c2924f8789ec70be2fbdb"
+  }
+}

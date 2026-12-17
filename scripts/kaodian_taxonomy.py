@@ -109,6 +109,7 @@ ZILIAO_MIX = "资料分析-盐水类-十字交叉法与混合增长率"
 ZILIAO_CMP = "资料分析-比较类-双线法与增量比较"
 ZILIAO_AVG = "资料分析-平均类-一般平均值与年均增速/增量"
 ZILIAO_SPEC = "资料分析-特殊考点-拉动增长、贡献率与容斥"
+ZILIAO_JUDGE = "资料分析-综合分析-综合分析题"
 ZILIAO_STEPS = "资料分析-每题四步-每题四步"
 KNOWN_ZILIAO_TAGS = {
     ZILIAO_QI,
@@ -124,6 +125,7 @@ KNOWN_ZILIAO_TAGS = {
     ZILIAO_CMP,
     ZILIAO_AVG,
     ZILIAO_SPEC,
+    ZILIAO_JUDGE,
     ZILIAO_STEPS,
 }
 ZILIAO_METHOD_TAGS = {ZILIAO_ADD, ZILIAO_MUL, ZILIAO_415, ZILIAO_STEPS}
@@ -708,11 +710,23 @@ def assert_registerable_tag(kaodian: str, module: str = "") -> str:
     )
 
 
+SCIENCE_FENBI_TAGS = {
+    "判断推理-科学推理-科学推理-物理",
+    "判断推理-科学推理-科学推理-化学",
+    "判断推理-科学推理-科学推理-生物",
+    "判断推理-科学推理-科学推理-地理",
+}
+
+
 def validate_ai_primary_tag(raw: str, category: str = "") -> str:
     """AI 练题主标签必须落到粉笔 L3、其下 L4，或已登记的新补录考点。"""
     tag = (raw or "").strip()
     if not tag:
         raise ValueError("缺规范考点标签 tags[0]（也可用 knowledge_point）")
+    if tag.split("-@", 1)[0] in SCIENCE_FENBI_TAGS:
+        if category and normalize_module(category) not in {"科学推理", "判断推理"}:
+            raise ValueError(f"模块与考点不一致：{category} / {tag}")
+        return tag
     named_module = normalize_module(tag.split("-", 1)[0]) if "-" in tag else ""
     known_modules = set(fenbi_l3_by_module()) | {"科学推理", "资料分析"}
     if category and named_module in known_modules and normalize_module(category) != named_module:

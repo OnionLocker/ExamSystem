@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "methods": [
+    {"id":"ref:cell-crossing","tag":"判断推理-图形推理-数量规律","name":"折线穿格计数","ask":"明确穿过格子内部和仅经过格点的区别，再逐图计数。"},
+    {"id":"ref:curved-projection","tag":"判断推理-图形推理-空间类-三视图","name":"曲面立体投影","ask":"用曲面朝向和轮廓线排除不可能的视图。"},
+    {"id":"ref:pyramid-top","tag":"判断推理-图形推理-空间类-三视图","name":"四棱锥俯视图","ask":"利用垂直棱确定顶点在底面上的投影，再投影其余侧棱。"},
+    {"id":"ref:ring-tracks","tag":"判断推理-图形推理-位置规律","name":"同色块内外圈独立移动","ask":"先按内外圈分开追踪，再合并位置。"},
+    {"id":"ref:l-block-series","tag":"判断推理-图形推理-空间类-立体拼接","name":"立体构件递增序列","ask":"把连续立体拆成重复构件，比较数量与连接位置。"},
+    {"id":"ref:touching-contours","tag":"判断推理-图形推理-属性规律","name":"轮廓接触与对称性辨析","ask":"多种轮廓排列的共同属性需排除其他合理解释。","candidate":true},
+    {"id":"ref:white-join","tag":"判断推理-图形推理-样式规律","name":"灰白格保向拼合","ask":"按行平移两块，不旋转、不翻转、不重叠、不改色，核对拼合后的轮廓和各格颜色。"},
+    {"id":"ref:gray-sequence","tag":"判断推理-图形推理-黑白块类","name":"灰白格序列规律待辨","ask":"逐格核对数量和位置变化，尚未充分排除替代规律。","candidate":true},
+    {"id":"ref:double-net","tag":"判断推理-图形推理-空间类-六面体","name":"两个同展开图折盒拼接","ask":"对两个立方体分别检查可见三面和条纹朝向，再验证拼成的长方体。"},
+    {"id":"ref:colored-min","tag":"判断推理-图形推理-空间类-三视图","name":"双色双视图反推最少方块","ask":"在前、左可见颜色和整面连通约束下，找最少方块数。允许粘贴，不能假定逐列落地。"},
+    {"id":"ref:contour-site","tag":"科学推理-地理-等高线","name":"等高线地形与选址","ask":"结合等高线弯曲方向、标高和疏密，判断地形和活动选址是否相符。"},
+    {"id":"ref:force-speed","tag":"科学推理-力学-运动图像","name":"力和速度双图分段读数","ask":"统一两个图的时间段，用速度变化、位移和作用力判断做功情况。"},
+    {"id":"ref:contact-friction","tag":"科学推理-力学-摩擦与惯性","name":"多接触面摩擦方向","ask":"逐个隔离相对静止的物块，按接触面区分相对运动和运动趋势。"},
+    {"id":"ref:thermistor","tag":"科学推理-电学-欧姆定律","name":"热敏电阻动态电路","ask":"先确定串并联关系，再沿阻值、分压与支路电流判断变化。"},
+    {"id":"ref:bottom-load","tag":"科学推理-压强与浮力-容器底部受力","name":"注水时底部压力分段图","ask":"区分未浸没和浸没后，比较排液量与支持力变化。"},
+    {"id":"ref:power-switch","tag":"科学推理-电学-电功率","name":"按功率档位反推开关接线","ask":"逐档检查通路与发热元件功率，比较电路可行性。"},
+    {"id":"ref:displacement","tag":"科学推理-压强与浮力-阿基米德原理","name":"量筒四次读数测密度","ask":"区分漂浮增载和直接浸没两组读数差，分别求质量和体积。"},
+    {"id":"ref:conductivity","tag":"科学推理-化学-反应类型","name":"反应进程与灯泡亮度","ask":"先判断溶液中导电粒子的变化，再联系电流和灯泡亮度。"},
+    {"id":"ref:organ-response","tag":"判断推理-科学推理-科学推理-生物","name":"多条浓度效应曲线判读","ask":"按器官名称追踪曲线，用相同浓度下的纵坐标比较促进和抑制。"}
+  ],
+  "papers": [
+    {
+      "id":"gd-2024","source":"gd","year":2024,
+      "pdf":"省考/2024年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "sha256":"1a4f76d3015d1c15badb9a6936b6577f9ed0bfcb41fe360a2ba1bc59fd942cd3",
+      "items":[
+        {"q":46,"pages":[7],"method":"figure:bw_grid","note":"九宫格逐行黑白块叠加。"},
+        {"q":47,"pages":[7],"method":"ref:cell-crossing","note":"方格底面配两段折线，参照两档参数中的穿格限制。"},
+        {"q":48,"pages":[8],"method":"figure:paper_cut","note":"正方形沿对角线两次折叠后剪切展开。"},
+        {"q":49,"pages":[8],"method":"ref:curved-projection","note":"顶部有弧面，不能用纯方块替代。"},
+        {"q":67,"pages":[11,12],"method":"ref:contour-site","note":"结合等高线判断露营、河流及攀岩选址。"},
+        {"q":68,"pages":[12],"method":"ref:force-speed","note":"F-t 与 v-t 两图分段。"}
+      ]
+    },
+    {
+      "id":"gd-2025","source":"gd","year":2025,
+      "pdf":"省考/2025年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "sha256":"32936fac98656ae2091a446810d6fc36966a4cb4e2535c2fcd0be51f81d61436",
+      "items":[
+        {"q":46,"pages":[7],"method":"ref:pyramid-top","note":"矩形底面，给定一条垂直于底面的棱。"},
+        {"q":47,"pages":[8],"method":"figure:style_overlay","note":"分组叠加保留重合部分，仅作叠加族参照。"},
+        {"q":49,"pages":[8],"method":"ref:ring-tracks","note":"4×4 同色方块分圈追踪。"},
+        {"q":67,"pages":[12],"method":"ref:contact-friction","note":"夹物器匀速上提，比较三个物块上的摩擦力。"},
+        {"q":69,"pages":[12],"method":"ref:thermistor","note":"热敏电阻并联支路与灯泡串联。"}
+      ]
+    },
+    {
+      "id":"gd-2026","source":"gd","year":2026,
+      "pdf":"省考/2026年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "sha256":"099a493d2329e6cc8fb756ce2f9ff7f6db88c37452bd95717a7e7bc21731e34d",
+      "items":[
+        {"q":48,"pages":[8],"method":"figure:plane_tiling","note":"四块保持方向拼接，禁止翻转旋转。"},
+        {"q":49,"pages":[9],"method":"ref:l-block-series","note":"依次增加立体构件，问下一项。"},
+        {"q":50,"pages":[9],"method":"figure:cube_net","note":"单个六面体展开图折叠，带方向性图案。"},
+        {"q":67,"pages":[13],"method":"ref:bottom-load","note":"加水至装满，判断压力与水深关系。"},
+        {"q":68,"pages":[13],"method":"ref:power-switch","note":"按关闭、低功率、高功率判断接线。"}
+      ]
+    },
+    {
+      "id":"gd-2027","source":"gd","year":2027,
+      "pdf":"省考/2027年广东省公务员录用考试《行测》题（网友回忆版）.pdf",
+      "sha256":"0b55b363af91300c8768d4d80d2d3c5f4b1e392ec284a808cfee621e52d649f4",
+      "items":[
+        {"q":46,"pages":[11,12],"method":"ref:touching-contours","note":"原卷的序列图跨页，暂存题型线索。"},
+        {"q":47,"pages":[12],"method":"ref:white-join","note":"九宫格前两列各有白格，第三列为拼合图。"},
+        {"q":48,"pages":[12,13],"method":"ref:gray-sequence","note":"4×4 灰白格序列，暂存题型线索。"},
+        {"q":49,"pages":[13],"method":"ref:double-net","note":"同一展开图折成两盒后拼接。"},
+        {"q":50,"pages":[13],"method":"ref:colored-min","note":"左、主视图均有灰色，整面粘贴，问最小数量。"},
+        {"q":51,"pages":[14],"method":"判断推理-逻辑判断-翻译推理-@lp-translation-logic#necessary-only-if","also":["判断推理-逻辑判断-翻译推理-@trans-dilemma#forward-chain"],"note":"只有才与如果不则不，必要条件串联。"},
+        {"q":52,"pages":[14],"method":"判断推理-逻辑判断-原因解释-@explain-difference#aggregate-composition-shift","note":"多数型号销量差与总销量高并存，区分型号数量和各型号贡献。"},
+        {"q":66,"pages":[18],"method":"ref:contact-friction","note":"叠块沿斜面匀速下滑，逐个接触面判断。"},
+        {"q":67,"pages":[18,19],"method":"ref:displacement","note":"空杯、载物漂浮和金属块沉底，图在次页。"},
+        {"q":68,"pages":[19],"method":"ref:conductivity","note":"气体持续通入，反应与电路共同决定亮度。"},
+        {"q":69,"pages":[19,20],"method":"ref:organ-response","note":"三条曲线共用浓度轴，图在次页。"},
+        {"q":70,"pages":[20],"method":"ref:contour-site","note":"依据等高线辨山脊、山谷和露营地点。"}
+      ]
+    }
+  ]
+}

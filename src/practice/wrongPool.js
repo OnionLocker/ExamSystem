@@ -30,7 +30,8 @@ const keyOf = (prompt) => prompt;
 /**
  * 记一道做错的题。跳过的题同样算错、同样入池。
  */
-export const recordWrong = (subId, { prompt, answer, tolerance, userAnswer }) => {
+export const recordWrong = (subId, item) => {
+  const { prompt, answer, tolerance, userAnswer, choices, explain, badge, answerKind } = item || {};
   if (!subId || !prompt) return;
   const pool = loadPool();
   const list = pool[subId] ? [...pool[subId]] : [];
@@ -43,8 +44,12 @@ export const recordWrong = (subId, { prompt, answer, tolerance, userAnswer }) =>
     tolerance: tolerance ?? 0,
     lastWrongAt: Date.now(),
     lastUserAnswer: userAnswer ?? null,
-    kind: classifyError(userAnswer, answer).code,
+    kind: choices ? 'choice' : classifyError(userAnswer, answer).code,
   };
+  if (Array.isArray(choices) && choices.length > 0) base.choices = choices;
+  if (explain) base.explain = explain;
+  if (badge) base.badge = badge;
+  if (answerKind) base.answerKind = answerKind;
 
   if (idx >= 0) {
     list[idx] = { ...list[idx], ...base, wrongCount: (list[idx].wrongCount || 0) + 1, clearStreak: 0 };
@@ -81,14 +86,23 @@ export const recordRecallCorrect = (subId, prompt) => {
   savePool(pool);
 };
 
-// 存进去的是纯数据，displayAnswer 这种函数丢了，重出时按 tolerance 还原
+// 存进去的是纯数据，displayAnswer 这种函数丢了，重出时按题型还原
 const rehydrate = (item) => {
   const q = { prompt: item.prompt, answer: item.answer, fromWrongPool: true };
-  if (item.tolerance) {
+  if (Array.isArray(item.choices) && item.choices.length > 0) {
+    q.choices = item.choices;
+    const idx = Number(item.answer) - 1;
+    const letter = ['A', 'B', 'C', 'D'][idx] || String(item.answer);
+    const label = item.choices[idx] ?? '';
+    q.displayAnswer = () => `${letter}. ${label}`;
+  } else if (item.tolerance) {
     q.tolerance = item.tolerance;
     q.displayAnswer = (n) =>
       `${n}（精确值，允许 ${item.answer - item.tolerance} ~ ${item.answer + item.tolerance}）`;
   }
+  if (item.explain) q.explain = item.explain;
+  if (item.badge) q.badge = item.badge;
+  if (item.answerKind) q.answerKind = item.answerKind;
   return q;
 };
 

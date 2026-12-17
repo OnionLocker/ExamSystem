@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeAnswer } from '../src/answers.js';
+import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenbiTree.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -357,11 +358,143 @@ function validateQuestions(dir, manifest, materialMap, rep) {
       rep.err(loc, `region 不在枚举内: ${region}`);
   });
 
+  validateBatchQuestionTags(arr, rep);
+
   if (manifest?.kind === 'ai-generated') {
-    validateAiQuestionTags(arr, rep);
+    const aiTargets = arr.filter((q) => !isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q)));
+    if (aiTargets.length) {
+      validateAiQuestionTags(aiTargets, rep);
+    }
   }
 
   return arr;
+}
+
+const SCIENCE_LEAVES = new Set([
+  '科学推理-物理',
+  '科学推理-化学',
+  '科学推理-生物',
+  '科学推理-地理',
+]);
+
+export function extractPrimaryTag(q) {
+  if (Array.isArray(q?.tags)) {
+    for (const item of q.tags) {
+      const s = String(item ?? '').trim();
+      if (s) return s;
+    }
+  }
+  const kp = String(q?.knowledge_point ?? '').trim();
+  if (kp) return kp;
+  if (Array.isArray(q?.knowledge_points)) {
+    for (const item of q.knowledge_points) {
+      const s = String(item ?? '').trim();
+      if (s) return s;
+    }
+  }
+  return '';
+}
+
+export function isTagExemptQuestion(q) {
+  const cat = String(q?.category || '').trim();
+  const sub = String(q?.sub_category || '').trim();
+  if (cat === '常识判断') return true;
+  if (cat === '判断推理' && sub !== '科学推理') {
+    const raw = extractPrimaryTag(q);
+    if (raw && (raw.startsWith('科学推理-') || raw.startsWith('判断推理-科学推理-'))) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function resolveCanonicalTag(rawTag) {
+  const raw = String(rawTag ?? '').trim();
+  if (!raw) return null;
+  const atIdx = raw.indexOf('-@');
+  const base = atIdx >= 0 ? raw.slice(0, atIdx).trim() : raw;
+  const kaofa = atIdx >= 0 ? raw.slice(atIdx).trim() : '';
+  if (!base || (atIdx >= 0 && kaofa.length <= 2)) return null;
+
+  let cur = base;
+  const seen = new Set();
+  while (LEGACY_ALIASES[cur] && !seen.has(cur)) {
+    seen.add(cur);
+    cur = String(LEGACY_ALIASES[cur]).trim();
+  }
+
+  const parsed = parseFenbiTag(cur);
+  if (!parsed) return null;
+  const canonicalBase = composeTag(parsed.module, parsed.l2, parsed.l3, parsed.l4);
+  const canonicalTag = kaofa ? `${canonicalBase}${kaofa}` : canonicalBase;
+  return {
+    raw,
+    base,
+    kaofa,
+    parsed,
+    canonicalBase,
+    canonicalTag,
+    aliased: base !== canonicalBase,
+  };
+}
+
+export function validateQuestionPrimaryTag(q) {
+  if (isTagExemptQuestion(q)) {
+    return { exempt: true, resolved: null };
+  }
+  const cat = String(q?.category || '').trim();
+  const sub = String(q?.sub_category || '').trim();
+  const raw = extractPrimaryTag(q);
+  if (!raw) {
+    return {
+      exempt: false,
+      error: `非豁免题（category=${cat || '未填'}${sub ? `/${sub}` : ''}）缺少规范主知识点标签（tags[0]/knowledge_point/knowledge_points[0]）`,
+    };
+  }
+  const resolved = resolveCanonicalTag(raw);
+  if (!resolved) {
+    return {
+      exempt: false,
+      error: `知识点标签无法解析到 fenbiTree.json 合法叶子节点: "${raw}"`,
+    };
+  }
+  const expectedModule = cat === '科学推理' ? '判断推理' : cat;
+  if (cat && resolved.parsed.module !== expectedModule) {
+    return {
+      exempt: false,
+      error: `知识点归属模块与 category 不一致: category="${cat}"，标签 "${raw}" 解析为 "${resolved.canonicalTag}"`,
+    };
+  }
+  if (cat === '科学推理' || sub === '科学推理') {
+    if (
+      resolved.parsed.module !== '判断推理'
+      || resolved.parsed.l2 !== '科学推理'
+      || !SCIENCE_LEAVES.has(resolved.parsed.l3)
+    ) {
+      return {
+        exempt: false,
+        error: `科学推理题主标签必须解析为 物理/化学/生物/地理 四科之一，收到: "${raw}"`,
+      };
+    }
+  }
+  if (cat === '数量关系' && (sub === '数字推理' || sub === '数学运算') && resolved.parsed.l2 !== sub) {
+    return {
+      exempt: false,
+      error: `数量关系 sub_category="${sub}" 与知识点 "${resolved.canonicalTag}" 不一致`,
+    };
+  }
+  return { exempt: false, resolved };
+}
+
+function validateBatchQuestionTags(questions, rep) {
+  (questions || []).forEach((q, idx) => {
+    const loc = `questions[${idx}]${q?.external_id ? ` (${q.external_id})` : ''}`;
+    const check = validateQuestionPrimaryTag(q);
+    if (check.error) {
+      rep.err(loc, check.error);
+    }
+  });
 }
 
 function validateAiQuestionTags(questions, rep) {
