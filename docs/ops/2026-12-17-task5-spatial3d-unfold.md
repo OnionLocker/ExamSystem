@@ -199,3 +199,10 @@ curl --noproxy '*' -fsS http://127.0.0.1:5173/api/health
 ```
 
 沿用上文的浏览器环境执行回滚版本的 `node scripts/e2e-spatial-assembly.mjs`，验证前三个模块可用，翻滚展开恢复为「即将上线」。若采用临时检出，恢复时执行 `git checkout main` 与 `npm run build`，复查三个 HTTP 请求并重跑三套 Playwright 脚本。
+
+## GitHub push 补记（盒子 gh）
+- 时间（Asia/Shanghai）：2026-12-17 21:42:20 +0800
+- 方式：盒子端从 gcp remote fast-forward merge 后，用 OnionLocker gh 凭据 push origin main
+- 结果：origin/main == HEAD == 67623276ce791fad9f5fe8a10e1aa0b76664d99d
+- 功能提交：a452eea0927a3c8be29cbabd7640b03a76aa3a49
+- 无 force-push，无历史改写
