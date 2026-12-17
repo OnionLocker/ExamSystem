@@ -68,7 +68,22 @@
 任务开始时本地 `main` 位于 `496f456f9c78e5ba96426718df063773548e7b15`，比远端 `bb3cc31bb7bbbe23a28df83abe0e96b8fa55caad` 领先 33 笔。工作区有 85 个变动路径。按昨夜起点归档对 7 个重叠文件分别暂存旧版和交付版，工作区原文保持不变。
 
 1. `510a311872c1e8a8829755a16d2960415a7b2c49` 保存 P3 前的 49 个既有改动路径，含资料快训、标签校验、考法试点及仅下载地址变化的锁文件。该提交逐项符合昨夜清单的 43 个起点状态。
-2. 本记录与审计原文随 P3 一起提交。P3 为清单内的 10 项修改、33 项新增，含试练界面、审定题册、脚本、测试和技能文档。可用 `git log -1 --diff-filter=A --format=%H -- docs/ops/2026-12-17-task1-figure72-deploy.md` 取得发布提交。通过 `git push origin main` 快进推送，使用 `git ls-remote origin refs/heads/main` 与本地 HEAD 比对。
+2. `38910f749faa8720176d6da9a1b677730b8a53bb` 为生产发布提交。清单内 10 项修改、33 项新增，含试练界面、审定题册、脚本、测试和技能文档，另附本记录及审计原文。
+
+### 远端同步记录
+
+15:57 执行 `git push origin main` 时，当前服务器账户没有 GitHub HTTPS 写入凭据，Git 在认证阶段退出，状态码 128。15:58:57 通过 `git ls-remote` 确认远端仍为 `bb3cc31bb7bbbe23a28df83abe0e96b8fa55caad`。生产发布与验收已完成，首次推送未完成。未改写历史，未强制推送。
+
+为保留远端基点到生产发布提交之间的 35 笔提交，已在隔离仓库验证增量包能从上述基点快进到 `38910f7`。包保存在主机的 `/home/russellyuan/backups/examsystem-task1-20261217/figure72-release.bundle`，SHA-256 为 `b23d366c5c772d839768317b2b7cc8b07c55eb3d95a41625b4cde80022faff04`。本节为发布后补记。当前分支保留全部提交。
+
+服务器取得写入权限后，从仓库根目录按下列命令同步并复核。若远端已分叉，停止并核对新增提交。
+
+```bash
+set -euo pipefail
+git push origin main
+test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+git status -sb
+```
 
 ## 回滚操作
 
