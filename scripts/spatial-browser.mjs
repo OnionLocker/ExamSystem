@@ -102,7 +102,7 @@ async function exercise(browser, mobile, checkTool) {
     }
     await click(button('截面实验'));
     assert.ok(await button('立体拼合').isEnabled());
-    assert.ok(await page.getByRole('button', { name: /翻滚展开.*即将上线/ }).isDisabled());
+    assert.ok(await button('翻滚展开').isEnabled());
     const lab = page.locator('nav[aria-label="空间工具"]').locator('..');
     assert.ok(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= globalThis.innerWidth));
     const summary = await checkTool({ page, lab, mobile, click, button, screenshot });

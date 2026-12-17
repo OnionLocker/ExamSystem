@@ -8,6 +8,9 @@ export { planeFromPoints, pointOnPlane } from './plane.js';
 export { CUBE_ROTATIONS, applyRotation, quarterTurn, normalizePiece, uniqueOrientations } from './rotations.js';
 export { validatePlacement, solveAssembly, assembleModel } from './assembly.js';
 export { assemblyBlocks, assemblyViews, renderAssemblySvg } from './assemblySvg.js';
+export { STANDARD_NETS, PATTERN_TYPES, validateNet, foldNet, oppositePairs, sharedEdges } from './nets.js';
+export { cubeView, matchCubeView, rollCube, unfoldModel } from './unfold.js';
+export { renderUnfoldSvg, renderNetSvg, renderCubeSvg, renderRollSvg } from './unfoldSvg.js';
 
 // 右手系，Y 向上，X 向右，Z 朝前。eye 指向观察者，视线沿 -eye。
 // right × up = eye。左视图右边是物体前方，俯视图上边是物体后方。

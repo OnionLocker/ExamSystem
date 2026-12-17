@@ -815,7 +815,7 @@ const App = () => {
               {activeTab === 'aiPractice' && 'AI 练题 · 定向强化'}
               {activeTab === 'shenlun' && '申论 · 县镇卷 / 省市卷'}
             </h2>
-            <p className="text-sm font-medium text-slate-400">{activeTab === 'spatialLab' ? '搭建立体模型，观察三视图与截面，练习立体拼合。' : '保持节奏，稳步提升。'}</p>
+            <p className="text-sm font-medium text-slate-400">{activeTab === 'spatialLab' ? '观察三视图与截面，练习立体拼合、折纸盒和六面体翻滚。' : '保持节奏，稳步提升。'}</p>
           </div>
         </header>
 
