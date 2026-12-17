@@ -1,0 +1,7 @@
+Task6 Hydrogen gen1 Neon blind-solve results (Asia/Shanghai 2026-12-17 ~22:44)
+PASS: ai-fullratio5-20261217-oak-04
+FAIL drops:
+- cedar-01: Q003 SVG <!-- Opt C (Correct): ... --> spoiler comment
+- maple-02: Q004 contour SVG label misalignment + spoiler comments; figure ambiguity
+- pine-03: Q003 SVG comments "Correct Option A: 6 faces" etc.
+Need 2 more PASS sets via hydrogen gen2.

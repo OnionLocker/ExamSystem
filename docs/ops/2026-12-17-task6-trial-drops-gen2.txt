@@ -1,0 +1,8 @@
+Task6 Hydrogen gen2 Neon blind-solve (Asia/Shanghai 2026-12-17)
+PASS keep:
+- oak-04 (gen1): spatial unfold + physics circuit
+- aspen-07: plane XOR matrix + physics buoyancy
+- larch-08: spatial unfold + physics optics
+FAIL drops:
+- birch-05: Q005 explanation fact error (claims 2023 YoY=24.5% but actual ~24.9%)
+- willow-06: Q003 stem wording error (height vs depth step lines) + contour.svg overflows viewBox
