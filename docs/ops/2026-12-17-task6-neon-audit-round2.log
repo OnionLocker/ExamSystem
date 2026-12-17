@@ -1,0 +1,50 @@
+### 复审摘要
+
+对提交 `dda5962`（基于前序 `ef8841f` 与基准 `origin/main` `00fb185`）完成了独立只读复审。上一轮唯一 Blocker 已完整修复，回归测试、数据库基线与规格/校验/导入路径均通过，未发现新问题。
+
+1. **上一轮 Blocker 已修复（PASS）**
+   - 代码核查：[AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L167-L172) 将「紧凑 4 列字母选项布局」`hasChoiceSheet(q)`（匹配 `/(?:-question\.png|\.svg)$/`）与「题干已嵌图需 `sr-only`」`stemEmbeddedInImage(q)`（`hasChoiceSheet(q) && /-question\.png$/.test(q.stem_images[0])`）彻底拆分。
+   - 全文件仅有两处 `sr-only`：复盘页 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L550) 与做题页 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L1497)，均已改为 `stemEmbeddedInImage(...) ? 'sr-only' : ...`；两页选项区布局（[L554-L556](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L554-L556)、[L1508-L1513](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx#L1508-L1513)）继续由 `sheet = hasChoiceSheet(...)` 控制。
+   - 可复现断言验证：提交内新增的 [test-inline-review.mjs](file:///home/russellyuan/ExamSystem/scripts/test-inline-review.mjs#L67-L77) 覆盖 `combined.svg`、`section.exam.svg`、`reviewed-question.png` 三类 SSR 断言并通过；审计补充的 9 组边界矩阵（合版 `.svg`、单张空间 `.svg` + `A/B/C/D`、空间 `.svg` + 描述性选项、拆分 5 图 `.svg`、审定 `-question.png`、`q1-question.png.svg`、普通 `.png`、`科学推理` `.svg`、`null`）在 Vite SSR 下对 `hasChoiceSheet`、`stemEmbeddedInImage` 与 `ReviewItem` 渲染结果全部一致，确认仅 `-question.png` 触发 `sr-only`，所有 `.svg` 题干保持可见。
+2. **回归与基线核查（PASS）**
+   - `test-ai-quiz-spec.mjs` 27/27 通过；`test-spatial-*.mjs` 53/53 通过；`test-inline-review.mjs`、`test-practice-modules.mjs`、`test-question-paper-order.mjs` 及改动文件 ESLint 均通过。
+   - `data/exam.db` 只读计数审计前后一致：`8987/404/5844/3847/1160/414`。
+   - `00fb185..dda5962` 全量 diff（28 files）不含 `data/` 或 `dist/`；工作区干净。
+3. **规格 / 校验 / 导入路径完整性（PASS）**
+   - `ef8841f..dda5962` 仅修改 4 个文件（[AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx)、[test-inline-review.mjs](file:///home/russellyuan/ExamSystem/scripts/test-inline-review.mjs)、[2026-12-17-task6-ai-quiz-spec-impl-notes.md](file:///home/russellyuan/ExamSystem/docs/ops/2026-12-17-task6-ai-quiz-spec-impl-notes.md)、[2026-12-17-task6-neon-audit-round1.log](file:///home/russellyuan/ExamSystem/docs/ops/2026-12-17-task6-neon-audit-round1.log)），未改动 `docs/ai-quiz-spec/`、`validate-batch.mjs`、`validate-svg.py`、`full-ratio-5.mjs`、`import-batch.mjs`、`test-ai-quiz-spec.mjs`。
+   - 在 tip `dda5962` 下实测 `validate-batch.mjs` 校验样例通过，独立 `mktemp` 临时库实测 `import-batch.mjs` 成功写入 5 题 + 1 材料、逐字节复制 6 张 SVG、改写 `/q-images/...svg` 路径、不写入 `ai_daily_batch_runs`/`reference_context_runs`，且重复导入被拒绝（exit 1）。
+
+---
+
+### 命令与关键结果摘录
+
+1. **Git 范围与 `data/`/`dist/` 核查**
+   - `git status --short && echo "HEAD=$(git rev-parse --short HEAD) origin/main=$(git rev-parse --short origin/main)"`
+     - 结果：空输出（working tree clean），`HEAD=dda5962 origin/main=00fb185`
+   - `git diff --stat ef8841f..dda5962`
+     - 结果：`4 files changed, 92 insertions(+), 3 deletions(-)`；`git diff --name-only ef8841f..dda5962 -- docs/ai-quiz-spec/ scripts/validate-batch.mjs scripts/validate-svg.py scripts/full-ratio-5.mjs scripts/import-batch.mjs scripts/test-ai-quiz-spec.mjs` 输出为空
+   - `git diff --name-only 00fb185..dda5962 | grep -E '^(data|dist)/' || echo "No data/ or dist/ in diff"`
+     - 结果：`No data/ or dist/ in diff`
+
+2. **Blocker 修复可复现断言（SSR + 源码调用点）**
+   - `node scripts/test-inline-review.mjs`
+     - 结果：`Inline review: summary entry, original question, answer states, evidence and empty report passed.`
+   - `node --input-type=module`（检查 [AIQuizSession.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizSession.jsx) 全部 `sr-only` 调用点 + Vite SSR 断言 9 组 `hasChoiceSheet`/`stemEmbeddedInImage`/`ReviewItem` 矩阵）
+     - 结果：`sr-only call sites verified: L550, L1497`；`ALL 9 MATRIX CASES PASSED (predicates + ReviewItem SSR)`
+
+3. **回归测试与 ESLint**
+   - `node --test scripts/test-ai-quiz-spec.mjs` → `tests 27, pass 27, fail 0`
+   - `node --test scripts/test-spatial-*.mjs` → `tests 53, pass 53, fail 0`
+   - `node --test scripts/test-practice-modules.mjs` → `tests 1, pass 1, fail 0` (`ok: practice modules / DAILY_SLUG tuxing`)
+   - `node scripts/test-question-paper-order.mjs` → 通过
+   - `npx eslint scripts/full-ratio-5.mjs scripts/import-batch.mjs scripts/test-ai-quiz-spec.mjs scripts/test-inline-review.mjs scripts/validate-batch.mjs src/aiPractice/AIQuizHome.jsx src/aiPractice/AIQuizSession.jsx src/aiPractice/practiceModules.js` → `ESLINT_OK`（exit 0）
+
+4. **校验、隔离导入与只读数据库基线**
+   - `EXAM_DB=:memory: node scripts/validate-batch.mjs docs/ai-quiz-spec/examples/sample-fullratio5`
+     - 结果：`✓ 校验通过  batch_id=ai-fullratio5-20261217-sample-01  题目=5`
+   - 临时 `mktemp` 目录 + `EXAM_DB="$TMPDIR/test.db" node scripts/import-batch.mjs docs/ai-quiz-spec/examples/sample-fullratio5`
+     - 结果：`imported: questions=5 materials=1 daily_runs=0 ref_runs=0`，`svg byte-for-byte match: ['a.svg', 'b.svg', 'c.svg', 'd.svg', 'lever.svg', 'sequence.svg']`，二次导入 `duplicate import exit code: 1`（`五题卷 batch_id 或 external_id 已存在，请使用新 ID`）
+   - `python3` 只读查询 `file:data/exam.db?mode=ro&immutable=1`（审计开始与结束两次核对）
+     - 结果：`FINAL_DB_BASELINE: 8987/404/5844/3847/1160/414`
+
+VERDICT: PASS
