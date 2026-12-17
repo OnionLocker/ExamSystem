@@ -42,6 +42,19 @@ assert.equal(moduleOf(collected), '图形题目');
 assert.equal(dailyDateOf(collected), '2026-09-10');
 assert.equal(nameOf(collected), '广东省考行测-图形题目-20260910');
 
+for (const [profile, subject, module] of [
+  ['tuxing5', '图形推理', '图形题目'],
+  ['kexue5', '科学推理', '科学推理'],
+]) {
+  const source = `广东省考行测-${subject}-20261217`;
+  for (const slug of ['cedar-01', 'cedar-02']) {
+    const batch_id = `ai-${profile}-20261217-${slug}`;
+    assert.equal(moduleOf({ batch_id }), module);
+    assert.equal(dailyDateOf({ batch_id }), '2026-12-17');
+    assert.equal(nameOf({ batch_id, source }), `${source} · ${slug}`);
+  }
+}
+
 const targeted = {
   batch_id: '20260925_hermes_paizu_all_01', module: '数量关系',
   daily_plan_date: '2026-09-25',
