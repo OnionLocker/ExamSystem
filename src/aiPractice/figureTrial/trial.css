@@ -1,0 +1,53 @@
+.ft-root{--line:#d3dfe1;--muted:#557079;--sea:#03655f;position:fixed;inset:0;z-index:85;isolation:isolate;display:flex;flex-direction:column;color:#173340;background:#f0f5f5;font:16px/1.6 "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;text-align:left}
+.ft-root *{box-sizing:border-box}
+.ft-root button:not(.figure-zoom){font:inherit;font-weight:550;border:1px solid var(--line);border-radius:9px;padding:8px 15px;background:white;color:inherit;cursor:pointer;transition:box-shadow .15s,background .15s}
+.ft-root button:focus-visible{outline:3px solid #21b6ac;outline-offset:3px}
+.ft-root button:disabled{cursor:default}
+.ft-root button:not(.figure-zoom):enabled:hover{box-shadow:0 0 0 2px #66baaf}
+.ft-body{overflow-y:auto;overscroll-behavior:contain;flex:1}
+.ft-wrap{max-width:986px;margin:auto;padding:0 22px}
+.ft-header{background:#163747;color:white}
+.ft-header .ft-wrap,.ft-toolbar,.ft-actions,.ft-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ft-header .ft-wrap{min-height:72px;gap:20px}
+.ft-header h2{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;letter-spacing:2px;margin:0}
+.ft-header span{font-size:14px;color:#bfdbdd;flex:1}
+.ft-header button:not(.figure-zoom){background:transparent;color:#fff;border-color:#54737e;font-size:14px}
+.ft-root nav,.ft-groups,.ft-tabs,.ft-choices{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ft-root nav{margin-top:20px;border-bottom:1px solid var(--line)}
+.ft-root nav button:not(.figure-zoom){border-radius:0;border:0;background:transparent;min-height:48px;border-bottom:3px solid transparent}
+.ft-root nav button[aria-pressed=true]{border-color:var(--sea);color:var(--sea);font-weight:bold}
+.ft-root nav small,.ft-groups small{color:var(--muted);margin-left:10px;font-size:13px;font-weight:400}
+.ft-groups{margin:17px 0;gap:8px}
+.ft-groups button:not(.figure-zoom){font-size:14px;padding:6px 16px}
+.ft-groups button[aria-pressed=true]{background:#d6efea;color:var(--sea);border-color:#87c6bd}
+.ft-card{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 14px rgb(9 55 60/.04);padding:20px 28px}
+.ft-toolbar{font-size:14px;flex-wrap:wrap}
+.ft-tabs button:not(.figure-zoom){width:35px;height:35px;line-height:1;border-radius:50%;padding:0;min-width:0}
+.ft-tabs [aria-current=step]{box-shadow:0 0 0 2px white,0 0 0 4px #357581}
+.ft-card button.marked{color:#064f49;background:#d6f3e9;border-color:#8cc6b8}
+.ft-card button.miss{color:#932900;background:#ffebde;border-color:#e5aa87}
+.ft-card .figure-zoom{width:100%;margin:15px auto}
+.ft-picture{object-fit:contain;width:100%;max-height:49vh;display:block}
+.ft-choices{max-width:600px;margin:16px auto 20px}
+.ft-choices button:not(.figure-zoom){font:600 19px/1.2 system-ui;flex:1;min-height:47px}
+.ft-card button.chosen{color:white;background:var(--sea);border-color:var(--sea)}
+.ft-actions{padding-top:16px;border-top:1px solid var(--line);font-size:15px}
+.ft-actions button:nth-child(2){color:var(--muted);background:transparent;border-color:transparent}
+.ft-actions button:last-child{min-width:106px}
+.ft-actions button:disabled{opacity:.45}
+.ft-result{padding:19px 22px;border-radius:12px;background:#f0f8f6;margin-bottom:20px}
+.ft-result h3,.ft-result p{margin:0 0 8px;font-size:17px;color:#064f49;font-weight:700}
+.ft-result p{font-size:16px;color:#153345;line-height:1.9;font-weight:400}
+.ft-result .ft-picture{max-height:330px}
+.ft-result small,.ft-foot{font-size:13px;color:var(--muted)}
+.ft-foot{margin:14px 3px 32px;flex-wrap:wrap}
+@media(max-width:630px){
+ .ft-wrap{padding:0 10px}.ft-header .ft-wrap{min-height:60px;gap:10px}.ft-header h2{font-size:17px;letter-spacing:.5px;gap:6px}
+ .ft-header span{font-size:11px;text-align:right}.ft-header button:not(.figure-zoom){font-size:12px;padding:6px 8px}
+ .ft-root nav{margin-top:6px;gap:0}.ft-root nav button:not(.figure-zoom){padding:6px 8px;font-size:14px}.ft-root nav small{font-size:11px;margin-left:5px}
+ .ft-groups{margin:10px 0;gap:6px}.ft-groups button:not(.figure-zoom){font-size:13px;padding:5px 9px}
+ .ft-card{padding:13px 6px}.ft-toolbar,.ft-actions,.ft-choices{padding-inline:7px}
+ .ft-toolbar{font-size:12px}.ft-tabs{gap:7px}.ft-tabs button:not(.figure-zoom){width:28px;height:28px}
+ .ft-picture{max-height:none}.ft-choices{margin:10px 0}.ft-result{padding:12px}.ft-result p{font-size:15px}
+ .ft-actions{gap:6px;font-size:14px}.ft-actions button:not(.figure-zoom){padding:8px 12px;min-width:0}.ft-foot{gap:3px;font-size:12px}
+}

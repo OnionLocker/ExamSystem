@@ -1,0 +1,63 @@
+### 1. Findings（按严重度）
+
+#### BLOCKER（0 项）
+- **无阻塞项**。已完成只读静态审查、只读库结构核对（[exam.db](file:///home/russellyuan/ExamSystem/data/exam.db) 现存 8,987 题，其中 105 道图推）、ESLint 检查、以及交付物一致性复算（`SHA256SUMS`、`baseline.py check`、`verify_release.py`、`concerns.py`、`kaofa_plan.py check --files` 均通过）：
+  - **无构建/运行崩服风险**：`server/` 目录零改动，现网 API（`3001`）与静态代理（`5173`）无需改表或加接口；全量改动 `src/` 文件 ESLint 0 报错；`build-web.mjs` 原子替换 `dist/index.html` 且保留旧 hash 资源。
+  - **无安全/XSS/断图阻塞**：144 份 SVG 经全量扫描无 `<script>`、事件属性、`href`/`url(`/`foreignObject` 等危险载荷，且试练通过 `<img src="data:image/svg+xml,...">` 渲染；`reviewed/__init__.py` 仅调用仓内白名单读图器、不执行外部脚本；正式导入的 `/q-images/<batch_id>/*.png` 由 [prod.js](file:///home/russellyuan/ExamSystem/server/prod.js#L55-L60) 直接从 `public/q-images/` 实时提供，不依赖重打 `dist/`。
+  - **无严重题面/多解阻塞**：72 题（平面 42 + 空间 30，无科学试验题混入）全部通过最终 SVG 回读复算与双票高置信同解，题干文本 100% 已绘入题图 SVG（0 题依赖被 `sr-only` 隐藏的纯文字题干），选项分布均衡（A17/B17/C19/D19）。
+
+#### MAJOR（4 项，非部署阻塞，但部署/后续正式入库必须注意）
+1. **正式入库流水线强依赖未入 Git 的 `tmp/figure-check-venv/`**（[activate.sh](file:///home/russellyuan/ExamSystem/tmp/figure-check-venv/activate.sh)、[core.py](file:///home/russellyuan/ExamSystem/scripts/figure_families/core.py#L27-L28)、[reviewed/\_\_init\_\_.py](file:///home/russellyuan/ExamSystem/scripts/figure_families/reviewed/__init__.py#L65-L66)）
+   - 系统 `/usr/bin/python3` 缺少 `cairosvg` 与 `PIL`；且 `reviewed.examine()` 要求重栅格化 PNG 与 `catalog.json` 中的盲解 PNG **字节级 SHA-256 完全一致**，强绑定该 venv 内的 `libcairo` 与 `Noto Sans CJK SC` 字体。
+   - **影响**：不影响网页「图推试练」与线上运行；但后续执行 `quiz_lite.py --figure-set ...` 或 `import-batch.mjs` 正式入库图推前必须先 `source tmp/figure-check-venv/activate.sh`，且切勿误清 `tmp/figure-check-venv/`。
+2. **仅改 `--db` 仍会向主仓 `public/q-images/` 写图（既有隔离边界）**（[import-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/import-batch.mjs#L24-L50)、[figure_quiz.py](file:///home/russellyuan/ExamSystem/scripts/figure_quiz.py#L425-L427)）
+   - `import-batch.mjs` 硬编码 `PUBLIC_IMG_ROOT = public/q-images`，且 `register_tags` → `copyImages` → `importToDB` 分步执行不共事务。主仓演练必须加 `--no-import` 或走一次性副本，不得仅靠 `--db /tmp/test.db` 试导。
+3. **当前工作区混有“昨夜 43 个 P3 文件”与“12/10–12/16 既有未提交改动”**（[code.json](file:///home/russellyuan/ExamSystem/data/manual-figure-lab/20261216-night/archive/code.json)、[start.txt](file:///home/russellyuan/ExamSystem/data/manual-figure-lab/20261216-night/logs/start.txt)）
+   - `src/App.jsx`、`src/practice/*`、`src/knowledge/fenbiTree.json` 等 12/10 改动已包含在现网 `dist/`（12/16 05:12 构建）中且通过 ESLint；`.gitignore` 也已确认拦截 `data/*`、`tmp/`、`dist/`、`public/q-images/*`、`*.db`、`.env`。
+   - **影响**：`git push` 做回退点时，建议按“既有未提交改动 → 昨夜 43 个 P3 交付路径”拆成两笔 commit，避免将来回退 P3 时连带误回滚 `src/practice/*` 等既有功能。
+4. **72 题尚未经真人盲测与跨模型复核，且部分题有已记录的弱鉴别/视觉提示项**（[AUDIT.md](file:///home/russellyuan/ExamSystem/data/manual-figure-lab/20261216-night/AUDIT.md#L43)、[QUALITY.md](file:///home/russellyuan/ExamSystem/data/manual-figure-lab/20261216-night/QUALITY.md#L36-L39)）
+   - 命题与盲解同属 GPT-6.2 Sol 不同会话；观察名单含 `p07`（数面同解捷径，已在 [select.py](file:///home/russellyuan/ExamSystem/scripts/figure_families/reviewed/select.py#L13) 从精准/标签/学情选题排除）、`w01`–`w03`（题干给定观察依据或编号/局部捷径）、`u06`（无刻度真长比例）、`u08`（局部浅虚线需放大看）、`s03`/`t04`/`t10`。不适合在真人抽测前一次性批量塞满正式题库列表。
+
+#### MINOR（5 项）
+1. **「图推试练」懒加载 fallback 被 `body { overflow: hidden }` 裁出可视区且无 ErrorBoundary**（[AIQuizHome.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/AIQuizHome.jsx#L420-L427)、[index.css](file:///home/russellyuan/ExamSystem/src/index.css#L20-L29)）：`Library` chunk 约 `2.60 MB`（gzip `171 kB`），加载期间 `<p className="p-6">` 挂在 `#root`（`height: 100%`）之后不可见，弱网会短暂白屏；chunk 异常时需刷新页面。
+2. **试练页 SVG 仅声明单一字体 `Noto Sans CJK SC`**（[Trial.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/Trial.jsx#L7)、[catalog.json](file:///home/russellyuan/ExamSystem/scripts/figure_families/reviewed/catalog.json)）：未写 `, sans-serif` 回退，在无该字体的 Windows/iOS/Android 设备上文字排版可能与盲解 PNG 存在轻微偏移（正式入库路径使用栅格 PNG，不受此影响）。
+3. **正式图推答题页在 iPad Safari 截草稿图时需留意 `<FigureImage>` 的 `<button>` 包裹**（[FigureImage.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/FigureImage.jsx#L13-L15)、[captureNode.js](file:///home/russellyuan/ExamSystem/src/aiPractice/captureNode.js#L40-L62)）：`captureNode.js` 仅把 `[data-option-row]` 按钮转成 `<div>`，未转换 `.figure-zoom` 按钮；此外解析卡片 `#f4e6c8` 背景下 `.figure-zoom` 的 `background:#fff` 在圆角外有微小白角。
+4. **`import-batch.mjs` 图推入口防线的两处细微加固空间**（[import-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/import-batch.mjs#L326-L328)）：仅检 `q.figure?.reviewed_id != null` 而未覆盖无 `reviewed_id` 的旧程序图推 `q.figure != null`；且若 `.gate.json` 被损坏为非法 JSON 会抛原始 `SyntaxError`（仍为 fail-closed，不会误导入）。
+5. **`Trial.jsx` 键盘监听 `useEffect` 缺依赖数组**（[Trial.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/Trial.jsx#L48-L57)）：每次渲染都会重绑 `window.keydown`，功能正常但略显冗余。
+
+#### NOTE（2 项）
+- `AIQuizSession.jsx` 的紧凑布局判定 `hasChoiceSheet()` 经只读核对，在正式库现存 105 道 `图形推理` 题中命中数为 **0**，不会改变任何老题的题面或选项排版。
+- `makeDeck()` 实测可将 72 题稳定切分为平面 7×6 + 空间 5×6 共 12 组，组内规范解法重复数为 **0**。
+
+---
+
+### 2. Safety for existing formal bank & study records（既有正式库与学情安全性结论）
+
+**结论：安全，满足“不删除、不覆盖、不污染既有正式题库、作答历史与学情档案”的硬护栏。**
+
+- **「图推试练」静态无痕路径**：经逐行核对 [Library.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/Library.jsx)、[Trial.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/Trial.jsx)、[FigureImage.jsx](file:///home/russellyuan/ExamSystem/src/aiPractice/figureTrial/FigureImage.jsx)，全程纯 React 内存状态，**零 API 请求、零 `localStorage`/`cloudSet` 写入、零 `study-log-change` 派发、零数据库访问**，退出或刷新即清空。
+- **正式入库路径（`quiz_lite.py --figure-set ...` → `figure_quiz.py` → `import-batch.mjs`）**：
+  - **题库与作答隔离**：[figure_quiz.py](file:///home/russellyuan/ExamSystem/scripts/figure_quiz.py#L384-L395) 拒绝复用非空批次目录及已入库的 `batch_id`；`external_id` 为 `<batch_id>-01..NN`，只要使用新 `batch_id`（且不以 `daily-YYYYMMDD-` 开头），`importToDB` 仅执行纯增量 `INSERT`，不会覆盖/删除任何既有 `questions`、`materials`、`practice_sessions`、`practice_answers`、`practice_drafts`、`mistakes` 或 `ai_daily_batch_runs`。
+  - **学情表零污染实证**：已只读核对 `data/exam.db`——5 个平面 L3 标签会被 [register_tags](file:///home/russellyuan/ExamSystem/scripts/figure_quiz.py#L326-L331) 直接跳过，7 个空间/拼接 L4 标签（`六面体`/`截面`/`折纸剪纸`/`平面拼接`/`立体拼接`/`立体旋转`/`三视图`）均**已存在于 `kaodian_profile` 且 `definition` 逐字一致**，因此正式导入这 72 题时对 `kaodian_profile` 的实际写入为 **0 行**，对 `kaodian_events`/`kaodian_debts`/`kaodian_learning` 写入亦为 **0 行**（仅在用户后续真的做题交卷/复盘时才按既有流程计入）。
+
+---
+
+### 3. Recommended deploy path（推荐部署路径与注意事项）
+
+**推荐方案：采用「两者结合、分步落地」——本次立即部署 P3 代码并全量开放「图推试练」静态无痕入口；正式入库保持「按需小批增量入库」（不一次性把 72 题灌入正式题库）。**
+
+- **为什么这样最安全**：
+  1. **立即上线「图推试练」（全量 72 题）**：构建并发布前端 `dist/` 即可在「AI 练题 → 图推试练」直接做全部 12 组（平面 7 组 + 空间 5 组），**0 写库、0 写 `public/q-images/`、0 学情污染风险、无需重启 `examsystem.service`（3001）**，也正好先完成真人盲测与手机/iPad 实机检视。
+  2. **按需增量正式入库（每次 5–10 题，上限 15 题/批）**：待真人试做确认体验满意，或需要把某组纳入正式计时/草稿/错题/学情复盘时，再在激活 `tmp/figure-check-venv/activate.sh` 后，按既有授权流程用新 `batch_id` 走 `quiz_lite.py --figure-set ...` 增量入库；已入库批次的图片由 `server/prod.js` 直接读取 `public/q-images/<batch_id>/`，无需重新构建。
+- **上线执行注意事项**：
+  1. **Git 回退点拆分**：先核对 `git status`，建议分两笔 commit 推送（Commit 1：12/10–12/16 既有工作区改动；Commit 2：[code.json](file:///home/russellyuan/ExamSystem/data/manual-figure-lab/20261216-night/archive/code.json) 所列 43 个 P3 路径），并确认未误加任何 `data/`、`tmp/`、`.env`、`dist/`。
+  2. **构建与验活**：在仓库根执行 `npm run build`（[build-web.mjs](file:///home/russellyuan/ExamSystem/scripts/build-web.mjs) 会原子切换 `dist/index.html`；`examsystem-web.service` 无需强制重启，若重启仅短暂影响静态端口），上线后在浏览器（含手机/iPad）抽验：① 打开「图推试练」做题/放大/交卷/退出无报错且无 `/api/practice/*` 请求；② 既有正式题组打开与交卷正常。
+  3. **保留 venv 与勿在主仓做 `--db` 试导**：保留 `tmp/figure-check-venv/` 供后续正式出图入库使用；任何非生产入库演练必须带 `--no-import` 或在独立副本中执行。
+
+---
+
+### 4. VERDICT: PASS
+
+可以按上述护栏直接部署 P3 代码到生产网页（`5173`/`3001`）并 `git push` 建立回退点；建议先通过「图推试练」静态无痕入口开放全部 72 题，正式题库按需小批增量入库，以上非阻塞 caveats（含后续补齐 `Suspense` 居中 loading / ErrorBoundary、SVG 字体回退、以及 iPad 草稿截图抽检）可在上线后择机迭代。
+EXIT_CODE=0
+FINISHED_UTC=2026-12-17T07:49:24Z

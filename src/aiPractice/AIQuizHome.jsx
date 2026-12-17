@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -22,6 +22,8 @@ import WeaknessPanel from './WeaknessPanel.jsx';
 import QuestionFavorites from './QuestionFavorites.jsx';
 import { MODULES, dailyDateOf, isMockPaperBatch, moduleOf, nameOf } from './practiceModules.js';
 import { parseSqliteTime } from '../sqliteTime.js';
+
+const FigureLibrary = lazy(() => import('./figureTrial/Library.jsx'));
 
 const DEFAULT_TAB = '默认';
 const TIME_TAB = '时间';
@@ -182,6 +184,7 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
   const [queueOpen, setQueueOpen] = useState(false);
   const [preview, setPreview] = useState(null);
   const [weaknessOpen, setWeaknessOpen] = useState(false);
+  const [trialOpen, setTrialOpen] = useState(false);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const handledInitial = useRef(null);
   const seenDone = useRef(new Set());
@@ -414,6 +417,15 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
     }
   };
 
+  if (trialOpen) {
+    return createPortal(
+      <Suspense fallback={<p className="p-6">正在载入图推试练…</p>}>
+        <FigureLibrary onExit={() => setTrialOpen(false)} />
+      </Suspense>,
+      document.body,
+    );
+  }
+
   if (favoritesOpen) return <QuestionFavorites onExit={() => setFavoritesOpen(false)} />;
 
   if (active) {
@@ -474,6 +486,10 @@ const AIQuizHome = ({ initialBatchId, onInitialBatchHandled }) => {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <button type="button" onClick={() => setTrialOpen(true)} title="平面与空间图推，试练不写入学情"
+            className="flex items-center gap-1.5 rounded-xl border border-[#c4ae7a] bg-[#f5eed8] px-3 py-2 text-xs font-black text-[#6b5428] hover:border-[#1a1a1a] hover:text-[#1a1a1a]">
+            <BookOpen size={13} />图推试练
+          </button>
           <GenerationQueue jobs={jobs} open={queueOpen} onToggle={() => setQueueOpen((open) => !open)} />
           <button type="button" onClick={() => setFavoritesOpen(true)}
             className="flex items-center gap-1.5 rounded-xl border border-[#c4ae7a] bg-[#f5eed8] px-3 py-2 text-xs font-black text-[#6b5428] hover:border-[#1a1a1a] hover:text-[#1a1a1a]">

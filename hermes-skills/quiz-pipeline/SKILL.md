@@ -1,7 +1,7 @@
 ---
 name: quiz-pipeline
 description: >
-  出题流水线按需路由入口（AGY / DSH 自写与独立审核）：政治理论、常识判断、数量关系、言语理解、文字逻辑判断、资料分析、图形推理（程序出图）、申论。
+  出题流水线按需路由入口（AGY / DSH 自写与独立审核）：政治理论、常识判断、数量关系、言语理解、文字逻辑判断、资料分析、图形推理（程序出图、已审原创与新题送审）、申论。
   收到“出题、来几题、测测我、刷题、专项、来一套”时加载本技能，按模块最多读取 2 份文档（通用流程 + 对应模块自包含约束卡），绝不通读无关模块。另支持从新真题提取考法、定位图推与科学推理原卷。
 whenToUse: 用户要求出题、安排专项练习、整卷或明确更新真题考法时加载。排计划/复盘/审核不用本 skill。
 version: 6.2.0
@@ -36,6 +36,7 @@ metadata:
 | **政治理论 / 常识判断** | [workflow-core.md](references/workflow-core.md) + [政治常识约束卡](references/dsh-policy.md) | `scripts/policy_sources.py`、`scripts/quiz_lite.py` |
 | **资料分析（4篇20题）** | [资料核心约束卡](references/dsh-ziliao.md) + [广东卷面规则](references/ziliao-paper-styles.md) | `scripts/ziliao_dsh_paper.py`、`hermes-skills/quiz-pipeline/scripts/ziliao_batch_scaffold.py`、`ziliao_cards.py`、`ziliao_review_guard.py` |
 | **申论（县镇卷/省市卷）** | [申论出题约束卡](references/dsh-shenlun.md) + [申论风格](references/shenlun-style.md) | `scripts/shenlun_quiz.py`（`check_rubric / submit / import`） |
+| **平面与空间推理（已审原创、精确点名或新题送审）** | [开放图推共用约束](references/figure-open.md) | `scripts/quiz_lite.py --figure-set plane/space/all` 选已审稿，现场创作单独送审 |
 | **图形推理（12类程序出图）** | 下方「三、程序出图清单」+ [两档参数](references/gd-figure-two-tier.json) | `scripts/quiz_lite.py`（自动转 `scripts/figure_quiz.py`，全程不写题） |
 | **多套并发 / 混合调度** | 另加读 [多套并发调度](references/dsh-multi-paper.md) | 共用容量队列 |
 | **纯算式速算专项** | `.agents/skills/speed-math/SKILL.md` | `node scripts/speed-math.mjs create '<JSON>'` |
@@ -52,7 +53,7 @@ metadata:
 - 用户明确要求从新卷提取、更新考法时，只读[考法选题试点](references/kaofa-pilot.md)走教研流程。普通出题无需加读。闲聊、排学习计划仍不调用工具。
 - 出题时要按近期真题、个人薄弱点选题，或点名一个图推细分考法时，用 `python3 hermes-skills/quiz-pipeline/scripts/kaofa_plan.py list --scope '<模块或完整标签>' --query '<关键词>'` 定位，改用 `plan --scope '<范围>' --count N [--method '<唯一编号>'] [--route generate|reference] [--snapshot -]` 选题。快照只用本轮已有原文或允许的 compact 输出。一个范围一批，用户点名优先，缺口如实报告。
 - `reference` 只定位原卷，按卷号、页码、题号使用真题，注意原卷可能印有答案。`material` 走资料专卡。纯 `figure` 或同模块纯 `text` 可加 `--blueprint`，交原 `quiz_lite.py --blueprint @文件 --batch-id 批次号 --plan-only` 复核。文字继续按专卡独立审核，核准的程序图推以相同蓝图去掉 `--plan-only` 执行。不得为图推设置外部模型开关。
-- 用户点名的细分动作若无法保证，禁止只传大类标签碰运气。尤其要区分堆叠选视图与双色双视图反推。图推不接受 `--variant`、主题或额外考法约束。若本机默认 Python 缺绘图依赖，可在仓库根目录先执行 `source tmp/figure-check-venv/activate.sh`（仅本机存在该文件时）。
+- 用户点名的细分动作若无法保证，禁止只传大类标签碰运气。尤其要区分堆叠选视图与双色双视图反推。程序族直接出图不接受 `--variant`、主题或额外考法约束。审定题入口支持精确 `--variant`，先用 `python3 scripts/figure_inventory.py` 查询。点名时仅可使用能够兑现的来源。若本机默认 Python 缺绘图依赖，可在仓库根目录先执行 `source tmp/figure-check-venv/activate.sh`（仅本机存在该文件时）。
 
 ## 四、常用查询速查
 

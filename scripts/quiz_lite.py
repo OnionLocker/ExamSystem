@@ -2307,7 +2307,11 @@ def parse_args() -> argparse.Namespace:
         help='DSH：预检 review.json，在临时目录跑完导入校验 + 签收 + 闸门复核，一次报出全部问题；'
              '不写批次目录、不登记、不入库，batch_id 不会被占用。',
     )
+    from figure_quiz import add_review_flags, is_figure_request
+    add_review_flags(parser)
     args = parser.parse_args()
+    if (args.figure_set or args.figure_prior or args.figure_snapshot) and (args.resume or args.balance_verbal):
+        parser.error("审定图推不能混用文字题续跑或选项平衡")
     if args.prior_plan and (not args.plan_only or not args.blueprint
                             or args.module not in {'言语理解与表达', '判断推理'}
                             or any((args.resume, args.plan_file, args.balance_verbal, args.dsh_claims,
@@ -2319,7 +2323,6 @@ def parse_args() -> argparse.Namespace:
     if sum(bool(x) for x in (args.dsh_import, args.dsh_claims, args.dsh_check)) > 1:
         parser.error('--dsh-import / --dsh-claims / --dsh-check 只能选一个')
     # 只判一次并绑定分流结果。程序出图直接返回，绝不放行到服务器模型通道。
-    from figure_quiz import is_figure_request
     try:
         args.program_figures = not (args.resume or args.balance_verbal) and is_figure_request(args)
     except (OSError, ValueError) as exc:

@@ -1,0 +1,9 @@
+.figure-zoom{display:block;max-width:100%;cursor:zoom-in;outline-offset:4px;background:#fff;border:0;padding:0}
+.figure-overlay{box-sizing:border-box;width:1160px;max-width:97vw;max-height:96dvh;margin:auto;background:#fff;color:#243e40;padding:10px 14px;overflow:hidden;border:0;border-radius:12px;font:15px/1.5 system-ui,sans-serif}
+.figure-overlay::backdrop{background:rgb(8 24 32/.75)}
+.figure-overlay>div{display:flex;align-items:center;gap:12px;padding-bottom:10px}
+.figure-overlay span{margin-right:auto}
+.figure-overlay button{color:inherit;font:inherit;padding:8px 14px;background:white;border:1px solid #c4d2d2;border-radius:8px;cursor:pointer}
+.figure-overlay section{overflow:auto;max-height:calc(94dvh - 80px);overscroll-behavior:contain}
+.figure-overlay img{display:block;margin:auto;width:100%;max-width:none;min-width:0}
+.figure-overlay .enlarged{min-width:1728px}

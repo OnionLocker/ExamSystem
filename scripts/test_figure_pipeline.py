@@ -114,6 +114,10 @@ class FigurePipelineTest(unittest.TestCase):
                         output_dir=cls.tmp / "out", db=cls.db)
         code = figure_quiz.run(args)
         assert code == 0, "figure_quiz 应能出题并通过闸门"
+        assert not cls.db.exists(), "预览不应创建目标数据库"
+        # 单独跑入库复核时，使用已登记四级定义的隔离目标库。
+        _, slots = figure_quiz.plan(args)
+        figure_quiz.register_tags(slots, cls.db)
         cls.batch = next((cls.tmp / "out").glob("*/20261015_test_空间_01"))
 
     @classmethod

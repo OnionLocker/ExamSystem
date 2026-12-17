@@ -13,12 +13,15 @@ def part_paths(qid: str, part: str) -> tuple[str, str]:
     return f"figures/{qid}-{part}.svg", f"images/{qid}-{part}.png"
 
 
-def audit_question(batch_dir: Path, question: dict) -> list[str]:
+def audit_question(batch_dir: Path, question: dict, *, catalog=None) -> list[str]:
     meta = question.get("figure") or {}
     family = families().get(meta.get("family"))
     qid = str(question.get("external_id"))
     if family is None:
         return [f"{qid}：未知题型族 {meta.get('family')!r}"]
+    if "reviewed_id" in meta:
+        from .reviewed import audit, load_catalog
+        return audit(batch_dir, question, family, catalog if catalog is not None else load_catalog())
     if meta.get("version") != family.VERSION:
         return [f"{qid}：题型族 {family.NAME} 版本已从 {meta.get('version')} 变为 {family.VERSION}，需重新出题"]
     if question.get("tags", [None])[0] != family.TAG:
@@ -47,8 +50,15 @@ def audit_question(batch_dir: Path, question: dict) -> list[str]:
 
 def audit_batch(batch_dir: Path, questions: list[dict]) -> list[str]:
     issues = []
+    catalog = None
+    if any("reviewed_id" in (q.get("figure") or {}) for q in questions):
+        from .reviewed import load_catalog
+        catalog = load_catalog()
+        ids = [(q.get("figure") or {}).get("reviewed_id") for q in questions]
+        if not all(ids) or len(set(ids)) != len(ids):
+            return ["审定题不得重复或混入其他来源"]
     for question in questions:
-        issues += audit_question(batch_dir, question)
+        issues += audit_question(batch_dir, question, catalog=catalog)
     return issues
 
 

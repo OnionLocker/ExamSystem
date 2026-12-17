@@ -17,9 +17,11 @@ import hashlib
 import json
 import os
 import random
+import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,8 +93,19 @@ def _requested_slots(args, routing=False):
     return [{"tag": tag, "count": count, "difficulty": args.difficulty}] if tag else []
 
 
+def add_review_flags(parser):
+    """延迟加载判题依赖，文字题入口不需要 Cairo。"""
+    parser.add_argument("--figure-set", choices=("plane", "space", "all"), help="从开放命题审定题册选题")
+    parser.add_argument("--figure-prior", type=Path, action="append", default=[], help="显式补充历史批次目录")
+    parser.add_argument("--figure-snapshot", help="learner_snapshot.py --compact 输出文件或 -")
+
+
 def is_figure_request(args) -> bool:
     """先按范围分流。缺依赖或表外图推在图推路径明确报错，绝不转至模型。"""
+    if getattr(args, "figure_set", None):
+        return True
+    if getattr(args, "figure_prior", None) or getattr(args, "figure_snapshot", None):
+        raise ValueError("图推历史和快照须配合 --figure-set 使用")
     tags = [str(s.get("tag") or "").strip() for s in _requested_slots(args, routing=True)]
     if any(t == root or t.startswith(root + "-") for t in tags for root in SCIENCE_ROOTS):
         raise ValueError("科学推理仅使用真题，不能由图推程序生成")
@@ -103,6 +116,11 @@ def is_figure_request(args) -> bool:
 
 
 def plan(args) -> tuple[str, list[dict]]:
+    if getattr(args, "figure_set", None):
+        from figure_families.reviewed.select import plan as reviewed_plan
+        return reviewed_plan(args)
+    if getattr(args, "figure_prior", None) or getattr(args, "figure_snapshot", None):
+        raise ValueError("图推历史和快照须配合 --figure-set 使用")
     requested = _requested_slots(args)
     if not requested:
         raise ValueError("需要 --tag、--blueprint，或 --module 判断推理")
@@ -323,12 +341,33 @@ def import_batch(batch_dir: Path, db: Path, batch_id: str) -> int:
         return int(conn.execute("SELECT COUNT(*) FROM questions WHERE batch_id=?", (batch_id,)).fetchone()[0])
 
 
+def verify_preview(batch_dir: Path, slots: list[dict]) -> dict:
+    """临时登记题型定义，完整运行正式闸门。预览不写调用者的库。"""
+    from generation_gate import verify
+
+    old_db = os.environ.get("EXAM_DB")
+    try:
+        with tempfile.TemporaryDirectory(prefix="figure-preview-") as folder:
+            path = Path(folder) / "definitions.db"
+            os.environ["EXAM_DB"] = str(path)
+            register_tags(slots, path)
+            return verify(batch_dir)
+    finally:
+        if old_db is None:
+            os.environ.pop("EXAM_DB", None)
+        else:
+            os.environ["EXAM_DB"] = old_db
+
+
 def run(args) -> int:
     started = time.monotonic()
     os.environ["EXAM_DB"] = str(args.db)
     batch_dir = None
     tracked = finished = False
     try:
+        if not re.fullmatch(r"[一-鿿A-Za-z0-9](?:[一-鿿A-Za-z0-9_-]{0,78}[一-鿿A-Za-z0-9])?", args.batch_id):
+            raise ValueError("batch_id 仅允许汉字、字母、数字及内部的中划线或下划线，最多 80 字符")
+        reviewed = bool(getattr(args, "figure_set", None))
         module, slots = plan(args)
         total = sum(s["count"] for s in slots)
         if not 1 <= total <= MAX_COUNT:
@@ -344,18 +383,21 @@ def run(args) -> int:
         batch_dir = args.output_dir / today.isoformat() / args.batch_id
         if batch_dir.exists() and any(batch_dir.iterdir()):
             raise ValueError("批次目录已有产物，不能覆盖旧证据；请使用新的 batch_id")
-        with sqlite3.connect(args.db, timeout=30) as conn:
-            try:
-                exists = int(conn.execute("SELECT COUNT(*) FROM questions WHERE batch_id=?", (args.batch_id,)).fetchone()[0])
-            except sqlite3.OperationalError:
-                exists = 0
+        exists = 0
+        if not args.no_import and args.db.is_file():
+            with sqlite3.connect(args.db, timeout=30) as conn:
+                try:
+                    exists = int(conn.execute("SELECT COUNT(*) FROM questions WHERE batch_id=?", (args.batch_id,)).fetchone()[0])
+                except sqlite3.OperationalError as exc:
+                    if "no such table" not in str(exc):
+                        raise
         if exists:
             raise RuntimeError(f"batch_id 已入库 {exists} 题，换一个序号")
         from generation_progress import report
 
         def tick(**kwargs):
             nonlocal tracked, finished
-            if finished:
+            if finished or args.no_import:
                 return
             tracked = True
             if kwargs.get("status") in ("done", "failed"):
@@ -364,20 +406,29 @@ def run(args) -> int:
 
         tick(stage="准备出题", detail=f"共 {total} 题（程序出图）", progress=2, passed=0, status="running")
         batch_dir.mkdir(parents=True, exist_ok=True)
-        questions, results = build(module, slots, args.batch_id, batch_dir, source, progress=tick)
+        if reviewed:
+            from figure_families.reviewed import build as build_reviewed
+            questions, results = build_reviewed(slots, args.batch_id, batch_dir, source, tick)
+        else:
+            questions, results = build(module, slots, args.batch_id, batch_dir, source, progress=tick)
         write_manifest(batch_dir, args.batch_id, source, slots, questions, args.tag or args.module or "")
         tick(stage="复审签收", detail="判题器重新读图核对", passed=total, progress=88, status="running")
         sign(batch_dir, args.batch_id, questions, results)
-        register_tags(slots, args.db)
         from generation_gate import verify
 
-        verify(batch_dir)
         if args.no_import:
+            verify_preview(batch_dir, slots)
             imported = 0
             tick(status="done", stage="已通过", detail=f"已出题 {total} 题，未入库", passed=total, progress=100)
         else:
             tick(stage="入库", detail="正在写入题库", passed=total, progress=95, status="running")
+            register_tags(slots, args.db)
+            verify(batch_dir)
             imported = import_batch(batch_dir, args.db, args.batch_id)
+            if imported != total:
+                raise RuntimeError(f"实际入库数量不符：{imported}/{total}")
+            if reviewed:
+                (batch_dir / ".figure-imported").write_text(str(imported), encoding="utf-8")
             tick(status="done", stage="已入库", detail=f"已入库 {imported} 题", passed=total, progress=100)
         print(json.dumps({
             "status": "success", "batch_id": args.batch_id, "imported": imported, "batch_dir": str(batch_dir),
@@ -415,6 +466,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--db", type=Path, default=DB)
     parser.add_argument("--no-import", action="store_true")
     parser.add_argument("--plan-only", action="store_true")
+    add_review_flags(parser)
+    parser.add_argument("--variant", help="仅审定题支持精确考法或题号")
+    parser.add_argument("--focus", choices=["weak"])
     return parser.parse_args(argv)
 
 

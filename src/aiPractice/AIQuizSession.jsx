@@ -1,3 +1,4 @@
+import FigureImage from './figureTrial/FigureImage.jsx';
 // AI 练题 · 做题会话
 //
 // 按真考的节奏走：整卷做完再交卷，中途可以随便往前翻回去改；
@@ -162,6 +163,11 @@ const useTick = (running) => {
 // 图推的选项图是四个并排的横条，压到 420px 宽会看不清格子和线条
 const isFigureQuestion = (q) => q?.sub_category === '图形推理';
 
+// 仅审定稿把题干与四项合在一张题图。普通分图和文字题沿用原排版。
+const hasChoiceSheet = (q) => isFigureQuestion(q)
+  && q.stem_images?.length === 1 && /-question\.png$/.test(q.stem_images[0])
+  && optionsOf(q).length === 4 && optionsOf(q).every(o => o.key === o.text && !o.images?.length);
+
 const ImageList = ({ images, wide = false, figure = false }) => {
   if (!images || images.length === 0) return null;
   const size = wide
@@ -175,13 +181,14 @@ const ImageList = ({ images, wide = false, figure = false }) => {
   return (
     <div className={wide ? 'mt-4 space-y-5' : 'mt-3 space-y-2'}>
       {images.map((src, i) => (
-        <img key={i} src={src} alt="" loading="lazy" className={frame} />
+        figure ? <FigureImage key={src} src={src} alt={`图推图片 ${i + 1}`} className={frame} />
+          : <img key={i} src={src} alt="" loading="lazy" className={frame} />
       ))}
     </div>
   );
 };
 
-const OptionRow = ({ option, state, onClick, disabled, annotation }) => {
+const OptionRow = ({ option, state, onClick, disabled, annotation, compact = false }) => {
   const stateCls = {
     idle: 'bg-white border-[#e8d5b0]',
     selected: 'bg-[#f4e6c8] border-[#6b5428] shadow-sm',
@@ -201,23 +208,26 @@ const OptionRow = ({ option, state, onClick, disabled, annotation }) => {
     <button
       type="button"
       data-option-row="1"
+      aria-label={compact ? `选项 ${option.key} ${annotation || ""}` : undefined}
+      aria-pressed={compact && !disabled ? state === 'selected' : undefined}
       onClick={onClick}
       disabled={disabled}
       // iPad 上是手指点：整行都是热区，最小高度顶到 56px
-      className={`w-full text-left px-4 py-4 min-h-[56px] rounded-2xl border-2 transition-colors flex items-start gap-3 ${stateCls}`}
+      className={`w-full min-h-[56px] rounded-2xl border-2 transition-colors flex gap-3 ${stateCls} ${compact ? 'items-center justify-center py-2' : 'items-start text-left p-4'}`}
     >
       <span className={`shrink-0 w-10 h-10 rounded-xl font-black flex items-center justify-center text-base ${badgeCls}`}>
         {option.key}
       </span>
-      <span className="flex-1 min-w-0 pt-1.5">
+      {!compact && <span className="flex-1 min-w-0 pt-1.5">
         <span className="block text-[20px] leading-relaxed break-words whitespace-pre-wrap">
           <MathText text={option.text} />
         </span>
         <ImageList images={option.images} />
         {annotation && <span className="mt-1 block text-sm font-bold">{annotation}</span>}
-      </span>
-      {state === 'correct' && <Check size={20} className="shrink-0 text-[#4caf50] mt-2" />}
-      {state === 'wrong' && <XIcon size={20} className="shrink-0 text-[#ef5350] mt-2" />}
+      </span>}
+      {compact && annotation && <span className="text-xs font-semibold">{annotation}</span>}
+      {state === 'correct' && !compact && <Check size={20} className="shrink-0 text-[#4caf50] mt-2" />}
+      {state === 'wrong' && !compact && <XIcon size={20} className="shrink-0 text-[#ef5350] mt-2" />}
     </button>
   );
 };
@@ -507,6 +517,7 @@ const FavoriteTipCard = ({ tip, onSave }) => {
 
 const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck, favoriteTip, onSaveTip }) => {
   const opts = optionsOf(item);
+  const sheet = hasChoiceSheet(item);
   const hasAttempt = item.user_answer !== undefined;
   const revealed = !redo || redo.checked;
   const answer = redo ? redo.answer.join('') : item.user_answer;
@@ -533,13 +544,13 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck, favoriteTip, on
         </button>
       </div>
       {favoriteTip && <FavoriteTipCard key={`${item.question_id}:${favoriteTip}`} tip={favoriteTip} onSave={onSaveTip} />}
-      <div className="text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium">
+      <div className={sheet ? 'sr-only' : 'text-[22px] leading-[1.8] whitespace-pre-wrap break-words font-medium'}>
         <MathText text={item.content} />
       </div>
       <ImageList images={item.stem_images} figure={isFigureQuestion(item)} />
-      <div className="space-y-2.5">
+      <div className={sheet ? 'grid grid-cols-2 sm:grid-cols-4 gap-2' : 'space-y-2.5'}>
         {opts.map((o) => (
-          <OptionRow key={o.key} option={o} state={stateOf(o.key)} disabled={revealed} onClick={() => onSelect(o.key)}
+          <OptionRow compact={sheet} key={o.key} option={o} state={stateOf(o.key)} disabled={revealed} onClick={() => onSelect(o.key)}
             annotation={!revealed ? '' : mine.has(o.key) ? (right.has(o.key) ? '你的选择 · 正确' : '你的选择 · 错误') : right.has(o.key) ? '正确答案' : ''} />
         ))}
       </div>
@@ -569,7 +580,7 @@ const ReviewItem = ({ item, no, redo, onRedo, onSelect, onCheck, favoriteTip, on
         ) : (
           <p className="text-sm text-[#bbb] italic">（本题暂无解析）</p>
         )}
-        <ImageList images={item.explanation_images} />
+        <ImageList images={item.explanation_images} figure={isFigureQuestion(item)} />
         {item.source_evidence?.sources?.length > 0 && <details className="mt-4 text-sm leading-6">
           <summary className="cursor-pointer font-semibold">命题依据 · 截至 {item.source_evidence.as_of}</summary>
           <ul className="mt-2 space-y-2">{item.source_evidence.sources.map(source => <li key={source.id}>
@@ -1284,6 +1295,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
   const selection = current ? answers[current.id] || [] : [];
   const history = historyMap[current?.id];
   const hasHistory = history && history.attempts > 0;
+  const sheet = hasChoiceSheet(current);
   const isLast = index + 1 >= total;
   const grading = phase === 'grading';
   const hasMaterial = Boolean(current?.material?.content || current?.material?.images?.length);
@@ -1479,7 +1491,7 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
                 </div>
               </div>
 
-              <div className="text-[22px] leading-[1.8] text-[#1a1a1a] whitespace-pre-wrap break-words font-medium">
+              <div className={sheet ? 'sr-only' : 'text-[22px] leading-[1.8] text-[#1a1a1a] whitespace-pre-wrap break-words font-medium'}>
                 <MathText text={current?.content} />
               </div>
               <ImageList images={current?.stem_images} figure={isFigureQuestion(current)} />
@@ -1490,11 +1502,12 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
                 </p>
               )}
 
-              <div className="mt-6 space-y-3">
+              <div className={sheet ? 'mt-5 grid grid-cols-4 gap-2 sm:gap-4' : 'mt-6 space-y-3'}>
                 {optionsOf(current).map((opt) => (
                   <OptionRow
                     key={opt.key}
                     option={opt}
+                    compact={sheet}
                     state={selection.includes(opt.key) ? 'selected' : 'idle'}
                     onClick={() => toggleSelect(opt.key)}
                   />

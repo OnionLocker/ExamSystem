@@ -319,6 +319,21 @@ function main() {
     process.exit(1);
   }
 
+  // 图推专用字段必须与声明、闸门返回的实际验证流程共同匹配。
+  // 在复制题图或写题之前拒绝误分类的批次，手动真题包仍沿用原路径。
+  const generation = manifest.generation;
+  const receipt = path.join(abs, '.gate.json');
+  const figureBatch = generation?.pipeline === 'figure_quiz'
+    || questions.some(q => q.figure?.reviewed_id != null)
+    || (fs.existsSync(receipt) && JSON.parse(fs.readFileSync(receipt, 'utf8'))?.figure_audit != null);
+  if (generation?.experimental_images) {
+    console.error('实验图题不得入库');
+    process.exit(1);
+  }
+  if (figureBatch && (manifest.kind !== 'ai-generated' || generation?.pipeline !== 'figure_quiz')) {
+    console.error('图推入库必须声明 ai-generated 和 figure_quiz');
+    process.exit(1);
+  }
   if (manifest.kind === 'ai-generated') {
     const gate = spawnSync(
       'python3',
@@ -327,6 +342,10 @@ function main() {
     );
     if (gate.status !== 0) {
       console.error(gate.stdout?.trim() || gate.stderr?.trim() || 'AI 生成双闸门校验失败');
+      process.exit(1);
+    }
+    if (figureBatch && JSON.parse(gate.stdout).pipeline !== 'figure_quiz') {
+      console.error('图推批次必须通过图推专用复核');
       process.exit(1);
     }
     console.log('  ✓ 正确性与质量闸门回执有效');
