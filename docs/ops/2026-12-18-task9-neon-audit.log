@@ -1,0 +1,112 @@
+以下为提交 `5c2df9a`（相对基线 `d29d0e7`，共 11 个文件改动，`+216 / -24`）的独立只读审计结果。
+
+---
+
+### 1. 规范完整性 — 通过
+
+命令与核查范围：`git diff d29d0e7 5c2df9a`、`grep -rn -E 'color|彩|红|蓝|绿|黄|exam\.svg|黑白' docs/ai-quiz-spec/`，并逐文件通读全部规范与 JSON Schema。
+
+- **[README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md#L13-L26)**：新增「黑白试卷硬约束」章节，明确覆盖图形推理、科学推理、资料图表及今后新增带图题型的题干/选项/材料/解析图及 `images/` 下未引用 SVG，明确**不回查已入库题目**。完整规定：
+  - `#RGB/#RGBA/#RRGGBB/#RRGGBBAA` 与 `rgb()/rgba()` 须满足 `R = G = B`；`hsl()/hsla()` 饱和度须为 `0%`；透明度不豁免彩色；
+  - 允许的 13 个中性灰命名色（`black`/`white`/`gray`/`grey`/`silver`/`dimgray`/`dimgrey`/`darkgray`/`darkgrey`/`lightgray`/`lightgrey`/`gainsboro`/`whitesmoke`）及 `none`/`transparent`/`currentColor`/`inherit`/`url(#id)` 逐一吻合；
+  - 禁用彩色及 `hwb()`/`lab()`/`lch()`/`oklab()`/`oklch()`/`color()`、禁用 `<style>` 块与 `*.color.svg`，空间题只提交 `*.exam.svg`；
+  - 要求约 420 px 宽与黑白打印下用线型、线宽、灰阶、`<pattern>` 斜线/点阵、标记与文字区分，题干/选项/材料/解析不得依赖颜色词。
+- **[science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L15-L16)**：强制题干/选项/解析图采用黑白试卷风格，要求约 420 px 与黑白打印下可区分，禁止颜色提示词。
+- **[figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L5-L55)**：
+  - 将黑白要求上提至文件顶部统一约束平面与空间题，同时原平面小节移除较窄的「填充只用 `none`、白、黑」，避免与顶部允许「灰阶、斜线或点阵」产生前后矛盾；
+  - 已删除对 `*.color.svg` 的允许，明确「**只把需要的 `*.exam.svg` 原样复制到 `images/`**」「禁止提交 `*.color.svg`，也不得将彩色版改名冒充试卷版」；示例 `model.json` 方块色改为 `#666666`，示例路径改为 `images/front.exam.svg`。
+- **[tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L29-L30)**、[kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L29)、[full-ratio-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5-schema.md#L62-L63)：三份批次规范均明确黑白试卷风格、可读性与禁用颜色词；图推/混合规范同时写明只收 `*.exam.svg`、禁止 `*.color.svg` 及查未引用 SVG。
+- **[neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md#L18-L35)**：新增「黑白与可读性检查」专项与报告模板中的 `黑白检查` 行，明确任一 SVG 含彩色、提交 `*.color.svg`、约 420 px 或黑白打印下不可区分或文字依赖颜色提示，均整套判 `SET_VERDICT: FAIL`。
+- **矛盾检查**：全目录 `docs/ai-quiz-spec/` 未发现规范前后矛盾。
+
+---
+
+### 2. 校验器边界 — 通过（存在低风险非阻断加固项）
+
+审阅 [validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py)、[validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs)、[full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs) 及 [import-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/import-batch.mjs#L321)（确认入库前必走 `validateBatch`）与 [spatial-kernel.mjs](file:///home/russellyuan/ExamSystem/scripts/spatial-kernel.mjs) 渲染器（确认 `project`/`section`/`assembly`/`unfold` 四类 `exam` 模式仅输出 `#fff`/`#000`/`none`）。并在 `/tmp` 复制 `sample-fullratio5` 构造 70+ 组场景实跑 `node scripts/validate-batch.mjs <临时批次>`：
+
+- **合规灰度全部通过**：`#000`、`#fff`、`#666`、`#AAA8`、`#f5f5f5`、`#333333cc`、`rgb(128,128,128)`、`rgba(40,40,40,.6)`、`rgb(50% 50% 50% / 80%)`、`rgb(128, 128, 128.0)`、`hsl(0,0%,50%)`、`hsla(0.5turn 0% 50% / 50%)`、全部 13 个中性灰命名色（含大小写混写）、`none`/`transparent`/`currentColor`/`inherit`/`url(#hatch)` 及渐变/图案引用均退出码 0。
+- **彩色与禁用写法全部拒绝（中文报错含文件名及违规色值）**：
+  - `#dc2626`、`#2563eb`、`#f00`、`#ff000000`、`#808081`、`#80808100`
+  - `rgb(255,0,0)`、`rgba(0,0,255,0)`、`rgb(50%, 50, 50)`、`hsl(210,80%,50%)`、`hsla(120,1%,50%,0)`
+  - 命名彩色 `red`/`steelblue`、偏色伪灰名 `slategray`/`darkslategray`/`lightslategray`/`snow`/`ghostwhite`/`ivory`/`beige`、系统色 `Canvas`/`ButtonFace`
+  - 内联 `style="stroke:#0284c7"`、`<style>.a{fill:blue}</style>`（先报 `fill=blue` 再受 `<style>` 静态禁令约束）、祖先元素 `color="red"`
+  - 关键输出示例：`- [questions[3] (...-Q004).stem_images] SVG 非法: images/lever.svg 黑白试卷禁止彩色或未许可的颜色值：fill=#dc2626`
+- **常见绕过均已拦住**：
+  - 大小写（`FILL="RED"`、`RgB(128, 128, 129)`）→ 拒；
+  - 空白/换行（`fill="   red   "`、`style="  stroke :  #0284c7  "`、多行 `rgb(255,\n0,\n0)`）→ 拒；
+  - `!important`（`fill: red !important`、`fill: red ! IMPORTANT`）→ 拒；
+  - XML 实体编码（`fill="&#114;ed"`、`fill="&#x23;f00"`、`style="&#102;ill&#58;&#114;ed"`）→ XML 解析解码后拦截，准确报告 `fill=red` / `fill=#f00`；
+  - CSS 变量（`style="--c: red; fill: var(--c)"`、`fill="var(--c)"`）→ 拒；
+  - 渐变 `<stop>`（`stop-color="#dc2626"`、`style="stop-color:blue"`）、`flood-color`、`lighting-color`、paint fallback `fill="url(#h) red"` → 拒；
+  - 未引用 `images/unused.svg`（含彩色）→ `[images] SVG 非法: images/unused.svg ... fill=#dc2626`；
+  - 子目录 `images/sub/ok.svg` / `images/sub/bad.svg`、大写 `images/UPPER.SVG`、软链接 `images/sym.svg` → 均被 `SVG 须直接位于 images/ 下且使用 .svg 小写后缀，不能是链接` 拒绝；
+  - `kexue-5` 单模块套题彩色 SVG 同样被拦截。
+- **空间重放校验有效**：
+  - `project`（无论输入 `model.json` 方块色为 `#666666` 或 `#dc2626`）输出的 `*.exam.svg` 及改前缀 `q3-front.exam.svg` 均通过；
+  - 引用或未引用的 `front.color.svg` 均被拒绝（报 `禁止提交彩色版` + `SVG 非法`）；
+  - 将 `front.color.svg` 改名为 `front.exam.svg` 冒充，无论输入为灰或红均被双重拒绝（报 `与 spatial-kernel 输出不符，空间题只接受 *.exam.svg 试卷版原件` + `SVG 非法`）；
+  - 将 `front.exam.svg` 去掉后缀改为 `front.svg` 被拒绝。
+- **常规灰度图无误伤**：含 `stroke-dasharray`、`stroke-dashoffset`、`stroke-miterlimit`、`opacity`/`fill-opacity`/`stroke-opacity`、`font-size`/`font-family`/`font-weight`/`font-variant`、`transform`、`border: 1px solid #333`、`text-shadow: 0 1px 2px rgba(0,0,0,0.2)`、`<text>`/`<title>`/`<desc>`/注释/`id`/`class` 中出现 `red`/`#dc2626` 等字样均正常通过。
+- **发现的边缘绕过与轻微误伤**：见下文「发现的问题」（均属非阻断加固项）。
+
+---
+
+### 3. 示例合规性 — 通过
+
+- 检查 [docs/ai-quiz-spec/examples/sample-fullratio5/images/](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/examples/sample-fullratio5/images/) 下全部 6 个 SVG（`a.svg`、`b.svg`、`c.svg`、`d.svg`、`lever.svg`、`sequence.svg`）：均仅使用 `white`/`black`/`none`。
+- 执行命令与输出：
+  ```text
+  $ find docs/ai-quiz-spec/examples -name '*.svg' | sort | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin]))' | python3 scripts/validate-svg.py
+  {}
+  $ node scripts/validate-batch.mjs docs/ai-quiz-spec/examples/sample-fullratio5
+  → 校验批次: /home/russellyuan/ExamSystem/docs/ai-quiz-spec/examples/sample-fullratio5
+  ✓ 校验通过  batch_id=ai-fullratio5-20261217-sample-01  题目=5
+  ```
+
+---
+
+### 4. 测试与 Lint — 通过
+
+- **`node --test scripts/test-ai-quiz-spec.mjs`**：35/35 全部通过（`pass 35`, `fail 0`）。
+- **`node scripts/test-practice-modules.mjs`**：退出码 0，输出 `ok: practice modules / DAILY_SLUG tuxing`。
+- **本次修改脚本自身 ESLint**：
+  ```text
+  $ npx eslint scripts/full-ratio-5.mjs scripts/test-ai-quiz-spec.mjs scripts/validate-batch.mjs
+  CHANGED_ESLINT_EXIT=0
+  ```
+  0 error / 0 warning，完全干净。
+- **`npm run lint` 与基线 `d29d0e7` 对比**：
+  - 当前工作区 `npm run lint`：退出码 1，共 19 errors：`src/aiPractice/WeaknessPanel.jsx:57:5`（`react-hooks/set-state-in-effect`，1 处）+ gitignore 忽略的 `tmp/figure-sandbox-*/src/studyLog/heatmap.js:51:5`（`Definition for rule 'react-hooks/exhaustive-deps' was not found`，18 处，`.gitignore:61:tmp/`）。
+  - 当前工作区跟踪源码 `npx eslint src server scripts eslint.config.js vite.config.js`：退出码 1，仅 `src/aiPractice/WeaknessPanel.jsx:57:5`（1 error）。
+  - 基线 `git archive d29d0e7` 导出至 `/tmp` 执行 `npm run lint`：退出码 1，完全相同的 `src/aiPractice/WeaknessPanel.jsx:57:5`（1 error, 0 warnings）。
+  - **结论**：`npm run lint` 失败确系基线既有问题与 `tmp/` 临时副本所致，与本次提交 `5c2df9a` 无关。
+
+---
+
+### 5. 数据与工作区未动 — 通过
+
+执行命令与实际结果：
+- `git rev-parse --short HEAD` → `5c2df9a`
+- `git status --short` → 空（工作区干净）
+- `sha256sum data/exam.db` → `393e864d29078542b071bdb205d8b30efaf57238c3f32aac25c3c74c6a02459e`（与预期一致）
+- `find public/q-images -type f | sort | sha256sum` → `ccb7eeb9f57f39cc504955093f0b49da3adb2c42c17a562832cc2605b84d6073`（与预期一致）
+- `better-sqlite3` 只读打开 `data/exam.db` 统计：
+  `questions=9007`、`materials=414`、`practice_answers=5844`、`practice_drafts=3847`、`mistakes=1160`（五表行数全部一致）
+
+---
+
+### 发现的问题
+
+无**阻断**问题。以下 4 项均为**非阻断**（防御纵深/边界完善建议，不影响正常 AI 出题黑白门禁与人工/Neon 盲解复核闭环）：
+
+1. **[非阻断] 内联 `style` 分向边框简写与冷门画笔简写未被 `COMPOUND_PAINT` 覆盖**（[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L18-L19), [L83](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L83)）
+   - 复现：`style="border-top: 4px solid red"`（及 `border-bottom`/`border-left`/`border-right`/`border-block`/`border-inline`、`text-emphasis: filled red`、`-webkit-text-stroke: 2px red`）通过 `validate-batch.mjs`（退出码 0）。虽然 SVG 图形元素不应用 CSS `border-*`，但根 `<svg>` 元素在浏览器中会渲染出彩色边框。建议在 `check_style` 中用前缀匹配 `prop.startswith(("border-", "outline-", "background-", "text-decoration-", "text-emphasis"))` 或扩展 `COMPOUND_PAINT`。
+2. **[非阻断] SVG 颜色变换滤镜原语（`<feColorMatrix>` / `<feComponentTransfer>`）未受约束**（[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L10-L11), [L99-L108](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L99-L108)）
+   - 复现：`<defs><filter id="f"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0"/></filter></defs><rect width="50" height="50" fill="black" filter="url(#f)"/>` 及 `<feComponentTransfer><feFuncR .../></feComponentTransfer>` 通过校验，但在浏览器渲染为纯红。普通静态考题线图极少使用滤镜，且会经盲解复核，如需更严可在静态检查中禁用或限定这两类滤镜原语。
+3. **[非阻断] XML 属性检查未同步 `endswith("-color")` 规则**（[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L107)）
+   - 复现：`<solidColor solid-color="red"/>` 通过校验，而 `style="solid-color: red"` 被拒绝（桌面浏览器尚未实现 `<solidColor>`，实际影响极微）。建议第 107 行与第 83 行对齐加上 `or attr.endswith("-color")`。
+4. **[非阻断] 极少见合法灰度写法的轻微误伤**（[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L22-L24), [L64-L71](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L64-L71)）
+   - 复现：合法灰度回退写法 `fill="url(#h) #333"` 被拒（报 `fill=url(#h) #333`）；合法非彩色 CSS 滤镜 `style="filter: blur(2px)"` 被拒（报 `filter=blur`）。常规黑白线图几乎不涉及，后续按需在 `check_paint` / `NON_COLOR` 放宽即可。
+
+VERDICT: PASS
