@@ -200,6 +200,8 @@ function proxyUpgrade(req, clientSocket, head) {
   // 拒绝升级时先写完响应再关闭 TLS，直接 destroy 会让客户端收到 unexpected EOF。
   proxyReq.on('response', (proxyRes) => {
     proxyRes.resume();
+    // 丢弃等待升级期间客户端追加的字节，让读端能收到 EOF 并释放连接。
+    clientSocket.resume();
     clientSocket.end(
       `HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
     );

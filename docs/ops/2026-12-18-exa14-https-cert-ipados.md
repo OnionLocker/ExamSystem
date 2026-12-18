@@ -1,8 +1,8 @@
 # EXA-14 · 5173 HTTPS 换证与 iPadOS 兼容性排查
 
-2026-12-18（Asia/Shanghai） · `/home/russellyuan/ExamSystem` · `main` · 归档前 HEAD `ee696fb`
+2026-12-18（Asia/Shanghai） · `/home/russellyuan/ExamSystem` · `main` · 首轮基线 `ee696fb` · 第二轮基线 `70057a2`
 
-**[公网 HTTPS 首页](https://34.146.252.239:5173/)与 `/api/health` 均返回 200。** TLS 1.2 和 1.3 在显式信任新证书后通过公网 IP 校验。未接入报错的 iPad，Safari / Edge 真机结果待确认。
+**第二轮已将 5173 交回用户级 `examsystem-web.service`，验收时 PID 为 `643804`。** [公网 HTTPS 首页](https://34.146.252.239:5173/)与 `/api/health` 均返回 200。TLS 1.2 和 1.3 在显式信任新证书后通过公网 IP 校验。未接入报错的 iPad，Safari / Edge 真机结果待确认。
 
 ## 0. 已复现的故障
 
@@ -18,15 +18,52 @@
 - SAN 固定包含 `34.146.252.239`、`127.0.0.1` 和 `localhost`，合并本机 IP 与进程环境变量 `PUBLIC_IP`、`CERT_SANS`。追加值按逗号或空白分隔，可写裸 IP、主机名或带 `IP:` / `DNS:` 前缀的名称。
 - TCP 以 `pauseOnConnect` 接入，首次 `readable` 时读出并原样退回全部缓冲。HTTP 交给解析器后恢复读取，HTTPS 由 `TLSSocket` 接管，不再额外恢复底层 socket。等待升级时暂停客户端，保留双方握手后的缓冲。上游拒绝升级时写完响应再关闭，修复 HTTPS 返回 401 后的 `unexpected EOF`。
 
-## 2. 换证、重启与回滚
+## 2. 5173 托管沿革、换证与回滚
+
+### 2.1 EXA-14 开始前的实际监听者
+
+- [Task 1](2026-12-17-task1-figure72-deploy.md) 至 [Task 5](2026-12-17-task5-spatial3d-unfold.md) 记录了用户级 `examsystem-web.service` 托管 5173。[Task 2](2026-12-17-task2-spatial3d-threeview.md) 等记录的前端 PID 为 `45778`，与用户日志中的启动记录和服务 cgroup 一致。[Task 8 第 7 节](2026-12-17-task8-tuxing-kexue-4sets.md) 记录重启了 `node server/prod.js`，未注明启动方式。
+- 12 月 18 日 01:08:42（UTC 12 月 17 日 17:08:42），`journalctl --user -u examsystem-web.service` 记录原实例结束。01:08:44 启动的 `343349` 抢先监听了 5173。01:08:45 单元发起首次自动重启，01:08:46 其新进程 `343359` 报 `EADDRINUSE`，此后单元按 `RestartSec=3` 反复重试。
+- PID `343349` 已退出。本轮核对首轮留存的 `/tmp/exa14-codex.log`，其中 `ps`、`ss` 和 `/proc/343349/cgroup` 快照显示，监听者为 `node server/prod.js`，PPID 为 1，标准输出指向 `/tmp/examsystem-prod.log`，cgroup 为 `/user.slice/user-1001.slice/session-705.scope`。`journalctl -u session-705.scope` 显示 SSH 于 01:08:47 断开，作用域直到 17:46:20 才释放。**改动前的 343349 是 SSH 会话遗留进程，未受前端服务守护。** 端口冲突在 EXA-14 开始前已经存在。
+
+### 2.2 首轮换证与 Neon 审计
 
 1. 17:40 将旧证书、私钥和启动器备份到 `/tmp/exa14-https.bkAPartB/backup/`，目录权限 `0700`，文件 `0600`。用 `cmp` 核对证书与私钥副本。
-2. 发现用户级 `examsystem-web.service` 每 3 秒重试，因原进程 PID `343349` 占用端口持续报 `EADDRINUSE`。用户日志显示 17:42:02 该单元执行了新版换证逻辑，原进程仍提供旧证书。停止重复的前端单元，保留其 enabled 配置。最终版已将换证移到绑定成功后，隔离验证重复启动不再改写证书。
-3. 17:46 从仓库根重启 5173。首次 `nohup` 进程随执行会话退出，改用 `setsid nohup node server/prod.js >> /tmp/examsystem-prod.log 2>&1 </dev/null &`，验证会话结束后 PID `629642` 仍监听。3001 的 `examsystem.service` 始终为 PID `45777`，重启次数为 0。
+2. 17:42:02 单元重试时执行新版换证逻辑，原进程仍提供旧证书。17:45:38 停止前端单元，保留 enabled 配置。首轮提交已将换证移到绑定成功后，隔离验证重复启动不再改写证书。
+3. 17:46 停止 `343349`。首次 `nohup` 进程随执行会话退出，随后用 `setsid nohup` 启动的 PID `629642` 继续监听，PPID 为 1，位于 `session-888.scope`。
 
-如需回滚，先确认 5173 的实际监听进程并停止该进程，成套恢复备份的启动器和两个 PEM，再从仓库根启动。仅恢复旧证书会触发新版重新签发。`/tmp` 备份可能随系统清理失效。
+**Neon 首轮审计 `70057a2` 的结论为 `VERDICT: FAIL`**（`/tmp/exa14-neon-audit.log`）。唯一阻断项是 5173 仍由孤儿进程监听，前端单元为 `enabled`、`inactive (dead)`，`MainPID=0`，`NRestarts=18361`。孤儿进程退出后无人拉起，常规重启单元则会再次触发端口冲突。
 
-## 3. 线上与隔离验收
+### 2.3 第二轮接管与复测
+
+12 月 18 日 18:20:26（10:20:26 UTC），核对 `ss`、命令行、工作目录和 cgroup 后，仅向 5173 的唯一监听者 `629642` 发送 SIGTERM。确认进程退出、端口释放后依次执行以下命令，未改动单元文件。
+
+```bash
+systemctl --user reset-failed examsystem-web.service
+systemctl --user start examsystem-web.service
+systemctl --user show examsystem-web.service -p ActiveState -p SubState -p MainPID -p ControlGroup -p NRestarts
+ss -ltnp '( sport = :5173 or sport = :3001 )'
+cat "/proc/$(systemctl --user show examsystem-web.service -p MainPID --value)/cgroup"
+```
+
+| 检查 | 第二轮结果 |
+|---|---|
+| 5173 托管 | `active (running)`，`enabled`，`Restart=always`，`Linger=yes`，`NODE_ENV=production`。唯一监听 PID 与 `MainPID` 均为 `643804`，`NRestarts=0`。启动后日志无端口冲突、重签或降级记录 |
+| cgroup | `ControlGroup` 与 `/proc/643804/cgroup` 路径均为 `/user.slice/user-1001.slice/user@1001.service/app.slice/examsystem-web.service`，对应 `cgroup.procs` 包含 `643804` |
+| 3001 | `examsystem.service` 始终 active，监听 PID `45777`、启动时间和 `InvocationID` 均未变化，`NRestarts=0` |
+| 证书复用 | 切换前后公网与磁盘 SHA-256 指纹均与第 3 节一致。两份 PEM 的 inode 和修改时间不变，未重签。SAN 仍含 `IP:34.146.252.239`，有效期 365 天 |
+| 公网 TLS | 按第 3 节的 `openssl s_client` 参数显式信任磁盘证书并校验 IP，TLS 1.2、1.3 均为 `Verification: OK`，返回码 0 |
+| 公网 HTTP / HTTPS | `curl --noproxy '*'` 直连 `34.146.252.239:5173`，HTTPS 使用 `--cacert server/certs/cert.pem`。两个首页均为 200，正文均与 `dist/index.html` 逐字节一致（1091 字节）。HTTPS `/api/health` 返回 200，`ok=true`，`service=exam-system-backend` |
+
+采纳非阻断建议 1，在 `proxyUpgrade()` 拒绝分支的 `clientSocket.end()` 前调用 `clientSocket.resume()`。隔离测试使用回环临时端口和模拟上游，待服务端暂停读取并积压 6 字节后再返回 401。基线 HTTP、HTTPS 均在客户端关闭 300 毫秒后仍有 6 字节未读，服务端 socket 未关闭。修复后每种协议各 5/5 返回完整 401、缓冲清空并触发关闭，最终前端连接数为 0。两种协议的普通 401 和 101 双向数据转发也均通过。`node --check server/prod.js` 和 `node_modules/.bin/eslint server/prod.js` 通过。
+
+### 2.4 回滚
+
+- 仅回退第二轮代码时，先确认 `server/prod.js` 没有其他待保留的修改。在仓库根执行 `git restore --source=70057a2 --worktree -- server/prod.js`，再执行 `systemctl --user restart examsystem-web.service`。保留现有证书和 systemd 托管，旧版会重新出现拒绝升级后连接滞留的问题。
+- 如需完整回退到换证前，先确认第 2.2 节备份仍可用且证书和私钥配对。`/tmp` 可能已被清理。执行 `systemctl --user stop examsystem-web.service`，确认 5173 已释放，成套恢复备份中的 `prod.js` 到 `server/`、两个 PEM 到 `server/certs/`，私钥权限保持 `0600`。执行 `systemctl --user start examsystem-web.service`。只恢复旧 PEM 会触发新版重签，完整回退则会恢复旧证书的公网 IP 不匹配问题。
+- 回滚后复核第 2.3 节的监听 PID、cgroup、日志和访问结果。始终通过用户级前端单元启停 5173，保持 3001 运行。
+
+## 3. 首轮线上与隔离验收
 
 从部署主机直连公网地址，绕过代理。线上两个 TLS 版本返回的 SHA-256 指纹均与磁盘一致。
 
@@ -48,7 +85,7 @@
 
 默认信任库下 OpenSSL 仍报告 `self-signed certificate`。[Apple 对手动安装证书的说明](https://support.apple.com/en-us/102390) 涉及根证书信任。本次生成的是自签服务器叶证书。若 iPad 仍拒绝访问，需使用设备信任的 CA 签发匹配该入口的服务器证书，不能假定浏览器会提供「继续访问」。
 
-## 4. 全仓检查与提交范围
+## 4. 首轮全仓检查与提交范围
 
 - `node --check server/prod.js`、`node_modules/.bin/eslint server/prod.js` 和 `git diff --cached --check` 通过。
 - `npm run lint` 退出码 1，19 个错误，0 个警告。`src/aiPractice/WeaknessPanel.jsx:57` 的 `react-hooks/set-state-in-effect` 在 `git archive ee696fb` 副本中单独复现。另 18 个错误来自已忽略的 `tmp/figure-sandbox-*/src/studyLog/heatmap.js:51`。
