@@ -1,0 +1,73 @@
+### Independent Read-Only Audit — Task 10 (`b53c1d0..bf99550`)
+
+- **Scope inspected**: Commit `bf99550` (`feat(ai-quiz-spec): upgrade difficulty floor, question forms, and SVG/Neon veto gates`, 14 files changed, +302 / -42) plus unchanged collaborators [module-5.mjs](file:///home/russellyuan/ExamSystem/scripts/module-5.mjs) and [validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs).
+- **Read-only compliance**: Verified `git status --short` is clean; no repository files, database, or images were modified.
+
+---
+
+### 1. Spec Completeness & Internal Consistency (`docs/ai-quiz-spec/`)
+
+- **Science reasoning ([science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md), [kexue-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5.schema.json))**: **PASS**
+  - Physics static formula cap (max 1, prefer 0; life-context substitution still counts): [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L9), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L26).
+  - ≥2 physics questions from the 4 Guangdong high-frequency patterns (dynamic process/trend, multi-body equilibrium, daily/engineering circuit design/fault, 4-choice physical-quantity graph; no double counting): [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L9-L13), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L26).
+  - 4-image options explicitly encouraged (all-or-nothing 0 or 4, image-only omitting `text` allowed): [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L24), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L35), [kexue-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5.schema.json#L79-L94), [full-ratio-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5-schema.md#L50), [full-ratio-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5.schema.json#L96).
+  - ≥1 non-physics ①②③④ combination/count question: [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L14), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L27).
+  - Food web ≥6 species nodes, ≥6 complete chains, intersecting predation, banning disjoint parallel chains and giveaway distractors: [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L28), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L27).
+  - Chemistry distractors all text-plausible & diagram-dependent; diagram label leak ban (e.g., no "神经节" label when testing afferent/efferent): [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L27-L29), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L28).
+  - Unicode sub/superscript ban (`U+2070–U+209F`, `U+00B2`, `U+00B3`, `U+00B9`) with `<tspan>` replacement: [README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md#L20), [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L25), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L36).
+
+- **Figure reasoning ([figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md), [tuxing-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5.schema.json))**: **PASS**
+  - Plane hard bans (naked face count 1–5, naked black-block count, bare axial+central symmetry, textbook 1-stroke, non-rotated XOR/simple overlay, `→` arrows): [figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L18), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L22).
+  - Per-question plane floor (≥1 of rule refinement / 2-layer compound filtering / high-density wrapping) and per-set form diversity (≥1 of 3×3 grid or 6-figure grouping): [figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L11-L22), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L21).
+  - Spatial rules: `assembly` every 2 consecutive sets and mandatory in any set with ≥2 spatial Qs; hard ban on text-option/composite `section` guessing (4 `*.exam.svg` option images required); `unfold` ≥1 pair of confusable face patterns: [figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L12), [figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md#L31-L32), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L23), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L36), [tuxing-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5.schema.json#L112-L125).
+
+- **Difficulty anchors ([guangdong-difficulty-anchors.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/guangdong-difficulty-anchors.md))**: **PASS**
+  - Exact benchmark figures present: GD real science 2023–2026 avg **2.83/5**, 2024–2026 illustrated physics **3.50/5**; GD figure est. **2.8–3.1/5**, GD mock **3.42/5**, other-province/national **3.08/5** ([guangdong-difficulty-anchors.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/guangdong-difficulty-anchors.md#L11-L12)).
+  - 7 clear 1.0–1.5 FAIL vs 2.5–3.5 PASS examples covering buoyancy, circuits, biology food web, plane figure (2), spatial section, and spatial unfold ([guangdong-difficulty-anchors.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/guangdong-difficulty-anchors.md#L18-L26)).
+  - Linked cleanly (0 broken links/anchors across all `docs/ai-quiz-spec/**/*.md`) from [README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md#L26), [kexue-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5-schema.md#L3), [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L3), and [neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md#L14).
+
+- **Neon blind-solve rubric ([neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md))**: **PASS**
+  - Mandatory 1–5 difficulty score (half-points allowed) per question and unrounded set average + low-difficulty count in report template ([neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md#L14-L16), [neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md#L44-L53)).
+  - Hard veto table covers `DIFFICULTY_TOO_LOW` (≥2 Qs ≤ 1.5 or avg < 2.5), science text-eliminable ≥2 options / label leak / chem plausibility / food web / static physics cap / high-frequency pattern minimum / ①②③④, figure banned patterns / `→` arrows / plane floor / 3×3 or 6-group diversity / `section` 4-image requirement / `unfold` confusable pair / `assembly` coverage, and SVG monochrome + Unicode sub/superscripts ([neon-blind-solve-rubric.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/neon-blind-solve-rubric.md#L18-L37)).
+
+---
+
+### 2. Validators, Pipeline & JSON Schemas
+
+- **[validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py)**: **PASS**
+  - Regex `[\u2070-\u209F\u00B2\u00B3\u00B9]` ([validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L10)) checked over `<text>` and `<tspan>` via `"".join(element.itertext())` ([validate-svg.py](file:///home/russellyuan/ExamSystem/scripts/validate-svg.py#L102-L107)), catching direct text, nested `<tspan>`/`<textPath>`, element tails, and XML-decoded numeric character references while accepting `<tspan dy="..." font-size="...">`, `baseline-shift="sub"`, `①②③④`, comments, and IDs.
+  - All Task 9 monochrome and static-safety gates remain completely intact.
+- **[full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs), [module-5.mjs](file:///home/russellyuan/ExamSystem/scripts/module-5.mjs), [validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs)**: **PASS**
+  - All-or-nothing 4-image options check hoisted into `validateSpecQuestion` for both `判断推理` and `科学推理` ([full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs#L65-L69)), cleanly covering `kexue-5`, `tuxing-5`, and `fullratio5`. Option SVGs pass through `checkImagePaths` and `rep.checkSvgs` in [validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs#L365), [validate-batch.mjs](file:///home/russellyuan/ExamSystem/scripts/validate-batch.mjs#L602-L655), enforcing local `images/*.svg` paths, file existence, `.svg` suffix, static safety, monochrome, and Unicode checks.
+  - `checkSpatial` ([full-ratio-5.mjs](file:///home/russellyuan/ExamSystem/scripts/full-ratio-5.mjs#L120-L155)) enforces 4 non-empty option images whenever `spatial` contains `command: "section"` and separately verifies that option images match `section`-generated `*.exam.svg` bytes (rejecting text-only options, composite sheets, non-`.exam.svg` files, and non-`section` kernel views even in mixed spatial command lists).
+- **JSON Schemas ([full-ratio-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5.schema.json), [kexue-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/kexue-5.schema.json), [tuxing-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5.schema.json))**: **PASS**
+  - Valid JSON; `oneOf` option rules accurately allow 0 or 4 illustrated options and reject partial illustration; `if`/`then` blocks in `tuxing-5.schema.json` and `full-ratio-5.schema.json` enforce `*.exam.svg` option images for `section` questions.
+
+---
+
+### 3. Unit Test Coverage & Read-Only Verification Results
+
+- [test-ai-quiz-spec.mjs](file:///home/russellyuan/ExamSystem/scripts/test-ai-quiz-spec.mjs) covers Unicode sub/superscripts (direct text, nested `<tspan>`, tails, `<textPath>`, decoded references, positioned `<tspan>` pass, comment/ID ignore), `section` text-only rejection (`tuxing-5` & `fullratio5`), mixed spatial list `section` option replayability and `.exam.svg` enforcement, `kexue-5`/`fullratio5` 4-image science options + partial rejection, and option SVG path/format/monochrome/Unicode/static-safety validation.
+- Executed verification commands:
+  - `node scripts/test-ai-quiz-spec.mjs`: **PASS** (`41/41` passed, `0` failed, 21.4s).
+  - `npx eslint scripts/full-ratio-5.mjs scripts/test-ai-quiz-spec.mjs scripts/module-5.mjs scripts/validate-batch.mjs`: **PASS** (exit 0, 0 errors/warnings).
+  - `python3 -m py_compile scripts/validate-svg.py`: **PASS** (exit 0).
+
+---
+
+### 4. DB & Image Integrity Proof
+
+- `sha256sum data/exam.db`: `393e864d29078542b071bdb205d8b30efaf57238c3f32aac25c3c74c6a02459e` (**MATCH**).
+- `find public/q-images -type f | wc -l`: `2833` (**MATCH**).
+- `find public/q-images -type f | LC_ALL=C sort | sha256sum`: `ccb7eeb9f57f39cc504955093f0b49da3adb2c42c17a562832cc2605b84d6073` (**MATCH**).
+
+---
+
+### 5. Findings Summary
+
+- **Blocking issues**: None.
+- **Non-blocking observations**:
+  1. In [full-ratio-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/full-ratio-5.schema.json#L60) and [tuxing-5.schema.json](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5.schema.json#L114), the `if` condition's `contains` subschema omits `"required": ["command"]`. Because `spatial.items` already requires `["command", "input"]`, this has no practical impact on schema-valid inputs.
+  2. [science-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/science-reasoning.md#L3) directly links `guangdong-difficulty-anchors.md`, whereas [figure-reasoning.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/modules/figure-reasoning.md) relies on the link from [tuxing-5-schema.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/tuxing-5-schema.md#L3) and [README.md](file:///home/russellyuan/ExamSystem/docs/ai-quiz-spec/README.md#L26) (all checklist-required links are present).
+
+VERDICT: PASS
