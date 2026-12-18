@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import db from '../server/db.js'; // 自动跑 schema / migration
 import { resolveCanonicalTag, validateBatch } from './validate-batch.mjs';
 import { isFullRatio5 } from './full-ratio-5.mjs';
-import { isTuxing5, isKexue5 } from './module-5.mjs';
+import { isModule5 } from './module-5.mjs';
 import {
   DAILY_SLUG,
   moduleFromBatchId,
@@ -25,14 +25,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_IMG_ROOT = path.join(ROOT, 'public', 'q-images');
 
-const isBlindSolve5 = manifest => isFullRatio5(manifest) || isTuxing5(manifest) || isKexue5(manifest);
+const isBlindSolve5 = manifest => isFullRatio5(manifest) || isModule5(manifest);
 
 const toImgPublicPath = (batchId, rel) =>
   `/q-images/${batchId}/${path.basename(rel)}`;
 
 function copyImages(batchDir, batchId, questions, materials) {
   const destDir = path.join(PUBLIC_IMG_ROOT, batchId);
-  fs.mkdirSync(destDir, { recursive: true });
 
   const collect = (arr) => (Array.isArray(arr) ? arr : []);
   const all = new Set();
@@ -43,6 +42,8 @@ function copyImages(batchDir, batchId, questions, materials) {
   }
   for (const m of materials || []) collect(m.images).forEach((p) => all.add(p));
 
+  if (!all.size) return 0;
+  fs.mkdirSync(destDir, { recursive: true });
   let copied = 0;
   for (const rel of all) {
     const src = path.join(batchDir, rel);

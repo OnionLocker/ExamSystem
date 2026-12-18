@@ -10,13 +10,14 @@ const categories = ['言语理解与表达', '数量关系', '判断推理', '�
 const kernel = fileURLToPath(new URL('./spatial-kernel.mjs', import.meta.url));
 const list = value => Array.isArray(value) ? value : [];
 
-export function validateSpecManifest(m, profile, title, error) {
-  const match = /^ai-([a-z0-9]+)-(\d{8})-[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*-\d{2}$/.exec(m.batch_id);
+export function validateSpecManifest(m, profile, title, error, { numbered = true } = {}) {
+  const match = /^ai-([a-z0-9]+)-(\d{8})-([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)$/.exec(m.batch_id);
   const date = match?.[2];
   const iso = date && date.replace(/^(....)(..)(..)$/, '$1-$2-$3');
-  if (typeof m.batch_id !== 'string' || match?.[1] !== profile || !Number.isFinite(Date.parse(iso))
+  if (typeof m.batch_id !== 'string' || match?.[1] !== profile || (numbered && !/-\d{2}$/.test(match[3]))
+      || !Number.isFinite(Date.parse(iso))
       || new Date(iso).toISOString().slice(0, 10) !== iso) {
-    error(`batch_id 须为 ai-${profile}-YYYYMMDD-<slug>-<nn>，日期须有效`);
+    error(`batch_id 须为 ai-${profile}-YYYYMMDD-<slug>${numbered ? '-<nn>' : ''}，日期须有效`);
   } else if (m.source !== `广东省考行测-${title}-${date}`) {
     error(`source 须为 广东省考行测-${title}-YYYYMMDD，日期须与 batch_id 一致`);
   }
@@ -35,7 +36,7 @@ export function validateFullRatioManifest(m, rep) {
   }
 }
 
-// 三种五题批次共用题号、单选、解析和配图约束。题序和标签范围由各自的流程决定。
+// 五题批次共用题号、单选、解析和配图约束。题序和标签范围由各自的流程决定。
 export function validateSpecQuestion(m, q, slot, materials, category, error) {
   if (q.category !== category) error(`第 ${slot} 题 category 须为 ${category}`);
   if (q.external_id !== `${m.batch_id}-Q00${slot}`) error('external_id 须与批次和题序一致');
@@ -57,12 +58,13 @@ export function validateSpecQuestion(m, q, slot, materials, category, error) {
   const stem = list(q.stem_images);
   const images = [...stem, ...options.flatMap(o => list(o?.images)), ...list(q.explanation_images),
     ...list(materials.get(q.material_id)?.images)];
-  const textOnly = category === '言语理解与表达' || category === '数量关系';
-  if (textOnly && images.length) error('言语、数量只允许文字或公式');
+  const logic = category === '判断推理' && q.sub_category === '逻辑判断';
+  const textOnly = logic || category === '言语理解与表达' || category === '数量关系';
+  if (textOnly && images.length) error(logic ? '逻辑判断只允许文字' : '言语、数量只允许文字或公式');
   if (!textOnly && images.some(img => typeof img !== 'string' || !img.endsWith('.svg'))) {
     error('本题图片须为 .svg');
   }
-  if (category === '判断推理' || category === '科学推理') {
+  if ((category === '判断推理' && !logic) || category === '科学推理') {
     if (!stem.length) error('stem_images 须包含 SVG 题图');
     const illustrated = options.filter(o => list(o?.images).length).length;
     if (illustrated && illustrated !== 4) error('图推、科学分图须给四个选项分别配图');

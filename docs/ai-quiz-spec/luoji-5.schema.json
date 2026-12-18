@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 逻辑判断单模块五题套",
+  "description": "按键拆成同名 JSON 文件。实际配比、日期、题号、内容去重与反模板检查由 validate-batch.mjs 执行。",
+  "type": "object",
+  "required": ["manifest", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "kind", "module", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": {"type": "string", "maxLength": 80, "pattern": "^ai-luoji5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"},
+        "kind": {"const": "ai-generated"},
+        "module": {"const": "判断推理"},
+        "source": {"type": "string", "pattern": "^广东省考行测-逻辑判断-[0-9]{8}$"},
+        "region": {"const": "广东-模拟"},
+        "year": {"type": "integer", "minimum": 1990, "maximum": 2100},
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": {"const": "ai-quiz-spec-luoji5"},
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "subtype_mix"],
+              "properties": {
+                "question_count": {"const": 5},
+                "subtype_mix": {
+                  "enum": [
+                    {"翻译推理": 2, "加强题型": 1, "削弱题型": 1, "原因解释": 1},
+                    {"翻译推理": 2, "加强题型": 1, "削弱题型": 1, "论证结构": 1},
+                    {"翻译推理": 2, "加强题型": 1, "削弱题型": 1, "真假推理": 1}
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {"type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true, "items": {"$ref": "#/definitions/question"}},
+    "materials": {"type": "array", "maxItems": 0}
+  },
+  "definitions": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "emptyImages": {"type": "array", "maxItems": 0},
+    "question": {
+      "type": "object",
+      "required": [
+        "external_id", "category", "sub_category", "question_type", "tags",
+        "stem", "options", "answer", "explanation"
+      ],
+      "properties": {
+        "external_id": {"type": "string", "pattern": "^ai-luoji5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-Q00[1-5]$"},
+        "category": {"const": "判断推理"},
+        "sub_category": {"const": "逻辑判断"},
+        "question_type": {"const": "single"},
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^判断推理-逻辑判断-(翻译推理|加强题型|削弱题型|原因解释|论证结构|真假推理)(-@.+)?$"}
+        },
+        "stem": {"$ref": "#/definitions/text"},
+        "stem_images": {"$ref": "#/definitions/emptyImages"},
+        "explanation_images": {"$ref": "#/definitions/emptyImages"},
+        "material_id": false,
+        "spatial": false,
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["key", "text"],
+            "properties": {
+              "key": {"enum": ["A", "B", "C", "D"]},
+              "text": {"$ref": "#/definitions/text"},
+              "images": {"$ref": "#/definitions/emptyImages"}
+            }
+          },
+          "allOf": [
+            {"contains": {"properties": {"key": {"const": "A"}}}},
+            {"contains": {"properties": {"key": {"const": "B"}}}},
+            {"contains": {"properties": {"key": {"const": "C"}}}},
+            {"contains": {"properties": {"key": {"const": "D"}}}}
+          ]
+        },
+        "answer": {"enum": ["A", "B", "C", "D"]},
+        "explanation": {"type": "string", "pattern": "[一-鿿]"},
+        "difficulty": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    }
+  }
+}

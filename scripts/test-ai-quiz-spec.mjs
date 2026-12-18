@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { validateLogicStyle } from './luoji-5.mjs';
 import { validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
 
@@ -450,4 +451,203 @@ test('mixed sets remain identifiable on both home tabs even with a figure-like s
   assert.equal(nameOf(row), sample.source + ' · tuxing-02');
   assert.equal(stampDailySource(row, [], []), '');
   assert.equal(moduleOf({ batch_id: 'daily-20261217-tuxing-x' }), '图形题目');
+});
+
+// 只验证结构。逻辑题不依赖混合卷的材料、图片或正式题库。
+function logicBatch(t, edit = () => {}) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'luoji-5-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = read('../luoji-5.manifest.json');
+  const leaves = ['翻译推理', '削弱题型', '原因解释', '翻译推理', '加强题型'];
+  const qs = leaves.map((leaf, i) => ({
+    external_id: `${m.batch_id}-Q00${i + 1}`, category: '判断推理', sub_category: '逻辑判断',
+    tags: [`判断推理-逻辑判断-${leaf}`], question_type: 'single', stem: `结构测试第${i + 1}题。`,
+    options: [...'ABCD'].map(key => ({ key, text: '选项' + key })), answer: 'C', explanation: '测试解析',
+  }));
+  edit({ m, qs, dir, constraints: m.generation.batch_constraints });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  fs.writeFileSync(path.join(dir, 'questions.json'), JSON.stringify(qs));
+  return dir;
+}
+
+test('luoji-5 accepts each fourth subtype, natural conditions, prose quantifiers and three speakers', t => {
+  for (const leaf of ['原因解释', '论证结构', '真假推理']) {
+    const report = passes(logicBatch(t, ({ qs, constraints }) => {
+      qs[0].stem = '只有取得许可，才能开工。如果没有开工，就无法如期交付。由此可以推出什么？';
+      qs[2].stem = {
+        原因解释: '门店客流增加。销量反而减少。当地没有其他门店。商品定价未变。下列哪项最能解释这一现象？',
+        论证结构: '所有展品都已登记，所有借阅件也已登记，因此借阅件都是展品。下列哪项错误相似？',
+        真假推理: '甲说如果展厅开放就有人值班，乙说展厅未开，丙说今天有人值班。恰有两人说对。由此可以推出什么？',
+      }[leaf];
+      qs[2].tags = ['判断推理-逻辑判断-' + leaf];
+      delete constraints.subtype_mix.原因解释;
+      constraints.subtype_mix[leaf] = 1;
+    }));
+    assert.deepEqual(report.warnings, []);
+  }
+});
+
+function logicStyleErrors(stem, choices = [...'ABCD']) {
+  const errors = [];
+  validateLogicStyle(stem, choices.map(text => ({ text })), new Set(), msg => errors.push(msg), () => {});
+  return errors;
+}
+
+test('luoji-5 counts four body sentences separately from Guangdong question openings', () => {
+  const body = '社区新增了两个车站。车辆班次不变。客流量有所增加。平均候车时间反而缩短。';
+  for (const question of [
+    '如果以下选项为真，最能解释上述现象的是（ ）。',
+    '如果下列选项为真，最能削弱上述结论的是（ ）。',
+    '要使该建议成立，必须补充的前提是（ ）。',
+    '要使这一推断成立，可以补充的前提是（ ）。',
+    '要使上述论证更有说服力，必须补充哪项？',
+    '要使上述推论成立。可以补充的前提为（ ）。',
+    '上述论证的主要逻辑错误在于（ ）。',
+    '补充下列选项中的（ ），可以得出上述结论。',
+    '如果乘客人数不变，则下列哪一项必然正确？',
+    '则以下判断一定正确的是（ ）。',
+    '则要推出“车站布局更合理”，需要补充的前提是（ ）。',
+  ]) assert.deepEqual(logicStyleErrors(body + question), [], question);
+  for (const extra of ['如果遇到暴雨，班车就停运。', '要使该线路持续运营，还需要补贴。', '站牌也换了。下列哪项为真？']) {
+    assert.match(logicStyleErrors(body + extra).join('\n'), /题干正文/, extra);
+  }
+});
+
+test('luoji-5 groups speaker statements and numbered predictions without exempting surrounding prose', t => {
+  const dialogue = '甲说：“东门开放。”\n乙：“西门开放。”\n丙说：北门开放。\n丁说：“南门开放。”';
+  const truthBatch = stem => logicBatch(t, ({ qs, constraints }) => {
+    qs[2].stem = stem;
+    qs[2].tags = ['判断推理-逻辑判断-真假推理'];
+    delete constraints.subtype_mix.原因解释;
+    constraints.subtype_mix.真假推理 = 1;
+  });
+  for (const stem of [
+    '工作组只去一个地区。三人提出意见：甲：去东部。乙：不去北部。丙：去西部或北部。最终只采纳一人的意见，则下列哪项正确？',
+    '花田只种一种花。甲：①“是兰花”；②“不是月季”。乙：①“不是兰花”；②“是月季”。丙：①“不是月季”；②“不是玫瑰”。工作人员说：“只有一人全对。”如果他说得对，则种的是（ ）。',
+    '单位选送两幅作品。员工有以下猜测：（1）都能获奖。（2）只有一幅获奖。（3）第一幅未获奖。（4）第二幅获奖。只有一个猜测正确。则以下判断一定正确的是（ ）。',
+    '三人提交申请。只有一人获批。预测如下：①专家一：小王未获批。②专家二：小李获批。③专家三：小陈未获批。如果只有一人预测正确，则下列哪项必然错误？',
+    '公园只开一个门。①甲说：“东门开放。”②乙：“西门开放。”③丙说：北门开放。恰有一人说对。由此可以推出什么？',
+    '公园只开一个门。' + dialogue + '恰有一人说对。由此可以推出什么？',
+  ]) passes(truthBatch(stem));
+  fails(truthBatch('公园今天开放。游客已经到达。入口尚未公布。' + dialogue + '只有一人说对。下列哪项正确？'), /题干正文/);
+  fails(truthBatch('一。二。三。四。五。下列哪项正确？'), /题干正文/);
+});
+
+test('luoji-5 checks manifest, text-only content, IDs, distinct stems, options and realized primary tags', t => {
+  for (const [edit, expected] of [
+    [({ m }) => { m.batch_id = 'ai-luoji5-20260230-set01'; }, /日期须有效/],
+    [({ m }) => { m.batch_id = 'ai-luoji5-20261218-bad--slug'; }, /batch_id 须为/],
+    [({ m }) => { m.source = '其他'; }, /source/],
+    [({ m }) => { m.year++; }, /year/],
+    [({ m }) => { m.module = '图形题目'; }, /module/],
+    [({ constraints }) => { delete constraints.subtype_mix; }, /subtype_mix 须为/],
+    [({ constraints }) => { constraints.subtype_mix.翻译推理 = 1; }, /subtype_mix 须为/],
+    [({ qs }) => { qs.pop(); }, /恰好 5/],
+    [({ qs }) => { qs[0].category = '科学推理'; }, /category 须为 判断推理/],
+    [({ qs }) => { qs[1].sub_category = '图形推理'; }, /sub_category 须为逻辑判断/],
+    [({ qs }) => { qs[2].tags = ['判断推理-逻辑判断-日常结论']; }, /子题型/],
+    [({ qs }) => { qs[3].tags.push('判断推理-图形推理-属性规律'); }, /粉笔逻辑判断/],
+    [({ qs }) => { qs[1].tags.unshift(qs[4].tags[0]); }, /与 subtype_mix 不符/],
+    [({ qs }) => { qs[0].external_id = qs[1].external_id; }, /external_id 重复/],
+    [({ qs }) => { qs[1].stem = ' 结构 测试第１题！'; }, /题干重复/],
+    [({ qs }) => { qs[1].options[0].text = '选 项B。'; }, /选项内容重复/],
+    [({ qs }) => { qs[0].options[0].images = ['images/test.svg']; }, /逻辑判断只允许文字/],
+    [({ qs }) => { qs[0].answer = 'AB'; }, /单个字母/],
+    [({ qs }) => { qs[0].explanation = ''; }, /中文 explanation/],
+    [({ qs }) => { qs[0].spatial = []; }, /spatial/],
+    [({ dir }) => fs.writeFileSync(path.join(dir, 'materials.json'), '[{"external_id":"M","content":"额外材料"}]'), /不使用材料/],
+  ]) fails(logicBatch(t, edit), expected);
+});
+
+test('luoji-5 rejects formula runs, quantified checklists, two-subject shells and inflated abstracts', t => {
+  for (const stem of [
+    '如果下雨，就闭馆。如果闭馆，就退款。如果退款，就发短信。',
+    '只有预约才开放，只有开放才接待，只有接待才登记。',
+    '如果下雨就闭馆；\n只有闭馆才退款；如果退款就发短信。',
+    '①所有展品都有编号。②有的藏品是展品。③并非有的藏品有编号。哪些正确？',
+    '如果甲参加就由乙值班，只有乙值班甲才能参加。',
+    '甲已登记，乙未登记，可以推出什么？',
+    '某研究团队对多个地区开展了' + '分层随机抽样研究'.repeat(23) + '。由此可以推出什么？',
+    '第一句。第二句。第三句。第四句。第五句。',
+  ]) fails(logicBatch(t, ({ qs }) => { qs[0].stem = stem; }), /STYLE_TOO_TEMPLATE/);
+  passes(logicBatch(t, ({ qs }) => {
+    qs[0].stem = '如果下雨就闭馆。如果闭馆就退款。今天广场有人值班。只有节假日才提供导览。';
+  }));
+  const rep = passes(logicBatch(t, ({ qs }) => { qs[0].stem = '日常场景'.repeat(46); }));
+  assert.match(rep.warnings[0].msg, /180/);
+});
+
+test('luoji-5 detects connected, quoted and numbered runs of conditional rules', () => {
+  for (const stem of [
+    '①如果下雨，就闭馆。②如果闭馆，就退款。③如果退款，就发短信。',
+    '(1)如果A，就B；(2)只有B，才C；(3)如果C，就D。',
+    '（1）如果A，就B；（2）只有B，才C；（3）如果C，就D。',
+    '“如果下雨，就闭馆。”此外，“如果闭馆，就退款。”同时，“如果退款，就发短信。”',
+    '如果下雨，就闭馆。而且，只有闭馆，才退款。另外，如果退款，就发短信。',
+    '如果下雨，那么就闭馆。如果闭馆，那么就退款。如果退款，那么就发短信。',
+    '如果A，B就C。如果C，D就E。如果E，F就G。',
+    '「①如果下雨，公园就闭馆。②如果闭馆，平台就退款。③如果退款，银行就发短信。」',
+  ]) assert.match(logicStyleErrors(stem).join('\n'), /禁止连续三条/, stem);
+  const interrupted = '①如果下雨，就闭馆。②如果闭馆，就退款。此外，东门正在施工。③如果退款，就发短信。';
+  assert.deepEqual(logicStyleErrors(interrupted), []);
+  // 2024 广东 Q51 的三个后件都在逗号后另起主语。
+  const prose = '如果连续干旱，当地的水源就会枯竭。如果水源枯竭，农田的灌溉就会中断。只有水源充足，农户的收成才能得到保障。由此可以推出什么？';
+  assert.deepEqual(logicStyleErrors(prose), []);
+  const numbered = '①' + prose.replace('。如果', '。②如果').replace('。只有', '。③只有');
+  assert.match(logicStyleErrors(numbered).join('\n'), /禁止连续三条/);
+});
+
+test('luoji-5 recognizes shuffled 2×2 negations without rejecting four different conjunctions', t => {
+  const grid = texts => logicBatch(t, ({ qs }) => {
+    qs[0].options.forEach((o, i) => { o.text = texts[i]; });
+  });
+  fails(grid(['非P且非Q', 'P 且 Q', 'P且非Q', '非P且Q']), /STYLE_TOO_TEMPLATE.*2×2/);
+  fails(grid(['A. P，Q', 'B. 非P，Q', 'C. P，非Q', 'D. 非P，非Q']), /2×2/);
+  fails(grid(['桥已通车且公园开放', '桥未通车且公园不开放', '桥未通车且公园开放', '桥已通车且公园不开放']), /2×2/);
+  passes(grid(['展厅开放且有人值班', '展厅关闭且有人值班', '展厅开放且免票', '展厅关闭且需预约']));
+  passes(grid(['增长1.5%', '增长15%', '减少1.5%', '减少15%']));
+});
+
+test('luoji-5 requires four distinct polarities after normalizing conjunctions and aspect', () => {
+  const errors = choices => logicStyleErrors('下列哪项正确？', choices);
+  for (const choices of [
+    ['桥已通车且公园开放', '桥已通车但公园未开放', '桥未通车但公园开放', '桥未通车且公园未开放'],
+    ['甲去了北京，乙去了上海', '甲去了北京，但乙没去上海', '甲没去北京，但乙去了上海', '甲没去北京，乙没去上海'],
+    ['甲去了北京，乙去了上海', '甲已经去了北京，但乙没去上海', '甲没去北京，但乙曾经去了上海', '甲没去北京，乙没去上海'],
+    ['甲已经开了门并且乙曾经买了票', '甲没开门而乙曾经买了票', '甲已经开了门但是乙未买票', '甲没开门同时乙未买票'],
+    ['桥已通车并公园开放', '桥已通车，但公园并未开放', '桥并未通车，而公园开放', '桥并未通车，同时公园并未开放'],
+    ['P，也Q', '非P，又Q', 'P，但是非Q', '非P，同时非Q'],
+    ['P并Q', '非P并Q', 'P并非Q', '非P并非Q'],
+  ]) assert.match(errors(choices).join('\n'), /STYLE_TOO_TEMPLATE.*2×2/, choices.join(' / '));
+  assert.deepEqual(errors(['甲去了北京，乙去了上海', '甲已经去了北京，乙去了上海', '甲没去北京，乙去了上海', '甲没去北京，乙没去上海']), []);
+  assert.deepEqual(errors(['甲去了北京，乙去了上海', '甲去了北京，但乙没去上海', '甲没去北京，但乙去了上海', '甲没去北京，乙没去南京']), []);
+});
+
+test('luoji-5 scaffold refuses overwrite, imports five text rows once and rejects duplicate import', t => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'luoji-5-cli-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manifest = read('../luoji-5.manifest.json');
+  const dir = path.join(root, manifest.batch_id);
+  const run = (script, ...args) => spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args], {
+    cwd: root, env: { ...process.env, EXAM_DB: path.join(root, 'test.db') }, encoding: 'utf8',
+  });
+  const create = run('module-5.mjs', 'scaffold', dir);
+  assert.equal(create.status, 0, create.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'))), manifest);
+  fails(dir, /stem 必须/);
+  const file = path.join(dir, 'questions.json');
+  const questions = JSON.parse(fs.readFileSync(file));
+  questions.forEach((q, i) => {
+    Object.assign(q, { stem: `导入测试第${i + 1}题。`, answer: 'B', explanation: '测试解析' });
+    q.options.forEach(o => { o.text = '选项' + o.key; });
+  });
+  fs.writeFileSync(file, JSON.stringify(questions));
+  assert.equal(run('module-5.mjs', 'scaffold', dir).status, 1);
+  const result = run('import-batch.mjs', dir);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /ai-quiz-spec-luoji5 校验通过/);
+  assert.match(result.stdout, /questions: 5/);
+  const retry = run('import-batch.mjs', dir);
+  assert.equal(retry.status, 1);
+  assert.match(retry.stderr, /已存在/);
 });

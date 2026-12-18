@@ -12,7 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
-import { isTuxing5, isKexue5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
+import { isModule5, isKexue5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -127,7 +127,7 @@ function validateManifest(dir, rep) {
     rep.err('manifest.json', '须为对象');
     return null;
   }
-  const module5 = isTuxing5(m) || isKexue5(m);
+  const module5 = isModule5(m);
   if (isFullRatio5(m)) validateFullRatioManifest(m, rep);
   if (module5) validateModule5Manifest(m, rep);
   const required = ['batch_id', 'source', 'region', 'year'];
@@ -411,7 +411,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   });
 
   if (fullRatio) validateFullRatioQuestions(dir, manifest, arr, materialMap, rep);
-  if (isTuxing5(manifest) || isKexue5(manifest)) {
+  if (isModule5(manifest)) {
     validateModule5Questions(dir, manifest, arr, materialMap, rep, resolveCanonicalTag);
   }
 

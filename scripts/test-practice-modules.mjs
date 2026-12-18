@@ -45,6 +45,7 @@ assert.equal(nameOf(collected), '广东省考行测-图形题目-20260910');
 for (const [profile, subject, module] of [
   ['tuxing5', '图形推理', '图形题目'],
   ['kexue5', '科学推理', '科学推理'],
+  ['luoji5', '逻辑判断', '判断推理'],
 ]) {
   const source = `广东省考行测-${subject}-20261217`;
   for (const slug of ['cedar-01', 'cedar-02']) {
@@ -54,6 +55,15 @@ for (const [profile, subject, module] of [
     assert.equal(nameOf({ batch_id, source }), `${source} · ${slug}`);
   }
 }
+
+const logic = { batch_id: 'ai-luoji5-20261218-set01' };
+assert.equal(moduleOf(logic), '判断推理');
+assert.equal(dailyDateOf(logic), '2026-12-18');
+assert.equal(nameOf(logic), '逻辑判断 · set01');
+assert.equal(nameOf({ ...logic, source: '广东省考行测-逻辑判断-20261218' }), '广东省考行测-逻辑判断-20261218 · set01');
+assert.equal(moduleOf({ batch_id: 'ai-luoji5-20261218-tuxing-01', category: '判断推理' }), '判断推理');
+assert.equal(moduleOf({ ...logic, category: '判断推理', sub_category: '逻辑判断', question_type: 'single' }), '判断推理');
+assert.equal(stampDailySource(logic, [], []), '');
 
 const targeted = {
   batch_id: '20260925_hermes_paizu_all_01', module: '数量关系',
