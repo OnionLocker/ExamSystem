@@ -12,7 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
-import { isModule5, isKexue5, isShuliang5, isShutui5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
+import { isModule5, isKexue5, isShuliang5, isShutui5, isYanyu5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -286,6 +286,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   const fullRatio = isFullRatio5(manifest);
   const sequence = isShutui5(manifest);
   const quantity5 = sequence || isShuliang5(manifest);
+  const yanyu5 = isYanyu5(manifest);
 
   arr.forEach((q, idx) => {
     if (!q || typeof q !== 'object') return rep.err(`questions[${idx}]`, '题目须为对象');
@@ -310,7 +311,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
     } else {
       const allowedSubs = CATEGORY_ENUM[q.category];
       // 五题卷的言语子类稍后与其主标签一起校验。
-      const verbalFocus = fullRatio && idx === 0 && q.category === '言语理解与表达';
+      const verbalFocus = (yanyu5 || (fullRatio && idx === 0)) && q.category === '言语理解与表达';
       if (!verbalFocus && q.sub_category != null && q.sub_category !== '') {
         if (allowedSubs.length === 0) {
           rep.err(loc, `${q.category} 不允许有 sub_category，但填了: ${q.sub_category}`);
@@ -433,10 +434,10 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (manifest?.kind === 'ai-generated') {
     const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
-      // 科学旧别名和数量五题套的 -@考法 后缀按配比所用的规范知识点交给 Python 检查，保留原稿供导入。
-      const targets = isKexue5(manifest) || quantity5 ? aiTargets.map(q => {
+      // 科学旧别名和数量、言语五题套的 -@考法 后缀按规范知识点交给 Python 检查，保留原稿供导入。
+      const targets = isKexue5(manifest) || quantity5 || yanyu5 ? aiTargets.map(q => {
         const resolved = resolveCanonicalTag(extractPrimaryTag(q));
-        if (quantity5 && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
+        if ((quantity5 || yanyu5) && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
         return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;
       }) : aiTargets;
       validateAiQuestions(targets, rep, sequence && rep.ok);

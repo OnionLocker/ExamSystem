@@ -1,0 +1,19 @@
+{
+  "batch_id": "ai-yanyu5-20261219-set02",
+  "kind": "ai-generated",
+  "module": "言语理解与表达",
+  "source": "广东省考行测-言语理解与表达-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "pipeline": "ai-quiz-spec-yanyu5",
+    "batch_constraints": {
+      "question_count": 5,
+      "subtype_mix": {
+        "逻辑填空": 2,
+        "片段阅读": 2,
+        "语句表达": 1
+      }
+    }
+  }
+}

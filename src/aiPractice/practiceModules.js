@@ -38,7 +38,8 @@ export const DAILY_SLUG = {
 
 const DAILY_DATE_RE = /^daily-(\d{8})-/;
 const FULL_RATIO_RE = /^ai-fullratio5-(\d{4})(\d{2})(\d{2})-(.+)$/;
-const MODULE_5_RE = /^ai-(?:tuxing5|kexue5|luoji5|shutui5|shuliang5)-(\d{4})(\d{2})(\d{2})-(.+)$/;
+const MODULE_5_RE = /^ai-(?:tuxing5|kexue5|luoji5|shutui5|shuliang5|yanyu5)-(\d{4})(\d{2})(\d{2})-(.+)$/;
+const YANYU_5_RE = /^ai-yanyu5-/;
 const LOGIC_5_RE = /^ai-luoji5-/;
 const SEQUENCE_5_RE = /^ai-shutui5-/;
 const MATH_5_RE = /^ai-shuliang5-/;
@@ -75,6 +76,7 @@ export function dailySourceFromBatchId(batchId, fallbackModule = '') {
 export function moduleOf(item = {}) {
   // 批次接口的 category 是组内 MAX(category)，单题收藏仍按原学科归类。
   if (FULL_RATIO_RE.test(item.batch_id)) return item.question_type ? item.category : '混合';
+  if (YANYU_5_RE.test(item.batch_id)) return '言语理解与表达';
   if (LOGIC_5_RE.test(item.batch_id)) return '判断推理';
   if (SEQUENCE_5_RE.test(item.batch_id) || MATH_5_RE.test(item.batch_id)) return '数量关系';
   const text = blobOf(item);

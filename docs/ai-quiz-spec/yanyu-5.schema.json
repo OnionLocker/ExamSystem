@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 言语理解单模块五题套",
+  "description": "按键拆成同名 JSON 文件。实际配比、日期、题号、内容去重与反模板检查由 validate-batch.mjs 执行。",
+  "type": "object",
+  "required": ["manifest", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "kind", "module", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": {"type": "string", "maxLength": 80, "pattern": "^ai-yanyu5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"},
+        "kind": {"const": "ai-generated"},
+        "module": {"const": "言语理解与表达"},
+        "source": {"type": "string", "pattern": "^广东省考行测-言语理解与表达-[0-9]{8}$"},
+        "region": {"const": "广东-模拟"},
+        "year": {"type": "integer", "minimum": 1990, "maximum": 2100},
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": {"const": "ai-quiz-spec-yanyu5"},
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "subtype_mix"],
+              "properties": {
+                "question_count": {"const": 5},
+                "subtype_mix": {
+                  "enum": [
+                    {"逻辑填空": 2, "片段阅读": 1, "细节判断": 1, "语句表达": 1},
+                    {"逻辑填空": 2, "片段阅读": 2, "语句表达": 1},
+                    {"逻辑填空": 2, "片段阅读": 1, "语句表达": 2},
+                    {"逻辑填空": 2, "片段阅读": 2, "细节判断": 0, "语句表达": 1},
+                    {"逻辑填空": 2, "片段阅读": 1, "细节判断": 0, "语句表达": 2}
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {"type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true, "items": {"$ref": "#/definitions/question"}},
+    "materials": {"type": "array", "maxItems": 0}
+  },
+  "definitions": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "emptyImages": {"type": "array", "maxItems": 0},
+    "question": {
+      "type": "object",
+      "required": [
+        "external_id", "category", "sub_category", "question_type", "tags",
+        "stem", "options", "answer", "explanation"
+      ],
+      "properties": {
+        "external_id": {"type": "string", "pattern": "^ai-yanyu5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-Q00[1-5]$"},
+        "category": {"const": "言语理解与表达"},
+        "sub_category": {"enum": ["逻辑填空", "片段阅读", "细节判断", "语句表达"]},
+        "question_type": {"const": "single"},
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^言语理解与表达-(逻辑填空-(语境分析|词的辨析|成语实词综合)|片段阅读-(中心理解题|标题填入题|词句理解题|细节判断题)|语句表达-(语句填空题|语句排序题|接语选择题))(-@\\S+)?$"}
+        },
+        "stem": {"type": "string", "pattern": "[一-鿿]", "description": "逻辑填空逐空用下划线，语句排序用连续圈号。空数和句群长度由目录校验。"},
+        "stem_images": {"$ref": "#/definitions/emptyImages"},
+        "explanation_images": {"$ref": "#/definitions/emptyImages"},
+        "material_id": false,
+        "spatial": false,
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["key", "text"],
+            "properties": {
+              "key": {"enum": ["A", "B", "C", "D"]},
+              "text": {"$ref": "#/definitions/text"},
+              "images": {"$ref": "#/definitions/emptyImages"}
+            }
+          },
+          "allOf": [
+            {"contains": {"properties": {"key": {"const": "A"}}}},
+            {"contains": {"properties": {"key": {"const": "B"}}}},
+            {"contains": {"properties": {"key": {"const": "C"}}}},
+            {"contains": {"properties": {"key": {"const": "D"}}}}
+          ]
+        },
+        "answer": {"enum": ["A", "B", "C", "D"]},
+        "explanation": {"type": "string", "pattern": "[一-鿿]"},
+        "difficulty": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    }
+  }
+}

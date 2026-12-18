@@ -9,6 +9,7 @@ import Database from 'better-sqlite3';
 import { validateLogicStyle } from './luoji-5.mjs';
 import { validateSequenceReference } from './shutui-5.mjs';
 import { validateMathQuestion, validateMathReference } from './shuliang-5.mjs';
+import { validateYanyu5Batch, validateYanyu5Question, validateYanyu5Reference } from './yanyu-5.mjs';
 import { validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
 import { FENBI_MODULES } from '../src/knowledge/fenbiTree.js';
@@ -644,6 +645,10 @@ function testTextImport(t, profile, fill) {
   fill(questions);
   fs.writeFileSync(file, JSON.stringify(questions));
   assert.equal(run('module-5.mjs', 'scaffold', dir).status, 1);
+  const check = run('validate-batch.mjs', dir);
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.ok(check.stdout.includes(manifest.batch_id));
+  assert.match(check.stdout, /题目=5/);
   const result = run('import-batch.mjs', dir);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.ok(result.stdout.includes(manifest.generation.pipeline + ' 校验通过'));
@@ -1454,6 +1459,434 @@ db.close()
     t.diagnostic((results.length - rejected.length) + '/' + results.length + ' pass, ' + rejected.length
       + ' false positives. 升序 ' + count('ascending') + '，降序 ' + count('descending')
       + '，原卷乱序 ID [' + unordered.join(', ') + ']');
+    assert.deepEqual(rejected, []);
+  });
+}
+
+// 言语结构样例。细节判断按真题库独立计数，标签保留粉笔的片段阅读路径。
+const yanyuManifest = read('../yanyu-5.manifest.json');
+const yanyuFaces = [
+  ['逻辑填空', '逻辑填空-语境分析', '从一处虫眼看出整批木料的受潮程度，老师傅善于________。填入画横线处最恰当的一项是（ ）。',
+    ['见微知著', '明察秋毫', '洞若观火', '一目了然'], 'A', '由局部推知整体，见微知著比侧重观察细致的明察秋毫更贴切。'],
+  ['逻辑填空', '逻辑填空-语境分析', '整理旧谱，既要________不同版本的差异，又要________曲调流变的线索。',
+    ['辨别 梳理', '辨认 整顿', '判别 清点', '鉴别 整修'], 'A', '差异需要辨别，零散的线索需要梳理。'],
+  ['片段阅读', '片段阅读-中心理解题', '同一首诗，幼时读到的是乡间风物，离乡后读到的却是思念。这段文字意在说明（ ）。',
+    ['诗歌重在写景', '阅历影响读者对诗歌的理解', '故乡的风物最能打动人', '离乡才会读诗'], 'B', '诗句相同，生活经历改变了读诗的感受。'],
+  ['细节判断', '片段阅读-细节判断题', '试验组夜间开灯，白天与对照组一样接受自然光。文段明确提到（ ）。',
+    ['对照组夜间开灯', '光照促进生长', '两组白天都接受自然光', '两组的光照时长相同'], 'C', '白天光源相同，文中没有交代生长结果。'],
+  ['语句表达', '语句表达-语句填空题', '清晨，渡口还没有船靠岸。________。等到缆绳系好，摊主才开始招呼客人。以下句子填入横线处最恰当的是（ ）。',
+    ['岸边已经挤满了下船的乘客', '集市渐渐散去', '最后一班船离开了', '雾里传来了渐近的汽笛声'], 'D', '汽笛由远及近，承接未靠岸并引出系缆。'],
+];
+function yanyuItem([sub_category, tag, stem, values, answer, explanation], i) {
+  return {
+    external_id: yanyuManifest.batch_id + '-Q00' + (i + 1), category: '言语理解与表达', sub_category,
+    question_type: 'single', tags: ['言语理解与表达-' + tag], stem, options: numericOptions(values), answer, explanation,
+  };
+}
+
+function yanyuBatch(t, edit = () => {}) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'yanyu-5-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = structuredClone(yanyuManifest);
+  const qs = yanyuFaces.map(yanyuItem);
+  edit({ m, qs, dir, constraints: m.generation.batch_constraints });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  fs.writeFileSync(path.join(dir, 'questions.json'), JSON.stringify(qs));
+  return dir;
+}
+
+test('yanyu-5 accepts all three mixes, optional zero detail count and arbitrary slot order', t => {
+  assert.deepEqual(passes(yanyuBatch(t)).warnings, []);
+  for (const face of [
+    ['片段阅读', '片段阅读-标题填入题', '一封家书串起三代人的迁徙经历。最适合作为标题的是（ ）。',
+      ['纸短情长', '家书里的迁徙史', '书信的演变', '故乡的邮局'], 'B', '标题须兼顾家书和三代人的迁徙。'],
+    ['语句表达', '语句表达-接语选择题', '村民知道哪口井最甜。水的甜味从何而来？接下来最可能介绍（ ）。',
+      ['村庄的位置', '井水口感的成因', '村民的取水习惯', '水井分布'], 'B', '下文应回应末句对甜味来源的追问。'],
+  ]) {
+    for (const zero of [true, false]) {
+      passes(yanyuBatch(t, ({ qs, constraints }) => {
+        if (zero) constraints.subtype_mix.细节判断 = 0;
+        else delete constraints.subtype_mix.细节判断;
+        constraints.subtype_mix[face[0]]++;
+        qs[3] = yanyuItem(face, 3);
+        qs[0].tags[0] += '-@对应关系';
+        qs.reverse().forEach((q, i) => { q.external_id = yanyuManifest.batch_id + '-Q00' + (i + 1); });
+      }));
+    }
+  }
+});
+
+test('yanyu-5 validates the exact pipeline, metadata, declared mix and realized counts', t => {
+  for (const [edit, expected] of [
+    [({ m }) => { m.batch_id = 'ai-luoji5-20261218-set01'; }, /ai-yanyu5/],
+    [({ m }) => { m.batch_id = 'ai-yanyu5-20260230-set01'; }, /日期须有效/],
+    [({ m }) => { m.generation.pipeline += '-other'; }, /style_marker/],
+    [({ m }) => { m.generation = { pipeline: 'other', style_marker: 'legacy' }; }, /不允许有 sub_category/],
+    [({ m }) => { m.module = '言语理解'; }, /module/],
+    [({ m }) => { m.source = '广东省考行测-言语理解与表达-20261217'; }, /source/],
+    [({ m }) => { m.kind = 'manual'; }, /kind/],
+    [({ m }) => { m.year++; }, /year/],
+    [({ m }) => { m.region = '广东-省直'; }, /region/],
+    [({ constraints }) => { constraints.question_count--; }, /question_count/],
+    [({ constraints }) => { delete constraints.subtype_mix; }, /subtype_mix/],
+    [({ constraints }) => { constraints.subtype_mix.细节判断 = '1'; }, /subtype_mix/],
+    [({ constraints }) => { constraints.subtype_mix.中心理解 = 0; }, /subtype_mix/],
+    [({ constraints }) => { constraints.subtype_mix = { 逻辑填空: 2, 片段阅读: 1, 语句表达: 2 }; }, /与 subtype_mix 不符/],
+    [({ qs }) => qs.pop(), /恰好 5/],
+    [({ qs }) => qs.push(qs[0]), /恰好 5/],
+    [({ qs }) => { qs[0].category = '数量关系'; }, /category 须为 言语理解与表达/],
+    [({ qs }) => { qs[0].sub_category = '成语填空'; }, /sub_category 须为逻辑填空/],
+    [({ qs }) => { qs[2].sub_category = '细节判断'; }, /主标签一致/],
+    [({ qs }) => { qs[3].tags = qs[2].tags; }, /主标签一致/],
+    [({ qs }) => { qs[4].tags = ['言语理解与表达-语句表达-虚构题']; }, /规范三级/],
+    [({ qs }) => { qs[0].tags.push('数量关系-数学运算-工程问题'); }, /规范三级/],
+    [({ qs }) => { qs[1].external_id = 'Q002'; }, /external_id/],
+    [({ qs }) => { qs[0].question_type = 'multi'; }, /single/],
+    [({ qs }) => { qs[0].difficulty = null; }, /difficulty/],
+    [({ qs }) => { qs[2].options[0].images = ['images/a.svg']; }, /只允许文字/],
+    [({ qs }) => { qs[2].stem_images = null; }, /图片字段/],
+    [({ qs }) => { qs[0].material_id = null; }, /material_id/],
+    [({ qs }) => { qs[0].spatial = {}; }, /spatial/],
+    [({ dir }) => fs.writeFileSync(path.join(dir, 'materials.json'), '[{"external_id":"m","content":"材料"}]'), /不使用材料/],
+  ]) fails(yanyuBatch(t, edit), expected);
+  for (const [from, to] of [[0, 2], [2, 0], [2, 3], [4, 2]]) {
+    const qs = yanyuFaces.map(yanyuItem);
+    qs[from].sub_category = qs[to].sub_category;
+    assert.match(validateYanyu5Batch(qs).errors.join(), /2 题逻辑填空/);
+  }
+});
+
+test('yanyu-5 tags cover the Fenbi verbal leaves, keeping detail separate from main idea', () => {
+  const groups = FENBI_MODULES.find(m => m.id === 'yanyu').children;
+  for (const group of groups) {
+    for (const leaf of group.children) {
+      const i = { 逻辑填空: 0, 片段阅读: leaf.name === '细节判断题' ? 3 : 2, 语句表达: 4 }[group.name];
+      const q = leaf.name === '语句排序题' ? orderItem(4, 175) : yanyuItem(yanyuFaces[i], i);
+      q.tags = [`言语理解与表达-${group.name}-${leaf.name}-@考法`];
+      assert.deepEqual(validateYanyu5Question(q).errors, [], leaf.name);
+    }
+  }
+});
+
+test('yanyu-5 rejects duplicate stems, policy clusters, all B/C and fewer than three different letters', t => {
+  const withAnswers = letters => yanyuBatch(t, ({ qs }) => qs.forEach((q, i) => { q.answer = letters[i]; }));
+  fails(withAnswers('BCCBC'), /至少 1 题选 A 或 D/);
+  fails(withAnswers('ADADA'), /至少覆盖 3 个不同字母/);
+  passes(withAnswers('BCCBD'));
+  passes(withAnswers('ABCCB'));
+  fails(yanyuBatch(t, ({ qs }) => { qs[1].stem = ' ' + qs[0].stem.replace(/_+/g, '____'); }), /题干重复/);
+  fails(yanyuBatch(t, ({ qs }) => { for (const q of qs.slice(0, 2)) q.stem = '高质量发展' + q.stem; }), /政策口号/);
+  fails(yanyuBatch(t, ({ qs }) => {
+    ['乡村振兴', '基层治理', '绿美广东'].forEach((term, i) => { qs[i].stem += term; });
+  }), /政策口号/);
+  passes(yanyuBatch(t, ({ qs }) => { qs[0].stem = '高质量发展' + qs[0].stem; }));
+});
+
+test('yanyu-5 requires nonempty text, a Chinese explanation, four distinct keyed choices and a valid answer', () => {
+  const q = yanyuItem(yanyuFaces[2], 2);
+  const check = patch => validateYanyu5Question({ ...q, ...patch }).errors.join();
+  for (const stem of [' ', undefined, 42]) assert.match(check({ stem }), /中文题干/);
+  for (const answer of ['E', 'a', 'AC', 'A ', null]) assert.match(check({ answer }), /标答/);
+  for (const explanation of [' ', null, 'A', '答案为B。', '略']) assert.match(check({ explanation }), /explanation/);
+  for (const options of [null, {}, q.options.slice(1), q.options.toReversed(),
+    [null, ...q.options.slice(1)], numericOptions(['甲', '乙', ' ', '丁']),
+    [{ ...q.options[0], key: 'C' }, ...q.options.slice(1)]]) {
+    assert.match(check({ options }), /非空文字选项/);
+  }
+  assert.match(check({ options: numericOptions(['甲', ' 甲。', '乙', '丙']) }), /内容重复/);
+  assert.match(check({ stem: '本题考查主旨。' + q.stem }), /套话/);
+  assert.match(check({ stem: '在信息化的大背景下，' + q.stem }), /套话/);
+  assert.match(check({ explanation: '作为一个 AI，' + q.explanation }), /套话/);
+  assert.match(check({ options: numericOptions(['甲', '乙', '正确答案：丙', '丁']) }), /提示/);
+  assert.match(check({ options: numericOptions(['甲', '乙', '干扰项设计', '丁']) }), /套话/);
+});
+
+test('yanyu-5 distinguishes numbered passages from sorting tags, permutations and prompts', () => {
+  const passage = '①采样，②记录，③分析，④复核。';
+  for (const i of [2, 3, 4]) {
+    const q = yanyuItem(yanyuFaces[i], i);
+    q.stem = passage + q.stem;
+    assert.deepEqual(validateYanyu5Question(q).errors, []);
+    assert.deepEqual(validateYanyu5Reference(q).errors, []);
+  }
+  const q = yanyuItem(yanyuFaces[4], 4);
+  const malformed = { ...q, stem: passage };
+  const orderTag = '言语理解与表达-语句表达-语句排序题';
+  for (const tags of [[orderTag], [...q.tags, orderTag]]) {
+    assert.match(validateYanyu5Question({ ...malformed, tags }).errors.join(), /完整排列/);
+    assert.match(validateYanyu5Reference({ ...malformed, tags }).errors.join(), /完整排列/);
+  }
+  for (const prompt of ['请重新排列这些句子。', '排序正确的是（ ）。', '语序最恰当的是（ ）。', '将以上句子重新组合。']) {
+    const item = { ...malformed, stem: passage + prompt };
+    assert.match(validateYanyu5Question(item).errors.join(), /语句排序题主标签/);
+    assert.match(validateYanyu5Reference(item).errors.join(), /完整排列/);
+  }
+  const reading = yanyuItem(yanyuFaces[2], 2);
+  const combinations = numericOptions(['①②', '①③', '①②③', '①②③④']);
+  assert.deepEqual(validateYanyu5Question({ ...reading, stem: passage + '其中哪些步骤需要记录？', options: combinations }).errors, []);
+  assert.match(validateYanyu5Question({ ...reading, options: orderItem(4, 175).options }).errors.join(), /语句排序须归入/);
+});
+
+test('yanyu-5 accepts prose about answers and language models while blocking actual disclosures', () => {
+  const q = yanyuItem(yanyuFaces[2], 2);
+  const item = {
+    ...q, stem: '许多问题没有现成的正确答案。大语言模型能替我们作判断吗？' + q.stem,
+    options: numericOptions(['答案是开放而多元的', '正确答案并不唯一', '大语言模型也有局限', '检验仍需实践']),
+    explanation: '文段讨论大语言模型的局限，强调没有现成的正确答案。',
+  };
+  assert.deepEqual(validateYanyu5Question(item).errors, []);
+  assert.deepEqual(validateYanyu5Reference(item).errors, []);
+  for (const leak of ['本题正确答案是 A', '该题正确选项为Ｂ', '答案：C', '此题答案是D', '正确答案是：B']) {
+    assert.match(validateYanyu5Question({ ...q, stem: q.stem + leak }).errors.join(), /答案提示/, leak);
+    assert.match(validateYanyu5Question({ ...q, options: numericOptions(['甲', '乙', leak, '丁']) }).errors.join(), /答案提示/, leak);
+  }
+  for (const meta of ['作为人工智能', '作为大语言模型', '作为一个生成式模型', '本题由AI自动生成']) {
+    assert.match(validateYanyu5Question({ ...q, explanation: meta + '，' + q.explanation }).errors.join(), /套话/, meta);
+  }
+});
+
+test('yanyu-5 exempts short topic dimensions from equal length only in summary questions', () => {
+  const q = {
+    ...yanyuItem(yanyuFaces[2], 2), stem: '农耕文化能增强文化认同。这段文字主要论述了农耕文化的（ ）。',
+    options: numericOptions(['历史沿革', '主要载体', '核心特征', '价值意义']),
+  };
+  assert.deepEqual(validateYanyu5Question(q).errors, []);
+  assert.deepEqual(validateYanyu5Reference(q).warnings, []);
+  const tagged = { ...q, tags: [q.tags[0] + '-@概括论述'], stem: '作者谈的是农耕文化的哪一方面？' };
+  assert.deepEqual(validateYanyu5Question(tagged).errors, []);
+  const longer = prefix => q.options.map(o => ({ ...o, text: prefix + o.text }));
+  assert.deepEqual(validateYanyu5Question({ ...q, options: longer('传统') }).errors, []);
+  assert.match(validateYanyu5Question({ ...q, options: longer('传统的') }).errors.join(), /等长/);
+  assert.match(validateYanyu5Question({ ...q, stem: yanyuFaces[2][2] }).errors.join(), /等长/);
+  assert.match(validateYanyu5Question({ ...q, options: numericOptions(['只要甲就乙', '只要乙就丙', '只要丙就丁', '只要丁就甲']) }).errors.join(), /同一句式/);
+});
+
+test('yanyu-5 strips only the fill question and keeps blanks after the verb 填入', () => {
+  const q = yanyuItem(yanyuFaces[0], 0);
+  const body = '登记表须如实填入各项内容，不可含糊或（ ）。';
+  assert.deepEqual(validateYanyu5Question({ ...q, stem: '他在表中填入的内容是（ ）。' }).errors, []);
+  for (const prompt of ['', '画横线部分最恰当的一项是（ ）。', '依次填入画横线处最恰当的一项是（ ）？',
+    '划横线处最恰当的是( )?', '填入最恰当的一项是：（ ）。']) {
+    const stem = body + prompt;
+    assert.deepEqual(validateYanyu5Question({ ...q, stem }).errors, [], prompt);
+    assert.deepEqual(validateYanyu5Reference({ ...q, stem }).errors, [], prompt);
+    assert.match(validateYanyu5Question({ ...q, stem: stem.replace('或（ ）', '或____（ ）') }).errors.join(), /空数/);
+    if (prompt) assert.match(validateYanyu5Question({ ...q, stem: '没有空位。' + prompt }).errors.join(), /空数/);
+  }
+});
+
+test('yanyu-5 enforces 1–3 individual blanks, word counts and column widths, ignoring the answer bracket', () => {
+  const q = yanyuItem(yanyuFaces[0], 0);
+  const check = (stem, values) => validateYanyu5Question({ ...q, stem, options: numericOptions(values) }).errors.join();
+  const two = ['认真 见微知著', '仔细 一目了然', '耐心 洞若观火', '认真 明察秋毫'];
+  const three = two.map((s, i) => s + ' ' + ['审视', '凝视', '端详', '打量'][i]);
+  for (const stem of ['甲____乙＿＿＿＿。依次填入画横线处最恰当的是（ ）。', '甲（ ）乙（　）。', '甲________乙____。',
+    '甲____乙____。下列选项中最恰当的一项是（ ）。']) {
+    assert.equal(check(stem, two), '');
+    assert.match(check(stem, three), /空数/);
+    assert.match(check(stem, ['真 见微知著', ...two.slice(1)]), /第1空/);
+    assert.match(check(stem, ['真， 见微知著', ...two.slice(1)]), /第1空/);
+    assert.match(check(stem, ['认真 悉知', ...two.slice(1)]), /第2空/);
+    assert.match(check(stem, ['见微知著 认真', ...two.slice(1)]), /第1空.*第2空/);
+    assert.match(check(stem, ['认真、见微知著', ...two.slice(1)]), /空格分隔/);
+    assert.match(check(stem, ['认真\n见微知著', ...two.slice(1)]), /空格分隔/);
+    assert.match(check(stem, [two[1].replace(' ', '　'), ...two.slice(1)]), /重复/);
+  }
+  assert.equal(check('甲____乙____丙____。', three), '');
+  assert.equal(check('甲____乙____丙____。', three.map(s => s.replaceAll(' ', '　'))), '');
+  assert.match(check('甲____乙____丙____。', [three[0].replace('审视', '看'), ...three.slice(1)]), /第3空/);
+  assert.match(check('甲____乙____丙____丁____。', three.map(s => s + ' 好')), /1–3 空/);
+  assert.match(check('没有横线。填入画横线处最恰当的是（ ）。', ['真', '善', '美', '好']), /空数/);
+});
+
+function assertYanyuAiRule(item, message) {
+  const strict = validateYanyu5Question({ ...item, reference: true, replay: true });
+  assert.match(strict.errors.join(), message);
+  const replay = validateYanyu5Reference(item);
+  assert.deepEqual(replay.errors, []);
+  assert.match(replay.warnings.join(), message);
+}
+
+test('yanyu-5 rejects majority votes in two or more fill slots regardless of the answer key', () => {
+  const q = yanyuItem(yanyuFaces[1], 1);
+  const three = { ...q, stem: '甲____乙____丙____。' };
+  assertYanyuAiRule({ ...three, options: numericOptions(['辨别 梳理 追溯', '辨认 梳理 追溯', '辨别 整理 追溯', '辨别 梳理 追查']) }, /多数投票/);
+  assertYanyuAiRule({ ...three, options: numericOptions(['辨认 整顿 追查', '辨别 梳理 追溯', '辨别 清点 追溯', '辨别 整修 追溯']) }, /多数投票/);
+  // 双空均为 3∶1 时至少两项重复，原有结构错误也须保留。
+  const duplicate = { ...q, options: numericOptions(['辨别 梳理', '辨别 梳理', '辨认 梳理', '辨别 整理']) };
+  assert.match(validateYanyu5Question(duplicate).errors.join(), /多数投票/);
+  assert.match(validateYanyu5Reference(duplicate).errors.join(), /重复/);
+  for (const values of [
+    ['辨别 梳理', '辨认 梳理', '辨别 整理', '辨认 整理'],
+    ['辨别 梳理', '辨别 整顿', '辨别 清点', '辨认 整修'],
+  ]) assert.deepEqual(validateYanyu5Question({ ...q, options: numericOptions(values) }).errors, []);
+});
+
+test('yanyu-5 checks signature AI phrases in stems and options only', () => {
+  const q = yanyuItem(yanyuFaces[2], 2);
+  for (const phrase of ['向来需要在', '不出在字本身，而在于', '不出在' + '甲'.repeat(16) + '本身，而在于',
+    '极少源于', '实则折射出', '很大程度上源于', '替代性的认知结构', '依然在场']) {
+    assertYanyuAiRule({ ...q, stem: phrase + q.stem }, /AI 高频套话/);
+    assertYanyuAiRule({ ...q, options: numericOptions(['甲', '乙', '丙', phrase]) }, /AI 高频套话/);
+  }
+  for (const prefix of ['这源于生活。', '不出在本身，而在于', '不出在' + '甲'.repeat(17) + '本身，而在于']) {
+    assert.deepEqual(validateYanyu5Question({ ...q, stem: prefix + q.stem, explanation: '很大程度上源于阅历差异。' }).errors, []);
+  }
+});
+
+test('yanyu-5 checks absolute usage claims, typography and prose alignment as AI rules only', () => {
+  const q = yanyuItem(yanyuFaces[0], 0);
+  for (const claim of ['不能搭配', '不能用于', '不能修饰', '不能与“人”搭配', '不可用来形容']) {
+    assertYanyuAiRule({ ...q, explanation: '该词' + claim + '人物。' }, /绝对化搭配/);
+  }
+  assert.deepEqual(validateYanyu5Question({ ...q, explanation: '二者侧重不同，在本题语境下前者更贴切。' }).errors, []);
+  for (const text of ['近 3年', '3 年来', '第　3次', '3\u00a0条']) assertYanyuAiRule({ ...q, stem: text + q.stem }, /不加空格/);
+  const prose = yanyuItem(yanyuFaces[2], 2);
+  assertYanyuAiRule({ ...prose, options: numericOptions(['近 2年', '长久以来', '本地', '他们的感受']) }, /不加空格/);
+  assertYanyuAiRule({ ...prose, explanation: '第 2句点明原因。' }, /不加空格/);
+  for (const i of [2, 3, 4]) {
+    assertYanyuAiRule({ ...yanyuItem(yanyuFaces[i], i), options: numericOptions(['第一种', '第二种', '第三种', '第四种']) }, /等长/);
+  }
+  assertYanyuAiRule({ ...prose, options: numericOptions(['只要读诗就能悟理', '只要读书就能明理', '只要有经历就能读懂诗', '只要念诗就有收获']) }, /同一句式/);
+  assertYanyuAiRule({ ...q, options: numericOptions(['知道', '明察秋毫', '洞若观火', '一目了然']) }, /字数/);
+});
+
+// 按正文精确造边界。正确项 B 由②开始、①结束，题面末号不等于语序尾句。
+function orderItem(count, length) {
+  const labels = '①②③④⑤⑥'.slice(0, count);
+  const sentences = [...labels].map((label, i) => {
+    const chars = Math.floor(length / count) + (i < length % count ? 1 : 0);
+    return label + '文'.repeat(chars - 1) + '。';
+  });
+  const middle = labels.slice(2);
+  const values = [middle, [...middle].reverse().join('')].flatMap(s => ['①' + s + '②', '②' + s + '①']);
+  return yanyuItem(['语句表达', '语句表达-语句排序题', sentences.join('\n'), values, 'B', '②引出话题，①承接前文。'], 4);
+}
+
+test('yanyu-5 requires a shared correct endpoint pair and rejects simultaneous head and tail majorities', () => {
+  const q = orderItem(4, 175);
+  assert.deepEqual(validateYanyu5Question(q).errors, []);
+  const grid = numericOptions(['①②③④', '②①④③', '①②④③', '②①③④']);
+  assertYanyuAiRule({ ...q, options: grid }, /首尾组合唯一/);
+  const skewed = numericOptions(['②④③①', '②③④①', '②①③④', '③②④①']);
+  assertYanyuAiRule({ ...q, options: skewed }, /首句和尾句/);
+  const onlyHead = numericOptions(['②④③①', '②③④①', '②①③④', '③②①④']);
+  assert.deepEqual(validateYanyu5Question({ ...q, options: onlyHead }).errors, []);
+  assertYanyuAiRule({ ...q, options: onlyHead, answer: 'D' }, /首尾组合唯一/);
+});
+
+test('yanyu-5 counts only the numbered sentence group at all three exact floors, with prompts on either side', t => {
+  for (const [n, floor] of [[4, 175], [5, 200], [6, 220]]) {
+    passes(yanyuBatch(t, ({ qs }) => { qs[4] = orderItem(n, floor); }));
+    for (const format of [s => s, s => '将以下句子重新排列，顺序最恰当的是（ ）。\n' + s,
+      s => s + '\n将以上' + n + '个句子重新排列，最恰当的是（ ）。',
+      s => s + '\n这' + '四五六'[n - 4] + '句话的正确顺序是（ ）。',
+      s => s + '将以上语句重新组合，最连贯的一项是（ ）。',
+      s => s + '\n把下面的句子组成语意连贯的一段话，排序最恰当的一项是（ ）。',
+      s => s + '语序最恰当的一项是（ ）。',
+      s => s + '排列顺序最恰当的一项是（ ）。',
+      s => '将以下语句组成一段话。\n' + s + '\n哪一项衔接最自然？',
+      s => s.trimEnd().replace(/。$/, '字') + '\n语序最恰当的一项是（ ）？',
+      s => s.trimEnd().replace(/。$/, '字') + '把下面的句子组成一段话，排序最恰当的是哪一项？',
+      s => s.trimEnd().replace(/。$/, '字') + '将以上语句重新排列，最恰当的是（ ）。']) {
+      const good = orderItem(n, floor);
+      assert.deepEqual(validateYanyu5Question({ ...good, stem: format(good.stem) }).errors, []);
+      const short = orderItem(n, floor - 1);
+      short.stem = format(short.stem.replaceAll('。', '。　 '));
+      assert.match(validateYanyu5Question(short).errors.join(), new RegExp('共' + (floor - 1) + '字，句群至少 ' + floor));
+      assert.deepEqual(validateYanyu5Reference(short).errors, []);
+      assert.match(validateYanyu5Reference(short).warnings.join(), new RegExp('至少 ' + floor));
+    }
+  }
+});
+
+test('yanyu-5 verifies numbered sentences, exact permutations, matching tags and the resolved final sentence', () => {
+  const q = orderItem(4, 180);
+  const check = patch => validateYanyu5Question({ ...q, ...patch }).errors.join();
+  for (const bad of ['①③④', '①②③③', '①②③⑤', '①②③④⑤', '1234', '①②③④。']) {
+    const options = [{ key: 'A', text: bad }, ...q.options.slice(1)];
+    assert.match(check({ options }), /完整排列/);
+    assert.match(validateYanyu5Reference({ ...q, options }).errors.join(), /完整排列/);
+  }
+  assert.match(check({ options: [q.options[0], { ...q.options[0], key: 'B' }, ...q.options.slice(2)] }), /重复/);
+  const scrambled = q.stem.replace(/[②③]/gu, label => label === '②' ? '③' : '②');
+  assert.match(check({ stem: scrambled }), /连续编号/);
+  assert.match(validateYanyu5Reference({ ...q, stem: scrambled }).errors.join(), /连续编号/);
+  for (const stem of [q.stem.replace('③', '②'), q.stem.replace('①', ''), q.stem.replace('③', '⑦'), q.stem + '⑤甲⑥乙⑦丙']) {
+    assert.match(check({ stem }), /连续编号/);
+  }
+  assert.match(check({ stem: q.stem.replace(/①[^②]+/, '①') }), /每个编号/);
+  assert.match(check({ tags: ['言语理解与表达-语句表达-语句填空题'] }), /语句排序题主标签/);
+  assert.match(check({ stem: q.stem.replace('①', '① 因此，') }), /因此/);
+  assert.equal(check({ stem: q.stem.replace('④', '④因此，') }), '');
+  assert.equal(check({ stem: q.stem.replace('①文', '①意见因此改变，') }), '');
+  const last = { ...q, stem: q.stem.replace('①', '①因此，') };
+  assert.deepEqual(validateYanyu5Reference(last).errors, []);
+  assert.match(validateYanyu5Reference(last).warnings.join(), /因此/);
+});
+
+test('yanyu-5 reference replay preserves whitespace-only blanks and rejects structural damage', () => {
+  const row = {
+    sub_category: '逻辑填空', content: '手艺  熟练，  不可大意。 依次填入横线处最恰当的是：',
+    options: JSON.stringify(numericOptions(['即使  也', '既然 就', '虽然 但', '只要 就'])), correct_answer: 'A',
+    explanation: null,
+  };
+  const original = structuredClone(row);
+  const result = validateYanyu5Reference(row);
+  assert.deepEqual(result.errors, []);
+  assert.match(result.warnings.join(), /仅有空白/);
+  assert.deepEqual(row, original);
+  assert.match(validateYanyu5Reference({ ...row, options: '{' }).errors.join(), /JSON/);
+  const options = JSON.parse(row.options);
+  for (const patch of [
+    { category: '数量关系' }, { sub_category: '词语' }, { content: '' }, { content: '没有空位。' },
+    { content: '仅____一空。' }, { correct_answer: 'E' }, { options: options.slice(1) },
+    { options: numericOptions(['即使 也', '只要 就', '虽然 但', '只要 就']) },
+    { options: numericOptions(['即使', '既然 就', '虽然 但', '只要 就']) },
+  ]) assert.ok(validateYanyu5Reference({ ...row, ...patch }).errors.length, JSON.stringify(patch));
+});
+
+test('yanyu-5 CLI validates and imports five text questions once, preserving detail tags and subcategories', t => {
+  const expected = yanyuFaces.map(yanyuItem);
+  const db = testTextImport(t, 'yanyu-5', questions => {
+    assert.equal(questions.length, 5);
+    questions.forEach((q, i) => {
+      assert.deepEqual(q.options, numericOptions(['', '', '', '']));
+      for (const key of ['stem', 'options', 'answer', 'explanation']) q[key] = expected[i][key];
+      assert.deepEqual(q, expected[i]);
+    });
+  });
+  const temp = new Database(db, { readonly: true });
+  const stored = temp.prepare('SELECT category, sub_category, tags, content, correct_answer FROM questions WHERE batch_id = ? ORDER BY external_id')
+    .raw().all(yanyuManifest.batch_id);
+  temp.close();
+  assert.deepEqual(stored, expected.map(q => [q.category, q.sub_category, JSON.stringify(q.tags), q.stem, q.answer]));
+});
+
+if (process.env.YANYU_REFERENCE_DB) {
+  test('yanyu-5 Guangdong replay', t => {
+    const rows = spawnSync('python3', ['-c', `
+import json, sqlite3, sys
+from pathlib import Path
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + '?mode=ro', uri=True)
+db.row_factory = sqlite3.Row
+query = """SELECT id, year, sub_category, content, options, correct_answer, explanation
+           FROM reference_questions WHERE category='言语理解与表达' AND region LIKE '%广东%'"""
+print(json.dumps([dict(row) for row in db.execute(query)], ensure_ascii=False))
+db.close()
+`, process.env.YANYU_REFERENCE_DB], { encoding: 'utf8' });
+    assert.equal(rows.status, 0, rows.stderr);
+    const results = JSON.parse(rows.stdout).map(row => ({
+      id: row.id, sub_category: row.sub_category, ...validateYanyu5Reference(row),
+    }));
+    const counts = Object.groupBy(results, r => r.sub_category);
+    const rejected = results.filter(r => r.errors.length);
+    t.diagnostic(`${results.length - rejected.length}/${results.length} pass, ${rejected.length} false positives. `
+      + Object.entries(counts).map(([key, group]) => key + ' ' + group.length).join('，')
+      + `。新稿格式差异 ${results.filter(r => r.warnings.length).length} 题`);
+    for (const [key, min] of Object.entries({ 逻辑填空: 50, 片段阅读: 39, 细节判断: 11, 语句表达: 19 })) {
+      assert.ok(counts[key]?.length >= min, `广东${key}真题样本不足 ${min} 道`);
+    }
     assert.deepEqual(rejected, []);
   });
 }

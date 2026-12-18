@@ -48,6 +48,7 @@ for (const [profile, subject, module] of [
   ['luoji5', '逻辑判断', '判断推理'],
   ['shutui5', '数字推理', '数量关系'],
   ['shuliang5', '数学运算', '数量关系'],
+  ['yanyu5', '言语理解与表达', '言语理解与表达'],
 ]) {
   const source = `广东省考行测-${subject}-20261217`;
   for (const slug of ['cedar-01', 'cedar-02']) {
@@ -57,6 +58,19 @@ for (const [profile, subject, module] of [
     assert.equal(nameOf({ batch_id, source }), `${source} · ${slug}`);
   }
 }
+
+const yanyu = { batch_id: 'ai-yanyu5-20261218-set01' };
+assert.equal(moduleOf(yanyu), '言语理解与表达');
+assert.equal(dailyDateOf(yanyu), '2026-12-18');
+assert.equal(nameOf(yanyu), '言语理解与表达 · set01');
+assert.equal(nameOf({ ...yanyu, source: '广东省考行测-言语理解与表达-20261218' }), '广东省考行测-言语理解与表达-20261218 · set01');
+assert.equal(nameOf({ ...yanyu, display_title: '言语专项' }), '言语专项 · set01');
+assert.equal(moduleOf({ batch_id: 'ai-yanyu5-20261218-tuxing-01', category: '图形题目' }), '言语理解与表达');
+for (const sub_category of ['逻辑填空', '片段阅读', '细节判断', '语句表达']) {
+  assert.equal(moduleOf({ ...yanyu, category: '言语理解与表达', sub_category, question_type: 'single' }), '言语理解与表达');
+}
+assert.equal(stampDailySource(yanyu, [], []), '');
+assert.equal(moduleFromBatchId('daily-20261218-yanyu-123'), '言语理解与表达');
 
 const logic = { batch_id: 'ai-luoji5-20261218-set01' };
 assert.equal(moduleOf(logic), '判断推理');
