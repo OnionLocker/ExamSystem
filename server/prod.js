@@ -4,6 +4,7 @@ import http from 'http';
 import https from 'https';
 import net from 'net';
 import fs from 'fs';
+import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { createGzip } from 'node:zlib';
 import { pipeline } from 'node:stream';
 import path from 'path';
@@ -145,8 +146,10 @@ function proxyApi(req, res) {
   req.pipe(proxyReq, { end: true });
 }
 
-// WebSocket 转发：Hermes 对话页走 /api/hermes/ws，需要把 upgrade 握手透传到 3001
+// WebSocket 转发：把 /api 下的 upgrade 握手透传到 3001
 function proxyUpgrade(req, clientSocket, head) {
+  // 等待上游响应期间保留后续字节，升级成功后由 pipe 恢复读取。
+  clientSocket.pause();
   const proxyReq = http.request({
     hostname: API_HOST,
     port: API_PORT,
@@ -157,8 +160,11 @@ function proxyUpgrade(req, clientSocket, head) {
     // 而且 agent 的 5s 空闲超时会跟着套在升级后的长连接上
     agent: false,
   });
+  clientSocket.once('error', () => clientSocket.destroy());
+  clientSocket.once('close', () => proxyReq.destroy());
 
   proxyReq.on('upgrade', (proxyRes, upstreamSocket, upstreamHead) => {
+    if (clientSocket.destroyed) return upstreamSocket.destroy();
     const lines = Object.entries(proxyRes.headers).map(([k, v]) =>
       Array.isArray(v) ? v.map((x) => `${k}: ${x}`).join('\r\n') : `${k}: ${v}`,
     );
@@ -191,10 +197,12 @@ function proxyUpgrade(req, clientSocket, head) {
     clientSocket.on('close', shutdown);
   });
 
-  // 后端拒绝升级（例如 401）：把状态行回给浏览器再断开
+  // 拒绝升级时先写完响应再关闭 TLS，直接 destroy 会让客户端收到 unexpected EOF。
   proxyReq.on('response', (proxyRes) => {
-    clientSocket.write(`HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}\r\n\r\n`);
-    clientSocket.destroy();
+    proxyRes.resume();
+    clientSocket.end(
+      `HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    );
   });
 
   proxyReq.on('error', () => clientSocket.destroy());
@@ -213,25 +221,99 @@ const onUpgrade = (req, socket, head) => {
 };
 
 const CERT_DIR = path.join(__dirname, 'certs');
-const KEY_PATH = path.join(CERT_DIR, 'key.pem');
-const CERT_PATH = path.join(CERT_DIR, 'cert.pem');
+const MAX_CERT_LIFETIME_MS = 398 * 24 * 60 * 60 * 1000;
+const SERVER_AUTH_OID = '1.3.6.1.5.5.7.3.1';
+
+function certificateNames() {
+  // 公网入口经 NAT 映射，不出现在 hostname -I 中。
+  const names = new Set(['localhost', '127.0.0.1', '34.146.252.239']);
+  try {
+    const ips = execFileSync('hostname', ['-I'], { encoding: 'utf8' });
+    for (const ip of ips.split(/\s+/)) {
+      if (net.isIP(ip)) names.add(ip);
+    }
+  } catch { /* 没有 hostname -I 时仍保留固定入口和配置项 */ }
+
+  const extra = [process.env.PUBLIC_IP, process.env.CERT_SANS].join(' ');
+  for (const entry of extra.split(/[,\s]+/).filter(Boolean)) {
+    const name = entry.replace(/^(IP|DNS):/i, '').toLowerCase();
+    const isIp = net.isIP(name) && !name.includes('%');
+    const isDns = !/^IP:/i.test(entry) && name.length <= 253 && name.split('.').every(
+      (label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label),
+    );
+    if (!isIp && !isDns) throw new Error(`Invalid TLS SAN: ${entry}`);
+    names.add(name);
+  }
+  return [...names];
+}
+
+function readTls(dir, names) {
+  const key = fs.readFileSync(path.join(dir, 'key.pem'));
+  const cert = fs.readFileSync(path.join(dir, 'cert.pem'));
+  const x509 = new X509Certificate(cert);
+  const now = Date.now();
+  const from = x509.validFromDate.getTime();
+  const to = x509.validToDate.getTime();
+  if (!(from <= now && now < to && to - from <= MAX_CERT_LIFETIME_MS)) {
+    throw new Error('Invalid TLS certificate lifetime');
+  }
+  const { publicKey } = x509;
+  if (publicKey.asymmetricKeyType !== 'rsa' || publicKey.asymmetricKeyDetails.modulusLength < 2048
+      || !x509.checkPrivateKey(createPrivateKey(key))) {
+    throw new Error('Invalid TLS key pair');
+  }
+  if (x509.subject === x509.issuer && !x509.verify(publicKey)) {
+    throw new Error('Invalid TLS self-signature');
+  }
+  if (!x509.keyUsage?.includes(SERVER_AUTH_OID)) throw new Error('Missing TLS serverAuth');
+  for (const name of names) {
+    const match = net.isIP(name)
+      ? x509.checkIP(name)
+      : x509.checkHost(name, { subject: 'never', wildcards: false });
+    if (!match) throw new Error(`Missing TLS SAN: ${name}`);
+  }
+  // Node 22 的 keyUsage 只返回 EKU，普通 KU、显式 CA:FALSE 和签名算法另查。
+  const info = execFileSync('openssl', ['x509', '-text', '-noout'], { input: cert, encoding: 'utf8' });
+  if (!/^\s*Version: 3 \(0x2\)$/m.test(info)
+      || !/^\s*Signature Algorithm: sha256WithRSAEncryption$/m.test(info)
+      || !/X509v3 Basic Constraints:(?: critical)?\s+CA:FALSE$/m.test(info)
+      || !/X509v3 Key Usage: critical\s+Digital Signature, Key Encipherment$/m.test(info)) {
+    throw new Error('Invalid TLS certificate version, signature or extensions');
+  }
+  return { key, cert };
+}
 
 function ensureTls() {
-  if (!fs.existsSync(KEY_PATH) || !fs.existsSync(CERT_PATH)) {
-    fs.mkdirSync(CERT_DIR, { recursive: true });
-    let ips = [];
-    try {
-      ips = execFileSync('hostname', ['-I'], { encoding: 'utf8' }).trim().split(/\s+/).filter(Boolean);
-    } catch { /* 没有 hostname -I 就只写 localhost */ }
-    const san = ['DNS:localhost', 'IP:127.0.0.1', ...ips.map((ip) => `IP:${ip}`)].join(',');
-    execFileSync('openssl', [
-      'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '3650', '-nodes',
-      '-keyout', KEY_PATH, '-out', CERT_PATH,
-      '-subj', '/CN=ExamSystem',
-      '-addext', `subjectAltName=${san}`,
-    ]);
+  const names = certificateNames();
+  try {
+    return readTls(CERT_DIR, names);
+  } catch (err) {
+    console.warn(`[web] Regenerating TLS certificate: ${err.message}`);
   }
-  return { key: fs.readFileSync(KEY_PATH), cert: fs.readFileSync(CERT_PATH) };
+
+  // 先在私有目录生成并复核，避免 OpenSSL 失败时覆盖仍可回滚的旧证书。
+  fs.mkdirSync(CERT_DIR, { recursive: true, mode: 0o700 });
+  const temp = fs.mkdtempSync(path.join(CERT_DIR, '.tls-'));
+  try {
+    const san = names.map((name) => `${net.isIP(name) ? 'IP' : 'DNS'}:${name}`).join(',');
+    execFileSync('openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '365', '-nodes',
+      '-keyout', path.join(temp, 'key.pem'), '-out', path.join(temp, 'cert.pem'),
+      '-subj', '/CN=ExamSystem',
+      '-addext', 'basicConstraints=critical,CA:FALSE',
+      '-addext', 'keyUsage=critical,digitalSignature,keyEncipherment',
+      '-addext', 'extendedKeyUsage=serverAuth',
+      '-addext', `subjectAltName=${san}`,
+    ], { stdio: 'pipe' });
+    const tls = readTls(temp, names);
+    fs.chmodSync(path.join(temp, 'key.pem'), 0o600);
+    for (const file of ['key.pem', 'cert.pem']) {
+      fs.renameSync(path.join(temp, file), path.join(CERT_DIR, file));
+    }
+    return tls;
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 const httpServer = http.createServer(onRequest);
@@ -241,33 +323,36 @@ httpServer.requestTimeout = 0;
 httpServer.on('upgrade', onUpgrade);
 
 let httpsServer = null;
-try {
-  httpsServer = https.createServer(ensureTls(), onRequest);
-  httpsServer.keepAliveTimeout = 65000;
-  httpsServer.headersTimeout = 66000;
-  httpsServer.requestTimeout = 0;
-  httpsServer.on('upgrade', onUpgrade);
-} catch (err) {
-  console.warn(`[web] TLS 不可用，仅 HTTP：${err.message}`);
-}
-
-const front = net.createServer((socket) => {
+const front = net.createServer({ pauseOnConnect: true }, (socket) => {
   socket.on('error', () => socket.destroy());
-  socket.once('data', (buf) => {
-    if (!buf?.length) {
-      socket.destroy();
+  socket.once('readable', () => {
+    // 只看握手记录的首字节，原样退回当前全部缓冲，无需等完整 ClientHello。
+    const buf = socket.read();
+    if (!buf?.length) return socket.destroy();
+    socket.unshift(buf);
+    if (buf[0] === 0x16) {
+      if (!httpsServer) return socket.destroy();
+      // TLSSocket 自行接管缓冲和后续读取，避免再对底层 TCP 调用 resume。
+      httpsServer.emit('connection', socket);
       return;
     }
-    socket.pause();
-    socket.unshift(buf);
-    const useTls = Boolean(httpsServer && buf[0] === 0x16);
-    (useTls ? httpsServer : httpServer).emit('connection', socket);
-    process.nextTick(() => socket.resume());
+    httpServer.emit('connection', socket);
+    socket.resume();
   });
 });
 
 front.listen(PORT, '0.0.0.0', () => {
+  // 只有拿到端口的进程才能换证，避免重复启动时盘上证书与线上指纹不一致。
+  try {
+    httpsServer = https.createServer(ensureTls(), onRequest);
+    httpsServer.keepAliveTimeout = 65000;
+    httpsServer.headersTimeout = 66000;
+    httpsServer.requestTimeout = 0;
+    httpsServer.on('upgrade', onUpgrade);
+  } catch (err) {
+    console.warn(`[web] TLS 不可用，仅 HTTP：${err.message}`);
+  }
   console.log(`✅ 生产服务已启动：http://0.0.0.0:${PORT}`);
-  if (httpsServer) console.log(`   录音请用 https://<主机>:${PORT} （自签证书，点「继续访问」一次）`);
+  if (httpsServer) console.log(`   录音请用 https://<主机>:${PORT} （自签证书，需客户端信任）`);
   console.log(`   API 代理 → http://${API_HOST}:${API_PORT}`);
 });
