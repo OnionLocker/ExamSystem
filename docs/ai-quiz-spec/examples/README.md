@@ -1,6 +1,6 @@
 # 五题批次样例
 
-单模块提供[数推清单](shutui-5.manifest.json)、[逻辑清单](luoji-5.manifest.json)、[图形清单](tuxing-5.manifest.json)和[科学清单](kexue-5.manifest.json)。复制到各自目录并命名为 `manifest.json`，按[数推规范](../shutui-5-schema.md)、[逻辑规范](../luoji-5-schema.md)、[图形规范](../tuxing-5-schema.md)或[科学规范](../kexue-5-schema.md)另备题目和所需的图片、内核输入。数字推理和逻辑判断只需两个 JSON 文件。`node --test scripts/test-ai-quiz-spec.mjs` 会在临时目录中为清单配上结构测试用题，检查通过和拒绝的情况。
+单模块提供[数推清单](shutui-5.manifest.json)、[数学运算清单](shuliang-5.manifest.json)、[逻辑清单](luoji-5.manifest.json)、[图形清单](tuxing-5.manifest.json)和[科学清单](kexue-5.manifest.json)。复制到各自目录并命名为 `manifest.json`，按[数推规范](../shutui-5-schema.md)、[数学运算规范](../shuliang-5-schema.md)、[逻辑规范](../luoji-5-schema.md)、[图形规范](../tuxing-5-schema.md)或[科学规范](../kexue-5-schema.md)另备题目和所需的图片、内核输入。数字推理、数学运算和逻辑判断只需两个 JSON 文件。`node --test scripts/test-ai-quiz-spec.mjs` 会在临时目录中为清单配上结构测试用题，检查通过和拒绝的情况。
 
 ## 混合卷完整目录
 

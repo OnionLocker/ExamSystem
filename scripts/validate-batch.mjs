@@ -12,7 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
-import { isModule5, isKexue5, isShutui5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
+import { isModule5, isKexue5, isShuliang5, isShutui5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -285,6 +285,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   const seen = new Set();
   const fullRatio = isFullRatio5(manifest);
   const sequence = isShutui5(manifest);
+  const quantity5 = sequence || isShuliang5(manifest);
 
   arr.forEach((q, idx) => {
     if (!q || typeof q !== 'object') return rep.err(`questions[${idx}]`, '题目须为对象');
@@ -415,12 +416,13 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (isModule5(manifest)) {
     validateModule5Questions(dir, manifest, arr, materialMap, rep, resolveCanonicalTag);
   }
-  if (sequence && arr.length === 5 && arr.every(q => ['A', 'B', 'C', 'D'].includes(q?.answer))) {
+  if (quantity5 && arr.length === 5 && arr.every(q => ['A', 'B', 'C', 'D'].includes(q?.answer))) {
+    const subject = sequence ? '数字推理' : '数学运算';
     const letters = new Set(arr.map(q => q.answer));
     if (!letters.has('A') && !letters.has('D')) {
-      rep.err('questions.json', '数字推理五题答案不得全为 B/C，至少 1 题选 A 或 D');
+      rep.err('questions.json', subject + '五题答案不得全为 B/C，至少 1 题选 A 或 D');
     } else if (letters.size < 3) {
-      rep.err('questions.json', '数字推理五题答案须至少覆盖 3 个不同字母');
+      rep.err('questions.json', subject + '五题答案须至少覆盖 3 个不同字母');
     }
   }
 
@@ -431,10 +433,10 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (manifest?.kind === 'ai-generated') {
     const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
-      // 科学旧别名和数推的 -@考法 后缀按配比所用的规范知识点交给 Python 检查，保留原稿供导入。
-      const targets = isKexue5(manifest) || sequence ? aiTargets.map(q => {
+      // 科学旧别名和数量五题套的 -@考法 后缀按配比所用的规范知识点交给 Python 检查，保留原稿供导入。
+      const targets = isKexue5(manifest) || quantity5 ? aiTargets.map(q => {
         const resolved = resolveCanonicalTag(extractPrimaryTag(q));
-        if (sequence && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
+        if (quantity5 && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
         return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;
       }) : aiTargets;
       validateAiQuestions(targets, rep, sequence && rep.ok);

@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { validateLogicStyle } from './luoji-5.mjs';
 import { validateSequenceReference } from './shutui-5.mjs';
+import { validateMathQuestion, validateMathReference } from './shuliang-5.mjs';
 import { validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
+import { FENBI_MODULES } from '../src/knowledge/fenbiTree.js';
 
 const fixture = fileURLToPath(new URL('../docs/ai-quiz-spec/examples/sample-fullratio5/', import.meta.url));
 const read = name => JSON.parse(fs.readFileSync(path.join(fixture, name), 'utf8'));
@@ -659,7 +661,7 @@ test('module-5 scaffold rejects unknown batch prefixes before creating a directo
   const script = fileURLToPath(new URL('module-5.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [script, 'scaffold', dir], { encoding: 'utf8' });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /batch_id 前缀.*ai-luoji5-.*ai-shutui5-/);
+  assert.match(result.stderr, /batch_id 前缀.*ai-luoji5-.*ai-shutui5-.*ai-shuliang5-/);
   assert.equal(fs.existsSync(dir), false);
 });
 
@@ -907,6 +909,551 @@ db.close()
     const rejected = results.filter(r => r.errors.length);
     const ids = predicate => results.filter(predicate).map(r => r.id).join(', ');
     t.diagnostic(`共 ${results.length} 题，误拦 ${rejected.length} 题。含图占位符 ID [${ids(r => r.partial)}]，原卷乱序 ID [${ids(r => r.order === 'unordered')}]`);
+    assert.deepEqual(rejected, []);
+  });
+}
+
+// 数学运算只用隔离样例。清单主题和粉笔标签分别验证，防止配比靠改名通过。
+const mathManifest = read('../shuliang-5.manifest.json');
+const mathFaces = [
+  ['方程与比例', '和差倍比问题', '甲仓的货物箱数是乙仓的1.5倍。从甲仓调12箱到乙仓后两仓箱数相同，则两仓共有（ ）箱货物。',
+    ['48', '60', '72', '120'], 'D', '原差为12×2＝24箱，乙仓原有24÷0.5＝48箱，两仓共有48×2.5＝120箱。'],
+  ['工程与产线', '工程问题', '甲、乙两条产线每小时分别装12包、8包茶叶。乙线每装满5包还另装1包样品。两线同时工作5小时，连样品共装（ ）包。',
+    ['100', '108', '112', '120'], 'B', '乙线另装8×5÷5＝8包样品，共装（12＋8）×5＋8＝108包。'],
+  ['行程与周期', '行程问题', '甲、乙沿直路同时同向骑行，时速分别为18千米、12千米。半小时后甲原速折返，再过（ ）分钟与乙相遇。',
+    ['6', '10', '15', '30'], 'A', '折返时相距3千米，相向骑行还需3÷30×60＝6分钟。'],
+  ['经济利润与最值', '经济利润问题', '果园每盒荔枝成本8元，售价12元。顾客每买5盒就另赠1盒。顾客一次付费购买60盒，果园这笔生意获利（ ）。',
+    ['96元', '120元', '144元', '240元'], 'C', '另赠60÷5＝12盒，利润为60×12－72×8＝144元。'],
+  ['排列组合与概率', '排列组合问题', '维修班有2人持有电工证，另3人没有电工证。从中选2人外出检修，至少1人持证，共有（ ）种选法。',
+    ['3', '6', '7', '10'], 'C', '任取2人有10种，扣除两人均无证的3种，剩7种。'],
+];
+
+function mathItem([topic_type, leaf, stem, values, answer, explanation], i) {
+  return {
+    category: '数量关系', sub_category: '数学运算', question_type: 'single', topic_type,
+    tags: ['数量关系-数学运算-' + leaf], stem, options: numericOptions(values), answer, explanation,
+    external_id: mathManifest.batch_id + '-Q00' + (i + 1),
+  };
+}
+
+function mathBatch(t, edit = () => {}) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'shuliang-5-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = structuredClone(mathManifest);
+  const qs = mathFaces.map(mathItem);
+  edit({ m, qs, dir, constraints: m.generation.batch_constraints });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  fs.writeFileSync(path.join(dir, 'questions.json'), JSON.stringify(qs));
+  return dir;
+}
+
+test('shuliang-5 accepts eight topics across different mixes, text, interval and descending options', t => {
+  assert.deepEqual(passes(mathBatch(t)).warnings, []);
+  passes(mathBatch(t, ({ qs, constraints }) => {
+    const other = [
+      ['几何', '几何问题', '长方形菜地长12米、宽8米，在四周外扩1米宽的小路，小路面积（ ）。',
+        ['不足40平方米', '40至不足45平方米', '45至不足50平方米', '至少50平方米'], 'B', '外框面积减菜地面积为14×10－12×8＝44平方米。'],
+      ['年龄日期与统筹', '星期日期问题', '一台机器每运行3天检修1天。星期一首次启用，则第二次检修在（ ）。',
+        ['星期一', '星期二', '星期四', '星期日'], 'A', '第8天第二次检修，恰好过一周。'],
+      ['容斥与极值', '容斥原理问题', '车队有20人，12人会驾驶叉车，15人会驾驶货车，2人两种车都不会开。两种车都会开的有（　）人。',
+        ['18', '11', '9', '7'], 'C', '会开车的有18人，重复计算了12＋15－18＝9人。'],
+    ];
+    other.forEach((face, i) => {
+      delete constraints.topic_mix[qs[i].topic_type];
+      constraints.topic_mix[face[0]] = 1;
+      qs[i] = mathItem(face, i);
+    });
+    qs[3].tags[0] += '-@赠品成本';
+    qs[3].tags.push('数量关系-数学运算-和差倍比问题');
+  }));
+});
+
+test('shuliang-5 enforces the exact pipeline, ID, mix, five distinct realized topics and canonical tags', t => {
+  for (const [edit, expected] of [
+    [({ m }) => { m.batch_id = 'ai-shutui5-20261218-set01'; }, /ai-shuliang5/],
+    [({ m }) => { m.batch_id = 'ai-shuliang5-20260230-set01'; }, /日期须有效/],
+    [({ m }) => { m.generation.pipeline += '-typo'; }, /style_marker/],
+    [({ m }) => { m.kind = 'manual'; }, /kind/],
+    [({ m }) => { m.year++; }, /year/],
+    [({ m }) => { m.module = '数学运算'; }, /module/],
+    [({ m }) => { m.region = '广东-省直'; }, /region/],
+    [({ m }) => { m.source = '广东省考行测-数量关系-20261218'; }, /source/],
+    [({ constraints }) => { constraints.question_count = 4; }, /question_count/],
+    [({ constraints }) => { delete constraints.topic_mix; }, /topic_mix/],
+    [({ constraints }) => { constraints.topic_mix.行程与周期 = '1'; }, /topic_mix/],
+    [({ constraints }) => { delete constraints.topic_mix.工程与产线; constraints.topic_mix.工程 = 1; }, /topic_mix/],
+    [({ constraints }) => { constraints.topic_mix.几何 = 1; }, /topic_mix/],
+    [({ constraints }) => { delete constraints.topic_mix.工程与产线; constraints.topic_mix.几何 = 1; }, /与 topic_mix 不符/],
+    [({ qs }) => qs.pop(), /恰好 5/],
+    [({ qs }) => qs.push(qs[0]), /恰好 5/],
+    [({ qs }) => { qs[1].category = '判断推理'; }, /category 须为 数量关系/],
+    [({ qs }) => { qs[1].sub_category = '数字推理'; }, /sub_category 须为数学运算/],
+    [({ qs }) => { qs[1].question_type = 'multi'; }, /single/],
+    [({ qs }) => { qs[1].external_id = 'Q002'; }, /external_id/],
+    [({ qs }) => { delete qs[1].topic_type; }, /topic_type/],
+    [({ qs }) => { qs[1].topic_type = '其他'; }, /topic_type/],
+    [({ qs }) => { qs[1].topic_type = qs[0].topic_type; qs[1].tags = qs[0].tags; }, /topic_type 不得重复/],
+    [({ qs }) => { qs[1].tags = qs[0].tags; }, /topic_type.*一致/],
+    [({ qs }) => { qs[1].tags.push('数量关系-数字推理-多级数列'); }, /粉笔数学运算/],
+    [({ qs }) => { qs[1].tags[0] += '-虚构子类'; }, /规范三级/],
+    [({ qs }) => { qs[2].stem = ' ' + qs[0].stem; }, /题干重复/],
+    [({ qs }) => { qs[1].answer = 'E'; }, /单个字母/],
+    [({ qs }) => { qs[1].difficulty = null; }, /difficulty/],
+    [({ qs }) => qs[1].options.pop(), /四个不同/],
+    [({ qs }) => qs[1].options.reverse(), /依次提供/],
+    [({ qs }) => { qs[1].options[0].images = ['images/a.svg']; }, /只允许文字/],
+    [({ qs }) => { qs[1].stem_images = null; }, /图片字段/],
+    [({ qs }) => { qs[1].material_id = null; }, /material_id/],
+    [({ qs }) => { qs[1].spatial = []; }, /spatial/],
+    [({ dir }) => fs.writeFileSync(path.join(dir, 'materials.json'), '[{"external_id":"m","content":"材料"}]'), /不使用材料/],
+  ]) fails(mathBatch(t, edit), expected);
+});
+
+test('shuliang-5 schema accepts all 20 Fenbi L3 leaves and rejects invented secondary tags', () => {
+  const math = FENBI_MODULES.find(m => m.id === 'shuliang').children.find(g => g.name === '数学运算');
+  assert.equal(math.children.length, 20);
+  const item = mathItem(mathFaces[0], 0);
+  const check = tag => validateMathQuestion({ ...item, tags: [...item.tags, '数量关系-数学运算-' + tag] });
+  for (const { name } of math.children) {
+    assert.deepEqual(check(name).errors, [], name);
+    assert.deepEqual(check(name + '-@考法').errors, [], name);
+  }
+  assert.match(check('虚构问题').errors.join(), /规范三级/);
+});
+
+test('shuliang-5 rejects clustered official settings, all B/C and fewer than three letters', t => {
+  const withAnswers = letters => mathBatch(t, ({ qs }) => {
+    qs.forEach((q, i) => { q.answer = letters[i]; });
+  });
+  fails(withAnswers('BCCBC'), /至少 1 题选 A 或 D/);
+  fails(withAnswers('AADDD'), /至少覆盖 3 个不同字母/);
+  passes(withAnswers('BCCBA'));
+  passes(withAnswers('BCCBD'));
+  for (const starts of [['某市', '某市'], ['某区', '某街道', '某县'], ['数字政府', '数字政府']]) {
+    fails(mathBatch(t, ({ qs }) => starts.forEach((s, i) => { qs[i].stem = s + qs[i].stem; })), /STYLE_TOO_TEMPLATE.*市政/);
+  }
+  passes(mathBatch(t, ({ qs }) => { qs[0].stem = '某市' + qs[0].stem; }));
+  passes(mathBatch(t, ({ qs }) => { qs[0].stem = '某市场' + qs[0].stem; qs[3].stem = '某市场' + qs[3].stem; }));
+});
+
+test('shuliang-5 checks 120/145 boundaries, direct openings, blank quality, bare templates and explanations', t => {
+  const sized = n => '甲'.repeat(n - 4) + '（ ）箱。';
+  assert.deepEqual(passes(mathBatch(t, ({ qs }) => { qs[0].stem = sized(120); })).warnings, []);
+  for (const n of [121, 145]) {
+    assert.match(passes(mathBatch(t, ({ qs }) => { qs[0].stem = sized(n); })).warnings[0].msg, /120/);
+  }
+  const item = mathItem(mathFaces[0], 0);
+  const errors = fields => validateMathQuestion({ ...item, ...fields }).errors.join('\n');
+  for (const stem of [sized(146), '为了进一步推动乡村振兴，' + item.stem, '为落实绿色发展要求，' + item.stem,
+    '在高质量发展的背景下，' + item.stem, '随着数字经济的发展，' + item.stem,
+    '道路长100米，两端都种树，每隔5米种一棵树，共种（ ）棵树。',
+    '浓度为20%的盐水240克，加入清水后浓度为10%，加入了（ ）克清水。',
+    '240克浓度为20%的盐水，加入（ ）克水后浓度为10%。',
+    '6人排成一排，其中甲乙丙3人必须相邻，共有（ ）种排法。',
+    '钟敲3下用4秒，敲6下需要（ ）秒。']) assert.match(errors({ stem }), /STYLE_TOO_TEMPLATE/, stem);
+  for (const blank of ['()', '（）', '( )', '？', '（？）', '___', '（ ）（ ）', '（\n）', '']) {
+    assert.match(errors({ stem: item.stem.replace('（ ）', blank) }), /空位/);
+  }
+  for (const explanation of ['', 'A', '答案为B。', '解析略', '作为一个AI，让我们一步一步分析。', '本题考查比例关系。', '解'.repeat(181)]) {
+    assert.match(errors({ explanation }), /解析/);
+  }
+  assert.equal(errors({ stem: '三角形花坛三边长分别为6米、8米、10米，三个顶点都要栽树，每隔2米栽一棵树，需（ ）棵树。' }), '');
+});
+
+test('shuliang-5 rejects spaces between Chinese characters and digits only on AI stems and options', () => {
+  const item = mathItem(mathFaces[3], 3);
+  const reason = '汉字与阿拉伯数字之间不加空格';
+  for (const q of [
+    { ...item, stem: item.stem.replace('成本8元', '成本 8元') },
+    { ...item, stem: item.stem.replace('成本8元', '成本8 元') },
+    { ...item, options: numericOptions(['96 元', '120元', '144元', '240元']) },
+  ]) {
+    assert.deepEqual(validateMathQuestion(q).errors, ['STYLE_TOO_TEMPLATE ' + reason]);
+    const replay = validateMathReference(q);
+    assert.deepEqual(replay.errors, []);
+    assert.deepEqual(replay.warnings, [reason]);
+  }
+  assert.deepEqual(validateMathQuestion({
+    ...item, stem: item.stem.replace('成本8元', '$\\text{成本 8 元}$'),
+    options: numericOptions(['$\\text{96 元}$', '120元', '144元', '240元']),
+  }).errors, []);
+});
+
+test('shuliang-5 rejects zero-padded integers before Chinese units in AI stems', () => {
+  const item = mathItem(mathFaces[2], 2);
+  const question = distance => ({ ...item, stem: '全程' + distance + '，用时2.5小时，平均每小时行驶（ ）千米。' });
+  for (const distance of ['4.0千米', '14.00千米']) {
+    const q = question(distance);
+    assert.match(validateMathQuestion(q).errors.join(), /整数不写凑位小数/);
+    const replay = validateMathReference(q);
+    assert.deepEqual(replay.errors, []);
+    assert.match(replay.warnings.join(), /整数不写凑位小数/);
+  }
+  for (const distance of ['4千米', '0.8千米', '$\\text{4.0千米}$']) {
+    assert.deepEqual(validateMathQuestion(question(distance)).errors, [], distance);
+  }
+});
+
+test('shuliang-5 distinguishes separation constraints from bare grouping', () => {
+  const item = mathItem(mathFaces[4], 4);
+  const check = condition => validateMathQuestion({
+    ...item, stem: '6人排成一排，' + condition + '，共有（ ）种排法。',
+  }).errors;
+  for (const constraint of [
+    '丙丁互不相邻', '丙丁不相邻', '丙丁不可相邻', '丙丁不要相邻', '丙丁不许相邻',
+    '丙丁不站在一起', '丙丁不排在一起', '丙丁不挨在一起', '丙丁不紧挨', '丙丁不紧挨在一起',
+    '丙不与丁相邻', '丙不和丁相邻', '丙丁不准相邻', '丙丁不允许相邻', '丙丁不能相邻', '丙丁不得相邻',
+  ]) {
+    assert.deepEqual(check(constraint), [], constraint);
+    assert.deepEqual(check('甲乙必须相邻，' + constraint), [], constraint);
+  }
+  assert.deepEqual(check('甲乙必须站在一起，丙丁不站在一起'), []);
+  for (const condition of ['必须相邻', '站在一起', '排在一起', '挨在一起', '紧挨']) {
+    assert.match(check('甲乙' + condition).join(), /裸捆绑/, condition);
+  }
+});
+
+test('shuliang-5 detects bare dilution across mass and volume units', () => {
+  const item = mathItem(mathFaces[0], 0);
+  for (const unit of ['mL', 'ml', 'L', '千克', 'kg', '克', '毫升', '升', 'g']) {
+    const stem = '浓度为20%的盐水加入（ ）' + unit + '水后，浓度变为10%。';
+    assert.match(validateMathQuestion({ ...item, stem }).errors.join(), /裸浓度/, unit);
+  }
+});
+
+test('shuliang-5 compares exact values with and without units, checks unit placement and normalized duplicates', t => {
+  const item = mathItem(mathFaces[0], 0);
+  const plain = '昨日水位相对警戒线的高度为（ ）。';
+  const check = (values, stem = item.stem) => validateMathQuestion({ ...item, stem, options: numericOptions(values) });
+  for (const [values, stem, expected] of [
+    [['1', '10', '2', '20'], item.stem, /单调/],
+    [['-2.5米', '-3米', '0米', '1米'], plain, /单调/],
+    [['50%', '25%', '30%', '10%'], plain, /单调/],
+    [['10', '10.0', '12', '13'], item.stem, /重复/],
+    [['1米', '１.００米', '3米', '4米'], plain, /重复/],
+    [['星期一', '星期二', '星 期 二', '星期三'], plain, /重复/],
+    [['1米', '2米', '3', '4米'], plain, /单位/],
+    [['1米', '2米', '3米', '4厘米'], plain, /单位/],
+    [['1箱', '2箱', '3箱', '4箱'], item.stem, /重复标注/],
+    [['1', '2', '3', '4'], plain, /单位/],
+    [['1', '2', '3', '4（正确答案）'], item.stem, /提示/],
+    [['1', '2', '', '4'], item.stem, /非空/],
+  ]) assert.match(check(values, stem).errors.join('\n'), expected);
+  const exact = check(['−1.5米', '0米', '0.333333333333333333米', '$\\frac{1}{3}$米'], plain);
+  assert.deepEqual(exact.errors, []);
+  assert.equal(exact.order, 'ascending');
+  assert.equal(check(['10%', '9%', '8%', '7%'], plain).order, 'descending');
+  const times = ['1小时', '2小时', '3小时', '4小时'];
+  for (const suffix of ['后到达', '才能到达']) {
+    assert.deepEqual(check(times, '货车还需行驶（ ）' + suffix + '。').errors, []);
+  }
+  assert.match(check(times, '货车在（ ）小时后到达。').errors.join(), /重复标注/);
+  fails(mathBatch(t, ({ qs }) => { qs[0].options = numericOptions(['15', '20', '25', '10']); }), /单调/);
+});
+
+test('shuliang-5 distinguishes units after the blank from time clauses and pure numbers', () => {
+  const item = mathItem(mathFaces[0], 0);
+  const check = (stem, unit = '') => validateMathQuestion({
+    ...item, stem, options: numericOptions([80, 90, 100, 110].map(n => n + unit)),
+  }).errors;
+  for (const [stem, unit] of [
+    ['货车将在（ ）之后出发。', '分钟'], ['货车应在（ ）之前出发。', '小时'],
+    ['货车能在（ ）以内到达。', '分钟'], ['货车能在（ ）之内到达。', '分钟'],
+    ['货车还需（ ）的时间。', '分钟'], ['货车还需行驶（ ）的路程。', '米'],
+  ]) {
+    assert.deepEqual(check(stem, unit), [], stem);
+    assert.match(check(stem).join(), /标明单位/, stem);
+  }
+  assert.deepEqual(check('算式16×5等于（ ）。'), []);
+  assert.deepEqual(check('这个三位数最大是（ ）。'), []);
+  assert.deepEqual(check('该自然数最小为（ ）。'), []);
+  assert.deepEqual(check('这个自然数的最小值为（ ）。'), []);
+  assert.match(check('商品售价等于（ ）。').join(), /标明单位/);
+  for (const cue of ['比值等于', '最大数为', '最小数是', '平均数约为', '自然数为', '整数是',
+    '奇数为', '偶数为', '两位数为', '三位数为', '四位数为', '第10项为', '之和等于', '之差为',
+    '之积为', '乘积是', '余数为', '整数最大值为', '比值最小值是', '自然数至少为', '余数至多为']) {
+    assert.deepEqual(check('满足条件的' + cue + '（ ）。'), [], cue);
+  }
+});
+
+test('shuliang-5 treats 时 introducing a clause as unitless regardless of the options', () => {
+  const item = mathItem(mathFaces[3], 3);
+  const check = (stem, values) => validateMathQuestion({ ...item, stem, options: numericOptions(values) }).errors;
+  const prices = ['80', '90', '100', '110'];
+  for (const stem of [
+    '售价为（ ）时销量最高。', '定价为（ ）时收益最大。',
+    '售价定为（ ）时利润最大。', '售价为（ ）时，利润最大。', '售价为（ ）时候销量最高。',
+    '售价为（ ）时总利润最高。', '售价为（ ）时可获利最多。', '售价为（ ）时甲店收入最多。',
+    '当售价为（ ）时销量最高。', '在售价是（ ）时销量最高。', '售价降为（ ）时销量最高。',
+    '售价提为（ ）时销量最高。', '售价达到（ ）时销量最高。', '销量最高是在售价定为（ ）时。',
+    '售价为（ ）时开始盈利。', '售价达到（ ）时开始降价。', '售价是（ ）时结束促销。',
+  ]) {
+    assert.match(check(stem, prices).join(), /标明单位/, stem);
+    assert.deepEqual(check(stem, prices.map(n => n + '元')), [], stem);
+  }
+  for (const values of [
+    ['5天', '6天', '7天', '8天'], ['1小时', '2小时', '3小时', '4小时'],
+    ['10分钟', '20分钟', '30分钟', '40分钟'],
+  ]) {
+    for (const stem of [
+      '当工期缩短为（ ）时，利润达到最大。', '工期缩短为（ ）时收益最大。',
+      '工期为（ ）时成本最低。', '工期改为（ ）时收益最大。',
+      '工期延长为（ ）时成本最低。', '充电时长为（ ）时效率最高。',
+    ]) assert.deepEqual(check(stem, values), [], stem + values[0]);
+  }
+});
+
+test('shuliang-5 requires option units for duration comparisons and compound words starting with 时', () => {
+  const item = mathItem(mathFaces[1], 1);
+  const check = (stem, unit = '') => validateMathQuestion({
+    ...item, stem, options: numericOptions([1, 2, 3, 4].map(n => n + unit)),
+  }).errors;
+  const comparisons = [
+    '降到', '降至', '升到', '升至', '涨到', '涨至', '提到', '提至', '减到', '减至', '增到', '增至',
+    '调到', '调至', '缩到', '缩至', '缩短到', '缩短至', '延长到', '延长至', '达到', '达至',
+    '等于', '高于', '低于', '大于', '小于', '多于', '少于', '不高于', '不低于', '不大于', '不小于',
+    '不多于', '不少于', '超过', '不足', '满', '达',
+  ];
+  for (const stem of [
+    ...comparisons.flatMap(cue => [`充电时长${cue}（ ）时效率最高。`, `充电时长${cue}（ ）时开始降功率。`]),
+    '充电时长为（ ）时开始降功率。', '工期延长为（ ）时开始验收。', '充电时间为（ ）时效率最高。',
+    '货车在（ ）时间内到达。', '客车于（ ）时段内发车。',
+  ]) {
+    assert.match(check(stem).join(), /标明单位/, stem);
+    assert.deepEqual(check(stem, '小时'), [], stem);
+  }
+  for (const stem of [
+    '计时器在（ ）时刻归零。', '货车在（ ）时候出发。',
+    '两台机器在（ ）时长内完成任务。', '货车在（ ）时速下行驶。',
+  ]) assert.match(check(stem).join(), /标明单位/, stem);
+});
+
+test('shuliang-5 only flags repeated clock hours for 时 and 小时 options', () => {
+  const item = mathItem(mathFaces[2], 2);
+  const check = (stem, unit = '') => validateMathQuestion({
+    ...item, stem, options: numericOptions([8, 9, 10, 11].map(n => n + unit)),
+  }).errors;
+  for (const stem of [
+    '货车在（ ）时出发。', '小高在（ ）时出发。', '上午（ ）时出发。', '每天（ ）时发车。', '发车时间为每天（ ）时。',
+    '上午（ ）时甲乙相遇。', '上午（ ）时，甲车出发。', '次日（ ）时，甲车出发。',
+    '发车时间为（ ）时。', '发车时刻是（ ）时。', '货车在（ ）时才到达。',
+    '会议持续到（ ）时。', '会议延至（ ）时。', '货车从（ ）时起限行。',
+    '货车于（ ）时30分到达。', '货车（ ）时30分到达。', '客车（ ）时整发车。', '商场（ ）时关门。',
+    '货车在（ ）时到达。', '客车（ ）时30分出发。', '会议时间为（ ）时半。', '出发时间是（ ）时。',
+    '营业时间为（ ）时开始。', '会议推迟至（ ）时。', '会议定于（ ）时。', '明早（ ）时集合。',
+  ]) {
+    for (const unit of ['', '天', '日', '分钟', '秒', '周', '月', '年']) assert.deepEqual(check(stem, unit), [], stem + unit);
+    for (const unit of ['时', '小时']) assert.match(check(stem, unit).join(), /重复标注/, stem + unit);
+  }
+  assert.deepEqual(check('货车于（ ）时（ ）分到达。'), ['STYLE_TOO_TEMPLATE 题干须有且仅有一个全角空位（ ）']);
+});
+
+test('shuliang-5 compares signed and mixed LaTeX fractions and stops at a zero denominator', () => {
+  const item = mathItem(mathFaces[0], 0);
+  const check = values => validateMathQuestion({ ...item, options: numericOptions(values) });
+  const exact = check(['-$\\frac{1}{2}$', '$\\tfrac{1}{2}$', '$10\\frac{10}{11}$', '11']);
+  assert.deepEqual(exact.errors, []);
+  assert.equal(exact.order, 'ascending');
+  for (const [left, right] of [['-$\\frac{1}{2}$', '-0.5'], ['$\\tfrac{1}{2}$', '0.5'],
+    ['$10\\frac{10}{11}$', '$\\frac{120}{11}$']]) {
+    assert.match(check([left, right, '12', '13']).errors.join(), /重复/, left);
+  }
+  assert.match(check(['\\tfrac{1}{2}', '1', '2', '3']).errors.join(), /行内公式/);
+  const invalid = check(['1', '$\\frac{0}{0}$', '2', '3']);
+  assert.deepEqual(invalid.errors, ['STYLE_TOO_TEMPLATE 分母不能为 0']);
+  assert.equal(invalid.order, undefined);
+});
+
+const fraction = (a, b) => '$\\frac{' + a + '}{' + b + '}$';
+const probabilityValues = [fraction(1, 6), fraction(1, 3), fraction(1, 2), fraction(2, 3)];
+
+function checkProbability(stem, values = probabilityValues) {
+  const item = mathItem(['排列组合与概率', '概率问题', stem, values, 'A', '按等可能的结果计数。'], 4);
+  return validateMathQuestion(item).errors;
+}
+
+test('shuliang-5 checks probability givens independently of the quantity requested', () => {
+  const counts = ['2', '3', '4', '5'];
+  const third = fraction(1, 3);
+  for (const stem of [
+    '从9个球中任取1个，抽中红球的概率为' + third + '，则共有（ ）个红球。',
+    '每次投篮的命中率为' + third + '，要使至少命中一次的概率超过一半，至少投（ ）次。',
+    '抽签选出1人，每人入选的概率为' + third + '，则共有（ ）人参加。',
+    '从9个球中任取1个，抽中红球的概率为' + third + '，则红球数为（ ）。',
+  ]) {
+    assert.deepEqual(checkProbability(stem, counts), [], stem);
+    assert.match(checkProbability(stem.replace(third, '0.3'), counts).join(), /单次概率/, stem);
+  }
+  assert.match(checkProbability('投篮命中率为0.3，平均每10次命中（ ）次。', counts).join(), /单次概率/);
+  assert.deepEqual(checkProbability('抽签中奖概率为（ ）人中有1人中奖。', counts), []);
+  assert.deepEqual(checkProbability('中奖概率为' + fraction(1, 2) + '，则奖金为（ ）。',
+    ['2元', '3元', '4元', '5元']), []);
+  assert.match(checkProbability('中奖概率为' + fraction(1, 2) + '，则奖金为（ ）。', counts).join(), /标明单位/);
+});
+
+test('shuliang-5 requires reduced answers for approximate and range probability questions', () => {
+  for (const stem of [
+    '两人同时中奖的概率最接近（ ）。', '与甲中奖的概率最接近的是（ ）。',
+    '两人同时中奖的几率约等于（ ）。', '两人同时中奖的可能性在（ ）范围内。',
+    '两人同时中奖的概率落在（ ）的范围内。', '当中奖概率为（ ）时，活动收支平衡。', '中奖概率为（ ）时举办活动。',
+  ]) {
+    assert.deepEqual(checkProbability(stem), [], stem);
+    const decimals = ['0.1', '0.2', '0.3', '0.4'];
+    assert.match(checkProbability(stem, decimals).join(), /概率选项/, stem);
+    assert.match(validateMathReference({ stem, options: numericOptions(decimals) }).errors.join(), /概率选项/, stem);
+  }
+});
+
+test('shuliang-5 requires reduced fractions for qualified probabilities, comparisons and sums', () => {
+  const percentages = ['10%', '20%', '30%', '40%'];
+  for (const stem of [
+    '两台机器独立运转，至少一台故障的概率至少为（ ）。', '甲中奖的概率比乙高（ ）。',
+    '甲乙两人各自中奖的概率之和为（ ）。', '甲乙两人各自中奖的概率之差最多为（ ）。',
+    ...['至多为', '最多是', '最少为', '最大为', '最小是', '最高为', '最低为', '恰好为', '正好是',
+      '不低于', '不高于', '不大于', '不小于', '不超过', '不少于', '大于', '小于', '高于', '低于',
+      '超过', '约为', '达', '达到', '比乙低', '比原来多', '比上次少']
+      .map(phrase => '甲中奖的概率' + phrase + '（ ）。'),
+  ]) {
+    assert.deepEqual(checkProbability(stem), [], stem);
+    assert.match(checkProbability(stem, percentages).join(), /概率选项/, stem);
+  }
+  for (const unit of ['个', '次', '人', '元']) {
+    const stem = '中奖概率至少为（ ）' + unit + '中有1' + unit + '中奖。';
+    assert.deepEqual(checkProbability(stem, ['2', '3', '4', '5']), [], stem);
+  }
+});
+
+test('shuliang-5 requires reduced fractions for probability extrema with or without 的', () => {
+  for (const cue of ['最大值', '最小值', '的最大值', '的最小值', '的最大', '的最小']) {
+    const stem = `甲中奖的概率${cue}为（ ）。`;
+    assert.deepEqual(checkProbability(stem), [], stem);
+    assert.match(checkProbability(stem, ['0.1', '0.2', '0.3', '0.4']).join(), /概率选项/, stem);
+    assert.match(checkProbability(stem, ['10%', '20%', '30%', '40%']).join(), /概率选项/, stem);
+  }
+});
+
+test('shuliang-5 rejects percent and per mille signs after probability blanks even with reduced fractions', () => {
+  for (const unit of ['%', '％', '‰']) {
+    assert.match(checkProbability('甲中奖的概率为（ ）' + unit + '。').join(), /概率/, unit);
+    assert.deepEqual(checkProbability('产品的抽检比例为（ ）' + unit + '。', ['1', '2', '3', '4']), [], unit);
+  }
+  for (const [stem, values] of [
+    ['甲中奖的概率最大值为（ ）%。', probabilityValues],
+    ['甲中奖的概率的最大值为（ ）％。', probabilityValues],
+    ['甲中奖的概率最小值为（ ）‰。', ['1', '2', '3', '4']],
+  ]) {
+    assert.match(checkProbability(stem, values).join(), /空位后不得加/, stem);
+    const replay = validateMathReference({ stem, options: numericOptions(values) });
+    assert.deepEqual(replay.errors, [], stem);
+    assert.match(replay.warnings.join(), /空位后不得加/, stem);
+  }
+});
+
+test('shuliang-5 checks pre-nominal probabilities even when the question asks for a count', () => {
+  for (const given of ['每次有0.3的概率中奖', '每次有30%的几率中奖', '每次有' + fraction(2, 6) + '的可能性中奖',
+    '故障有0.3的发生率', '零件有80%的合格率', '每次有0.3的命中率', '试验有30%的成功率']) {
+    const stem = given + '，则连续两次成功的概率为（ ）。';
+    assert.match(checkProbability(stem).join(), /单次概率/, given);
+  }
+  const counts = mathItem(mathFaces[0], 0);
+  for (const stem of ['每次有0.3的命中率，投篮200次平均命中（ ）次。', '零件有80%的合格率，150件中平均有（ ）件合格。']) {
+    assert.match(validateMathQuestion({ ...counts, stem }).errors.join(), /单次概率/, stem);
+  }
+  assert.deepEqual(checkProbability('每次有' + fraction(1, 2) + '的概率中奖，连续两次中奖的概率为（ ）。'), []);
+});
+
+test('shuliang-5 excludes ratios, measurements and counts from probability givens', () => {
+  assert.deepEqual(checkProbability('甲中奖的概率是乙的1.5倍，甲中奖的概率为（ ）。'), []);
+  assert.deepEqual(checkProbability('中奖概率为' + fraction(1, 3) + '且奖品价值1.5万元，连续两次中奖的概率为（ ）。'), []);
+  for (const condition of ['奖金为1.25元', '耗时1.25小时', '耗时1.25分钟', '得1.25分', '重1.25千克',
+    '重1.25吨', '长1.25米', '奖金翻至原来的1.25倍', '单价为1.25万', '长1.25千米', '长1.25公里',
+    '长1.25厘米', '长1.25毫米', '重1.25克', '装入1.25升', '装入1.25毫升', '耗时1.25秒',
+    '耗时1.25天', '耗时1.25日', '耗时1.25周', '耗时1.25月', '耗时1.25年',
+    '面积为1.25平方米', '体积为1.25立方米', '面积为1.25公顷', '面积为1.25亩',
+    '重1.25kg', '重1.25g', '装入1.25mL', '装入1.25ml', '装入1.25L', '长1.25km', '长1.25cm', '长1.25mm']) {
+    const stem = '试验成功的概率在' + condition + '时达到最大，则最大成功概率为（ ）。';
+    assert.deepEqual(checkProbability(stem), [], condition);
+  }
+  for (const unit of ['人', '名', '个', '件', '台', '辆', '棵', '次', '种', '项', '张', '页', '道', '场']) {
+    const stem = '试验成功的概率为' + fraction(1, 3) + '且平均每组有1.5' + unit + '，两组均成功的概率为（ ）。';
+    assert.deepEqual(checkProbability(stem), [], unit);
+  }
+});
+
+test('shuliang-5 separates probability from counting and requires reduced fractions for givens and options', t => {
+  const good = probabilityValues;
+  const stem = '两台机器独立运转，发生故障的概率分别为' + good[1] + '和' + good[2] + '，则两台都发生故障的概率为（ ）。';
+  const prob = mathItem(['排列组合与概率', '概率问题', stem, good, 'A', '独立事件的概率相乘，得' + good[0] + '。'], 4);
+  passes(mathBatch(t, ({ qs }) => { qs[4] = prob; }));
+  assert.deepEqual(validateMathQuestion({ ...prob, stem: '每台机器重1.5吨。' + stem }).errors, []);
+  for (const [values, expected] of [
+    [['10%', '20%', '30%', '40%'], /最简分数/],
+    [['0.1', '0.2', '0.3', '0.4'], /最简分数/],
+    [[fraction(2, 12), ...good.slice(1)], /最简分数/],
+    [[...good.slice(0, 3), fraction(3, 2)], /最简分数/],
+    [[fraction(1, 0), ...good.slice(1)], /分母/],
+    [[good[0], good[1], good[3], good[2]], /单调/],
+    [[good[0], good[1], good[2], '0.50'], /重复/],
+    [['\\frac{1}{6}', ...good.slice(1)], /行内公式/],
+  ]) {
+    const result = validateMathQuestion({ ...prob, options: numericOptions(values) });
+    assert.match(result.errors.join('\n'), expected);
+  }
+  for (const given of ['0.3', '30%', fraction(2, 6)]) {
+    fails(mathBatch(t, ({ qs }) => { qs[4] = { ...prob, stem: stem.replace(good[1], given) }; }), /单次概率/);
+  }
+});
+
+test('shuliang-5 reference replay preserves original order and still rejects malformed questions', () => {
+  const content = '甲、乙两队分装货物，乙队分装了（ ）箱。';
+  const options = numericOptions(['15', '20', '25', '10']);
+  const result = validateMathReference({ content, options: JSON.stringify(options) });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.order, 'unordered');
+  assert.match(validateMathReference({ content, options: '{' }).errors.join(), /JSON/);
+  for (const fields of [
+    { content: '甲队完成了（ ）（ ）箱。' }, { correct_answer: 'E' }, { options: options.slice(1) },
+    { options: numericOptions(['1', '1.0', '2', '3']) }, { options: numericOptions(['1', '2箱', '3', '4']) },
+  ]) assert.ok(validateMathReference({ content, options, ...fields }).errors.length);
+});
+
+test('shuliang-5 CLI scaffolds the manifest, imports five questions once and preserves their primary tags', t => {
+  const db = testTextImport(t, 'shuliang-5', questions => {
+    questions.forEach((q, i) => {
+      const expected = mathItem(mathFaces[i], i);
+      assert.equal(q.topic_type, expected.topic_type);
+      assert.deepEqual(q.tags, expected.tags);
+      Object.assign(q, { stem: expected.stem, options: expected.options, answer: expected.answer, explanation: expected.explanation });
+    });
+  });
+  const temp = new Database(db, { readonly: true });
+  const stored = temp.prepare('SELECT category, sub_category, tags FROM questions WHERE batch_id = ? ORDER BY external_id')
+    .raw().all(mathManifest.batch_id);
+  temp.close();
+  assert.deepEqual(stored, mathFaces.map(([, leaf]) => ['数量关系', '数学运算', JSON.stringify(['数量关系-数学运算-' + leaf])]));
+});
+
+if (process.env.SHULIANG_REFERENCE_DB) {
+  test('shuliang-5 Guangdong replay', t => {
+    const rows = spawnSync('python3', ['-c', `
+import json, sqlite3, sys
+from pathlib import Path
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + '?mode=ro', uri=True)
+db.row_factory = sqlite3.Row
+query = """SELECT id, year, content, options, correct_answer, explanation
+           FROM reference_questions WHERE sub_category='数学运算' AND region LIKE '%广东%'"""
+print(json.dumps([dict(row) for row in db.execute(query)], ensure_ascii=False))
+db.close()
+`, process.env.SHULIANG_REFERENCE_DB], { encoding: 'utf8' });
+    assert.equal(rows.status, 0, rows.stderr);
+    const results = JSON.parse(rows.stdout).map(row => ({ id: row.id, ...validateMathReference(row) }));
+    assert.ok(results.length >= 84, '广东数学运算真题样本不足 84 道');
+    const rejected = results.filter(r => r.errors.length);
+    const unordered = results.filter(r => r.order === 'unordered').map(r => r.id);
+    const count = order => results.filter(r => r.order === order).length;
+    t.diagnostic((results.length - rejected.length) + '/' + results.length + ' pass, ' + rejected.length
+      + ' false positives. 升序 ' + count('ascending') + '，降序 ' + count('descending')
+      + '，原卷乱序 ID [' + unordered.join(', ') + ']');
     assert.deepEqual(rejected, []);
   });
 }

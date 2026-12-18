@@ -1,0 +1,21 @@
+{
+  "batch_id": "ai-shuliang5-20261219-set02",
+  "kind": "ai-generated",
+  "module": "数量关系",
+  "source": "广东省考行测-数学运算-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "pipeline": "ai-quiz-spec-shuliang5",
+    "batch_constraints": {
+      "question_count": 5,
+      "topic_mix": {
+        "几何": 1,
+        "容斥与极值": 1,
+        "年龄日期与统筹": 1,
+        "方程与比例": 1,
+        "经济利润与最值": 1
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { moduleOf } from '../src/aiPractice/practiceModules.js';
 import { validateFigureImages, validateSpecManifest, validateSpecQuestion } from './full-ratio-5.mjs';
 import { validateLogicStyle } from './luoji-5.mjs';
+import { mathTopics, mathTopicTags, validateMathQuestion, validateMathBatch } from './shuliang-5.mjs';
 import { sequencePatterns, validateSequenceQuestion } from './shutui-5.mjs';
 
 const subjects = ['物理', '化学', '生物', '地理'];
@@ -15,18 +16,21 @@ const figure = { id: 'tuxing5', module: '图形题目', sub: '图形推理', fie
 const science = { id: 'kexue5', module: '科学推理', sub: '科学推理', field: 'subject_mix', keys: subjects };
 const logic = { id: 'luoji5', module: '判断推理', sub: '逻辑判断', field: 'subtype_mix', keys: logicLeaves };
 const sequence = { id: 'shutui5', module: '数量关系', sub: '数字推理', field: 'pattern_mix', keys: sequencePatterns };
-const profiles = new Map([figure, science, logic, sequence].map(p => [`ai-quiz-spec-${p.id}`, p]));
+const math = { id: 'shuliang5', module: '数量关系', sub: '数学运算', field: 'topic_mix', keys: mathTopics };
+const textProfiles = [logic, sequence, math];
+const profiles = new Map([figure, science, ...textProfiles].map(p => [`ai-quiz-spec-${p.id}`, p]));
 const profileOf = m => profiles.get(m?.generation?.pipeline);
 export const isModule5 = m => profiles.has(m?.generation?.pipeline);
 export const isTuxing5 = m => profileOf(m) === figure;
 export const isKexue5 = m => profileOf(m) === science;
 export const isLuoji5 = m => profileOf(m) === logic;
+export const isShuliang5 = m => profileOf(m) === math;
 export const isShutui5 = m => profileOf(m) === sequence;
 
 export function validateModule5Manifest(m, rep) {
   const error = msg => rep.err('manifest.json', msg);
   const profile = profileOf(m);
-  const textOnly = profile === logic || profile === sequence;
+  const textOnly = textProfiles.includes(profile);
   const constraints = validateSpecManifest(m, profile.id, profile.sub, error, { numbered: !textOnly });
   if (m.module !== profile.module) error(`module 须为${profile.module}`);
   if (m.region !== '广东-模拟') error('region 须为广东-模拟');
@@ -35,9 +39,9 @@ export function validateModule5Manifest(m, rep) {
   } else if (m.year !== 2026) error('year 须为 2026');
 
   const mix = constraints?.[profile.field];
-  if (profile === sequence) {
-    if (!mix || Object.keys(mix).length !== 5 || Object.entries(mix).some(([key, count]) => !sequencePatterns.includes(key) || count !== 1)) {
-      error('pattern_mix 须从六种数字推理规律中选五种，各 1 题');
+  if (profile === sequence || profile === math) {
+    if (!mix || Object.keys(mix).length !== 5 || Object.entries(mix).some(([key, count]) => !profile.keys.includes(key) || count !== 1)) {
+      error(profile === math ? 'topic_mix 须从八个数学运算主题中选五种，各 1 题' : 'pattern_mix 须从六种数字推理规律中选五种，各 1 题');
     }
   } else if (profile === logic) {
     if (!mix || Object.keys(mix).length !== 4 || Object.entries(logicCore).some(([key, n]) => mix[key] !== n)
@@ -63,11 +67,11 @@ export function validateModule5Questions(dir, m, questions, materials, rep, reso
   const profile = profileOf(m);
   const { sub, field, keys } = profile;
   const category = profile === figure ? '判断推理' : profile.module;
-  const tagModule = profile === sequence ? '数量关系' : '判断推理';
+  const tagModule = category === '数量关系' ? '数量关系' : '判断推理';
   const mix = m.generation.batch_constraints?.[field];
   const actual = Object.fromEntries(keys.map(key => [key, 0]));
   if (questions.length !== 5) rep.err('questions.json', '单模块五题套必须恰好 5 题');
-  if ((profile === logic || profile === sequence) && materials.size) rep.err('materials.json', `${sub}须把条件写入题干，不使用材料`);
+  if (textProfiles.includes(profile) && materials.size) rep.err('materials.json', `${sub}须把条件写入题干，不使用材料`);
   const stems = new Set();
   let tables = 0;
 
@@ -81,7 +85,12 @@ export function validateModule5Questions(dir, m, questions, materials, rep, reso
     if (!tags.length || tags.some(t => t?.module !== tagModule || t.l2 !== sub)) {
       return error(`tags 须使用粉笔${sub}标签`);
     }
-    if (profile === sequence) {
+    if (profile === math) {
+      if (keys.includes(q.topic_type)) actual[q.topic_type]++;
+      const result = validateMathQuestion(q);
+      result.errors.forEach(error);
+      result.warnings.forEach(msg => rep.warn(loc, msg));
+    } else if (profile === sequence) {
       if (keys.includes(q.pattern_type) && ++actual[q.pattern_type] > 1) error('数字推理 pattern_type 不得重复');
       const table = validateSequenceQuestion(q, options, tags, stems, error);
       if (table && ++tables > 1) error('每套至多 1 道数阵');
@@ -106,6 +115,7 @@ export function validateModule5Questions(dir, m, questions, materials, rep, reso
     }
   });
 
+  if (profile === math) validateMathBatch(questions, msg => rep.err('questions.json', msg));
   if (mix && Object.entries(actual).some(([key, count]) => (mix[key] ?? 0) !== count)) {
     rep.err('questions.json', `主标签统计 ${JSON.stringify(actual)} 与 ${field} 不符`);
   }
@@ -114,12 +124,12 @@ export function validateModule5Questions(dir, m, questions, materials, rep, reso
 // 只生成空白题稿。保留空答案，避免未完成的题稿通过校验。
 function scaffoldText(dir) {
   const batch_id = path.basename(dir);
-  const profile = [logic, sequence].find(p => batch_id.startsWith(`ai-${p.id}-`));
-  if (!profile) throw new Error('batch_id 前缀须为 ai-luoji5- 或 ai-shutui5-');
+  const profile = textProfiles.find(p => batch_id.startsWith(`ai-${p.id}-`));
+  if (!profile) throw new Error('batch_id 前缀须为 ai-luoji5-、ai-shutui5- 或 ai-shuliang5-');
   const date = batch_id.split('-')[2] || '';
-  const mix = profile === sequence
-    ? { 多级数列: 1, 递推数列: 1, 分数数列: 1, 多重数列: 1, 机械划分: 1 }
-    : { ...logicCore, 原因解释: 1 };
+  const mix = profile === logic
+    ? { ...logicCore, 原因解释: 1 }
+    : Object.fromEntries(profile.keys.slice(0, 5).map(key => [key, 1]));
   const manifest = {
     batch_id, kind: 'ai-generated', module: profile.module, source: `广东省考行测-${profile.sub}-${date}`,
     region: '广东-模拟', year: Number(date.slice(0, 4)),
@@ -130,8 +140,9 @@ function scaffoldText(dir) {
   const leaves = Object.entries(mix).flatMap(([key, count]) => Array(count).fill(key));
   const questions = leaves.map((leaf, i) => ({
     external_id: `${batch_id}-Q00${i + 1}`, category: profile.module, sub_category: profile.sub,
-    question_type: 'single', tags: [`${profile.module}-${profile.sub}-${leaf}`],
-    ...(profile === sequence ? { pattern_type: leaf } : {}), stem: '',
+    question_type: 'single', tags: [`${profile.module}-${profile.sub}-${profile === math ? mathTopicTags[leaf][0] : leaf}`],
+    ...(profile === sequence ? { pattern_type: leaf } : {}),
+    ...(profile === math ? { topic_type: leaf } : {}), stem: '',
     options: [...'ABCD'].map(key => ({ key, text: '' })), answer: '', explanation: '',
   }));
   fs.mkdirSync(dir);
@@ -144,7 +155,7 @@ function scaffoldText(dir) {
 if (import.meta.main) {
   const [, , command, dir] = process.argv;
   if (command !== 'scaffold' || !dir) {
-    console.error('用法: node scripts/module-5.mjs scaffold <新目录/ai-{luoji5|shutui5}-YYYYMMDD-slug>');
+    console.error('用法: node scripts/module-5.mjs scaffold <新目录/ai-{luoji5|shutui5|shuliang5}-YYYYMMDD-slug>');
     process.exit(2);
   }
   try {

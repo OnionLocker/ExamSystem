@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 数学运算单模块五题套",
+  "description": "按键拆成同名 JSON 文件。实际配比、日期、题号、内容去重与反模板检查由 validate-batch.mjs 执行。",
+  "type": "object",
+  "required": ["manifest", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "kind", "module", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": {"type": "string", "maxLength": 80, "pattern": "^ai-shuliang5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"},
+        "kind": {"const": "ai-generated"},
+        "module": {"const": "数量关系"},
+        "source": {"type": "string", "pattern": "^广东省考行测-数学运算-[0-9]{8}$"},
+        "region": {"const": "广东-模拟"},
+        "year": {"type": "integer", "minimum": 1990, "maximum": 2100},
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": {"const": "ai-quiz-spec-shuliang5"},
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "topic_mix"],
+              "properties": {
+                "question_count": {"const": 5},
+                "topic_mix": {
+                  "type": "object",
+                  "minProperties": 5,
+                  "maxProperties": 5,
+                  "propertyNames": {"$ref": "#/definitions/topic"},
+                  "additionalProperties": {"const": 1}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {"type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true, "items": {"$ref": "#/definitions/question"}},
+    "materials": {"type": "array", "maxItems": 0}
+  },
+  "definitions": {
+    "topic": {"enum": ["方程与比例", "工程与产线", "行程与周期", "经济利润与最值", "排列组合与概率", "几何", "容斥与极值", "年龄日期与统筹"]},
+    "text": {"type": "string", "pattern": "\\S"},
+    "emptyImages": {"type": "array", "maxItems": 0},
+    "question": {
+      "type": "object",
+      "required": [
+        "external_id", "category", "sub_category", "question_type", "topic_type", "tags",
+        "stem", "options", "answer", "explanation"
+      ],
+      "properties": {
+        "external_id": {"type": "string", "pattern": "^ai-shuliang5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-Q00[1-5]$"},
+        "category": {"const": "数量关系"},
+        "sub_category": {"const": "数学运算"},
+        "question_type": {"const": "single"},
+        "topic_type": {"$ref": "#/definitions/topic"},
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^数量关系-数学运算-(平均数问题|工程问题|溶液问题|最值问题|计数模型问题|牛吃草问题|和差倍比问题|数列问题|行程问题|几何问题|容斥原理问题|排列组合问题|概率问题|经济利润问题|不定方程问题|星期日期问题|统筹规划问题|钟表问题|年龄问题|分段计算问题)(-@\\S+)?$"}
+        },
+        "stem": {"type": "string", "pattern": "（[ \u00a0\u3000]+）", "description": "仅一处空位。去空白和公式命令后建议不超过 120 字，最多 145 字，由目录校验计数。"},
+        "stem_images": {"$ref": "#/definitions/emptyImages"},
+        "explanation_images": {"$ref": "#/definitions/emptyImages"},
+        "material_id": false,
+        "spatial": false,
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["key", "text"],
+            "properties": {
+              "key": {"enum": ["A", "B", "C", "D"]},
+              "text": {"$ref": "#/definitions/text"},
+              "images": {"$ref": "#/definitions/emptyImages"}
+            }
+          },
+          "allOf": [
+            {"contains": {"properties": {"key": {"const": "A"}}}},
+            {"contains": {"properties": {"key": {"const": "B"}}}},
+            {"contains": {"properties": {"key": {"const": "C"}}}},
+            {"contains": {"properties": {"key": {"const": "D"}}}}
+          ]
+        },
+        "answer": {"enum": ["A", "B", "C", "D"]},
+        "explanation": {"type": "string", "maxLength": 180, "pattern": "[一-鿿]"},
+        "difficulty": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    }
+  }
+}
