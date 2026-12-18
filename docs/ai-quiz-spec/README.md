@@ -5,11 +5,12 @@
 | 流程 | generation.pipeline | AI 练题归类 | 每套要求 |
 |---|---|---|---|
 | [fullratio5（旧版混合）](full-ratio-5-schema.md) · [Schema](full-ratio-5.schema.json) | `ai-quiz-spec-fullratio5` | 混合 | 依次为言语、数量、图推、科学、资料 |
+| [shutui-5](shutui-5-schema.md) · [Schema](shutui-5.schema.json) | `ai-quiz-spec-shutui5` | 数量关系 / 数字推理 | 六种规律选五种，各 1 题。纯数列或数阵，至多 1 道数阵，单空选项按数值升序或降序 |
 | [luoji-5](luoji-5-schema.md) · [Schema](luoji-5.schema.json) | `ai-quiz-spec-luoji5` | 判断推理 / 逻辑判断 | 2 翻译或演绎 + 1 加强或前提 + 1 削弱或削弱选非 + 1 解释、结构相似或真假话，全部为文字单选 |
 | [tuxing-5](tuxing-5-schema.md) · [Schema](tuxing-5.schema.json) | `ai-quiz-spec-tuxing5` | 图形题目 | 3 平面 + 2 空间或 4 平面 + 1 空间，每题有 SVG 题图 |
 | [kexue-5](kexue-5-schema.md) · [Schema](kexue-5.schema.json) | `ai-quiz-spec-kexue5` | 科学推理 | 2 物理 + 化、生、地各 1 题，或 3 物理 + 其余三科任选两科各 1 题，每题有 SVG 题图 |
 
-四种流程做目录校验时都可省略 `generation.style_marker` 和参考包列表。每套单独校验、盲解、决定是否保留。生成器在项目外运行，任何能读写 UTF-8 文件、运行命令的 AI 或人工作者都可使用。本项目不捆绑模型 API、密钥或 SDK。
+以上流程做目录校验时都可省略 `generation.style_marker` 和参考包列表。每套单独校验、盲解、决定是否保留。生成器在项目外运行，任何能读写 UTF-8 文件、运行命令的 AI 或人工作者都可使用。本项目不捆绑模型 API、密钥或 SDK。
 
 ## 黑白试卷硬约束
 
@@ -24,8 +25,8 @@
 ## 从空目录到一套题
 
 1. 按上表选择规范和 JSON Schema。生成时可临时组合为 `{"manifest": …, "questions": […], "materials": […]}`，交付时按[样例](examples/README.md)拆成同名 UTF-8 JSON 文件，无 BOM。使用全新的批次 ID。
-2. 对照[广东难度锚点](guangdong-difficulty-anchors.md)，按需读[混合卷文字题](modules/text-slots.md)、[逻辑判断](modules/luoji-5.md)、[图形推理](modules/figure-reasoning.md)和[科学推理](modules/science-reasoning.md)。先选考点、解出唯一答案，再设计干扰项。单模块套题按主标签统计配比，题型顺序可变。
-3. 逻辑判断可用[脚手架](luoji-5-schema.md#新建批次)创建空稿，跳过配图。带图题自绘黑白平面图和科学线图。每道空间题都要写内核输入 JSON，调用 `node scripts/spatial-kernel.mjs`，核对输出数据并只复制所需的 `*.exam.svg` 原件。混合卷可只选平面题，tuxing-5 必须能执行内核。
+2. 对照[广东难度锚点](guangdong-difficulty-anchors.md)，按需读[混合卷文字题](modules/text-slots.md)、[数字推理](modules/shutui-5.md)、[逻辑判断](modules/luoji-5.md)、[图形推理](modules/figure-reasoning.md)和[科学推理](modules/science-reasoning.md)。先选考点、解出唯一答案，再设计干扰项。单模块套题按主标签统计配比，题型顺序可变。
+3. [数字推理](shutui-5-schema.md#新建批次)和[逻辑判断](luoji-5-schema.md#新建批次)可用脚手架创建空稿，跳过配图。带图题自绘黑白平面图和科学线图。每道空间题都要写内核输入 JSON，调用 `node scripts/spatial-kernel.mjs`，核对输出数据并只复制所需的 `*.exam.svg` 原件。混合卷可只选平面题，tuxing-5 必须能执行内核。
 4. 在独立目录写 `manifest.json`、`questions.json`，按需加 `images/`、`materials.json` 和空间输入。以下命令从仓库根目录运行，使用项目的 Node 22 环境、已安装的 npm 依赖和 Python 3 标准库。
 
 ```sh
@@ -33,7 +34,7 @@ batch=/tmp/ai-fullratio5-20261217-river-01
 node scripts/validate-batch.mjs "$batch"
 ```
 
-5. 校验退出码须为 0，逐条处理警告。把隐藏答案和解析的题面交给独立人工或 Neon，按[盲解表](neon-blind-solve-rubric.md)先解五题并逐题评难度，再对照答案、配比和题型。任一题失败、至少两题 ≤ 1.5 分或整套均分 < 2.5，均退回整套。`luoji-5` 须盲解 5/5，难度均分 ≥ 3.0，题风单题 ≥ 3 且均分 ≥ 3.5。改过文字、选项、数据或图片就重新校验和盲解。
+5. 校验退出码须为 0，逐条处理警告。把隐藏答案和解析的题面交给独立人工或 Neon，按[盲解表](neon-blind-solve-rubric.md)先解五题并逐题评难度，再对照答案、配比和题型。任一题失败、至少两题难度 ≤ 1.5 分或整套难度均分未达标，均退回整套。`shutui-5` 和 `luoji-5` 均须盲解 5/5，难度均分 ≥ 3.0/5，题风单题 ≥ 3.0/5 且均分 ≥ 3.5/5。其他套型难度均分须 ≥ 2.5/5。判定时各项均分不四舍五入。改过文字、选项、数据或图片就重新校验和盲解。
 
 ## 五题套的导入步骤
 

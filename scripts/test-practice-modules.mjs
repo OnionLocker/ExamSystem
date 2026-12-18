@@ -46,6 +46,7 @@ for (const [profile, subject, module] of [
   ['tuxing5', '图形推理', '图形题目'],
   ['kexue5', '科学推理', '科学推理'],
   ['luoji5', '逻辑判断', '判断推理'],
+  ['shutui5', '数字推理', '数量关系'],
 ]) {
   const source = `广东省考行测-${subject}-20261217`;
   for (const slug of ['cedar-01', 'cedar-02']) {
@@ -64,6 +65,16 @@ assert.equal(nameOf({ ...logic, source: '广东省考行测-逻辑判断-2026121
 assert.equal(moduleOf({ batch_id: 'ai-luoji5-20261218-tuxing-01', category: '判断推理' }), '判断推理');
 assert.equal(moduleOf({ ...logic, category: '判断推理', sub_category: '逻辑判断', question_type: 'single' }), '判断推理');
 assert.equal(stampDailySource(logic, [], []), '');
+
+const sequence = { batch_id: 'ai-shutui5-20261218-set01' };
+assert.equal(moduleOf(sequence), '数量关系');
+assert.equal(dailyDateOf(sequence), '2026-12-18');
+assert.equal(nameOf(sequence), '数字推理 · set01');
+assert.equal(nameOf({ ...sequence, source: '广东省考行测-数字推理-20261218' }), '广东省考行测-数字推理-20261218 · set01');
+assert.equal(nameOf({ ...sequence, display_title: '数推专项' }), '数推专项 · set01');
+assert.equal(moduleOf({ batch_id: 'ai-shutui5-20261218-tuxing-01', category: '图形题目' }), '数量关系');
+assert.equal(moduleOf({ ...sequence, category: '数量关系', sub_category: '数字推理', question_type: 'single' }), '数量关系');
+assert.equal(stampDailySource(sequence, [], []), '');
 
 const targeted = {
   batch_id: '20260925_hermes_paizu_all_01', module: '数量关系',

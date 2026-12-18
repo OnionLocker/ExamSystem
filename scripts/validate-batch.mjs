@@ -12,7 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
-import { isModule5, isKexue5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
+import { isModule5, isKexue5, isShutui5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -284,6 +284,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
 
   const seen = new Set();
   const fullRatio = isFullRatio5(manifest);
+  const sequence = isShutui5(manifest);
 
   arr.forEach((q, idx) => {
     if (!q || typeof q !== 'object') return rep.err(`questions[${idx}]`, '题目须为对象');
@@ -414,6 +415,14 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (isModule5(manifest)) {
     validateModule5Questions(dir, manifest, arr, materialMap, rep, resolveCanonicalTag);
   }
+  if (sequence && arr.length === 5 && arr.every(q => ['A', 'B', 'C', 'D'].includes(q?.answer))) {
+    const letters = new Set(arr.map(q => q.answer));
+    if (!letters.has('A') && !letters.has('D')) {
+      rep.err('questions.json', '数字推理五题答案不得全为 B/C，至少 1 题选 A 或 D');
+    } else if (letters.size < 3) {
+      rep.err('questions.json', '数字推理五题答案须至少覆盖 3 个不同字母');
+    }
+  }
 
   // 科技尚无独立粉笔叶子，仅五题配比的科学槽允许使用同形标签。
   const tech = fullRatio && extractPrimaryTag(arr[3]) === TECH_TAG ? arr[3] : null;
@@ -422,12 +431,13 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (manifest?.kind === 'ai-generated') {
     const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
-      // 科学旧别名可能以「判断推理」开头，按配比所用的规范标签交给 Python 检查。
-      const targets = isKexue5(manifest) ? aiTargets.map(q => {
+      // 科学旧别名和数推的 -@考法 后缀按配比所用的规范知识点交给 Python 检查，保留原稿供导入。
+      const targets = isKexue5(manifest) || sequence ? aiTargets.map(q => {
         const resolved = resolveCanonicalTag(extractPrimaryTag(q));
+        if (sequence && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
         return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;
       }) : aiTargets;
-      validateAiQuestionTags(targets, rep);
+      validateAiQuestions(targets, rep, sequence && rep.ok);
     }
   }
 
@@ -562,7 +572,7 @@ function validateBatchQuestionTags(questions, rep, tech) {
   });
 }
 
-function validateAiQuestionTags(questions, rep) {
+function validateAiQuestions(questions, rep, checkSequences) {
   const proc = spawnSync(
     'python3',
     [
@@ -570,13 +580,22 @@ function validateAiQuestionTags(questions, rep) {
       [
         'import json,sys',
         'from kaodian_taxonomy import question_primary_tag, validate_ai_primary_tag',
+        ...(checkSequences ? ['from seq_rules import sequence_style_issues'] : []),
         'qs=json.load(sys.stdin)',
         'out=[]',
         'for i,q in enumerate(qs):',
+        '    loc = {"i": i, "id": (q or {}).get("external_id")}',
         '    try:',
         '        validate_ai_primary_tag(question_primary_tag(q or {}), str((q or {}).get("category") or ""))',
         '    except ValueError as e:',
-        '        out.append({"i": i, "id": (q or {}).get("external_id"), "msg": str(e)})',
+        '        out.append({**loc, "msg": str(e)})',
+        '        continue',
+        // 首项作倍率等合法规律也可能触发启发式检查，交给盲解复核。
+        ...(checkSequences ? [
+          '    q["stem"] = q["stem"].replace("−", "-").replace("?", "（ ）")',
+          '    for msg in sequence_style_issues(q):',
+          '        out.append({**loc, "warning": True, "msg": msg})',
+        ] : []),
         'json.dump(out, sys.stdout)',
       ].join('\n'),
     ],
@@ -586,16 +605,17 @@ function validateAiQuestionTags(questions, rep) {
     rep.err('questions.json', proc.stderr?.trim() || proc.stdout?.trim() || '考点标签校验失败');
     return;
   }
-  let errors;
+  let findings;
   try {
-    errors = JSON.parse(proc.stdout || '[]');
+    findings = JSON.parse(proc.stdout || '[]');
   } catch {
     rep.err('questions.json', `考点标签校验输出无法解析: ${proc.stdout}`);
     return;
   }
-  for (const item of errors) {
+  for (const item of findings) {
     const loc = `questions[${item.i}]${item.id ? ` (${item.id})` : ''}`;
-    rep.err(loc, item.msg);
+    if (item.warning) rep.warn(loc, item.msg);
+    else rep.err(loc, item.msg);
   }
 }
 

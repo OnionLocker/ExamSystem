@@ -38,8 +38,9 @@ export const DAILY_SLUG = {
 
 const DAILY_DATE_RE = /^daily-(\d{8})-/;
 const FULL_RATIO_RE = /^ai-fullratio5-(\d{4})(\d{2})(\d{2})-(.+)$/;
-const MODULE_5_RE = /^ai-(?:tuxing5|kexue5|luoji5)-(\d{4})(\d{2})(\d{2})-(.+)$/;
+const MODULE_5_RE = /^ai-(?:tuxing5|kexue5|luoji5|shutui5)-(\d{4})(\d{2})(\d{2})-(.+)$/;
 const LOGIC_5_RE = /^ai-luoji5-/;
+const SEQUENCE_5_RE = /^ai-shutui5-/;
 const DAILY_SLUG_RE = /^daily-\d{8}-([a-z]+(?:-[a-z]+)*)-/i;
 const FIGURE_RE = /图形题目|(?:^|[^a-z])tuxing(?:[^a-z]|$)/i;
 
@@ -74,6 +75,7 @@ export function moduleOf(item = {}) {
   // 批次接口的 category 是组内 MAX(category)，单题收藏仍按原学科归类。
   if (FULL_RATIO_RE.test(item.batch_id)) return item.question_type ? item.category : '混合';
   if (LOGIC_5_RE.test(item.batch_id)) return '判断推理';
+  if (SEQUENCE_5_RE.test(item.batch_id)) return '数量关系';
   const text = blobOf(item);
   if (FIGURE_RE.test(text)) return '图形题目';
   if (MODULES.includes(item.module)) return item.module;
@@ -125,8 +127,9 @@ export function nameOf(item = {}) {
   if (mixed) return `${item.source || '五道整体配比'} · ${mixed[4]}`;
   const single = MODULE_5_RE.exec(item.batch_id);
   if (single) {
-    const title = item.source || item.display_title || (LOGIC_5_RE.test(item.batch_id) ? '逻辑判断' : moduleOf(item));
-    return `${title} · ${single[4]}`;
+    const subject = LOGIC_5_RE.test(item.batch_id) ? '逻辑判断'
+      : SEQUENCE_5_RE.test(item.batch_id) ? '数字推理' : moduleOf(item);
+    return `${item.source || item.display_title || subject} · ${single[4]}`;
   }
   const date = dailyDateOf(item);
   const module = moduleOf(item);

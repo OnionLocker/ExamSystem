@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import { validateLogicStyle } from './luoji-5.mjs';
+import { validateSequenceReference } from './shutui-5.mjs';
 import { validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
 
@@ -623,10 +625,10 @@ test('luoji-5 requires four distinct polarities after normalizing conjunctions a
   assert.deepEqual(errors(['甲去了北京，乙去了上海', '甲去了北京，但乙没去上海', '甲没去北京，但乙去了上海', '甲没去北京，乙没去南京']), []);
 });
 
-test('luoji-5 scaffold refuses overwrite, imports five text rows once and rejects duplicate import', t => {
-  const root = fs.mkdtempSync(path.join(tmpdir(), 'luoji-5-cli-'));
+function testTextImport(t, profile, fill) {
+  const root = fs.mkdtempSync(path.join(tmpdir(), profile + '-cli-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const manifest = read('../luoji-5.manifest.json');
+  const manifest = read('../' + profile + '.manifest.json');
   const dir = path.join(root, manifest.batch_id);
   const run = (script, ...args) => spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args], {
     cwd: root, env: { ...process.env, EXAM_DB: path.join(root, 'test.db') }, encoding: 'utf8',
@@ -637,17 +639,274 @@ test('luoji-5 scaffold refuses overwrite, imports five text rows once and reject
   fails(dir, /stem 必须/);
   const file = path.join(dir, 'questions.json');
   const questions = JSON.parse(fs.readFileSync(file));
-  questions.forEach((q, i) => {
-    Object.assign(q, { stem: `导入测试第${i + 1}题。`, answer: 'B', explanation: '测试解析' });
-    q.options.forEach(o => { o.text = '选项' + o.key; });
-  });
+  fill(questions);
   fs.writeFileSync(file, JSON.stringify(questions));
   assert.equal(run('module-5.mjs', 'scaffold', dir).status, 1);
   const result = run('import-batch.mjs', dir);
   assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.match(result.stdout, /ai-quiz-spec-luoji5 校验通过/);
+  assert.ok(result.stdout.includes(manifest.generation.pipeline + ' 校验通过'));
   assert.match(result.stdout, /questions: 5/);
   const retry = run('import-batch.mjs', dir);
   assert.equal(retry.status, 1);
   assert.match(retry.stderr, /已存在/);
+  return path.join(root, 'test.db');
+}
+
+test('module-5 scaffold rejects unknown batch prefixes before creating a directory', t => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'module-5-cli-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'ai-unknown5-20261218-set01');
+  const script = fileURLToPath(new URL('module-5.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, 'scaffold', dir], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /batch_id 前缀.*ai-luoji5-.*ai-shutui5-/);
+  assert.equal(fs.existsSync(dir), false);
 });
+
+test('luoji-5 scaffold refuses overwrite, imports five text rows once and rejects duplicate import', t => {
+  testTextImport(t, 'luoji-5', questions => {
+    questions.forEach((q, i) => {
+      Object.assign(q, { stem: `导入测试第${i + 1}题。`, answer: 'B', explanation: '测试解析' });
+      q.options.forEach(o => { o.text = '选项' + o.key; });
+    });
+  });
+});
+
+// 五种规律的结构样例。正式导入路径只在临时数据库中测试。
+const sequenceFaces = [
+  ['多级数列', '4，9，17，28，（　），59', ['39', '42', '45', '48'], 'B', '差为5、8、11、14、17，28加14得42，再加17得59。'],
+  ['递推数列', '3，8，13，23，38，?', ['63', '61', '59', '57'], 'A', '前两项之和加2得后一项，23+38+2=63。'],
+  ['分数数列', '2/3，3/5，4/7，5/9，（ ）', ['6/9', '6/10', '$\\frac{6}{11}$', '5/11'], 'C', '分子逐次加1，分母逐次加2，下一项为6/11。'],
+  ['多重数列', '2，3，4，6，6，12，（ ），（ ）', ['8，18', '10，24', '8，24', '12，18'], 'C', '奇数项每次加2，偶数项每次翻倍，两空依次为8、24。'],
+  ['机械划分', '2143，1432，4321，3214，?', ['1234', '2143', '2413', '3421'], 'B', '把首位移到末尾，3214变为2143。'],
+];
+const numericOptions = values => values.map((text, i) => ({ key: 'ABCD'[i], text }));
+
+function sequenceBatch(t, edit = () => {}) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'shutui-5-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = read('../shutui-5.manifest.json');
+  const qs = sequenceFaces.map(([pattern_type, stem, values, answer, explanation], i) => ({
+    external_id: m.batch_id + '-Q00' + (i + 1), category: '数量关系', sub_category: '数字推理',
+    question_type: 'single', pattern_type, tags: ['数量关系-数字推理-' + pattern_type],
+    stem, options: numericOptions(values), answer, explanation,
+  }));
+  edit({ m, qs, dir, constraints: m.generation.batch_constraints });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  fs.writeFileSync(path.join(dir, 'questions.json'), JSON.stringify(qs));
+  return dir;
+}
+
+test('shutui-5 accepts mixed directions, middle and double blanks, parameters and a rotated pattern mix', t => {
+  assert.deepEqual(passes(sequenceBatch(t)).warnings, []);
+  passes(sequenceBatch(t, ({ qs, constraints }) => {
+    qs[0].stem = '14，17，31，45，59，（\u00a0 \u00a0 ）';
+    qs[0].tags[0] += '-@首项作增量';
+    qs[0].explanation = '首项作为公差，从17起每次加14，下一项为73。';
+    qs[0].options = numericOptions(['61', '73', '75', '90']);
+    delete constraints.pattern_mix.机械划分;
+    constraints.pattern_mix.幂次数列 = 1;
+    Object.assign(qs[4], {
+      pattern_type: '幂次数列', tags: ['数量关系-数字推理-幂次数列'],
+      stem: '2　5　4　3\n2　0　2　?\n4　1　16　27', options: numericOptions(['0', '2', '3', '6']),
+      answer: 'C', explanation: '每列上数的中数次方等于下数，3的三次方为27。',
+    });
+  }));
+});
+
+test('shutui-5 requires at least one A or D and three distinct answer letters per batch', t => {
+  const withAnswers = letters => sequenceBatch(t, ({ qs }) => {
+    qs.forEach((q, i) => { q.answer = letters[i]; });
+  });
+  fails(withAnswers('BCCBC'), /至少 1 题选 A 或 D/);
+  fails(withAnswers('AADDD'), /至少覆盖 3 个不同字母/);
+  passes(withAnswers('BCCBA'));
+  passes(withAnswers('BCCBD'));
+  passes(withAnswers('AABCD'));
+});
+
+test('shutui-5 supports signed decimals, exact fraction comparisons, grids and whole-row options', t => {
+  for (const [stem, values] of [
+    ['21.98，18.77，17.49，14.55，（ ）', ['12.26', '13.66', '14.26', '15.66']],
+    ['−3，-1，0，（ ），1', ['-1/2', '0.25', '0.333333333333333333', '1/3']],
+    ['3，5，20，4，6，30，7，9，72，12，14，（ ）', ['143', '168', '177', '182']],
+    ['5　5　2.5\n24　12　8\n54　18　13.5\n?　?　?', ['55，11，5.5', '40，10，2.5', '75，15，10', '60，15，12']],
+    ['$$\\begin{array}{ccc}4&9&5\\\\ 6&?&8\\\\ 2&5&3\\end{array}$$', ['13', '14', '15', '16']],
+    ['$$\\begin{array}{ccc}&9&\\\\ 6&?&8\\\\ &5&\\end{array}$$', ['13', '14', '15', '16']],
+  ]) passes(sequenceBatch(t, ({ qs }) => Object.assign(qs[4], { stem, options: numericOptions(values) })));
+});
+
+test('shutui-5 counts blanks across a single question with three cross arrays', t => {
+  const first = String.raw`$$\begin{array}{ccc}&7&\\ 4&10&8\\ &6&\end{array}$$`;
+  const second = String.raw`$$\begin{array}{ccc}&8&\\ 3&19&7\\ &5&\end{array}$$`;
+  const last = String.raw`$$\begin{array}{ccc}&9&\\ 5&?&8\\ &7&\end{array}$$`;
+  const stem = [first, second, last].join('\n');
+  const make = text => sequenceBatch(t, ({ qs }) => Object.assign(qs[4], {
+    stem: text, options: numericOptions(['11', '23', '37', '103']), answer: 'B',
+    explanation: '上下之积减左右之积得中心。前两组为7×6−4×8=10、8×5−3×7=19，第三组为9×7−5×8=23。',
+  }));
+  passes(make(stem));
+  passes(make(stem.replaceAll('\n', ' \t ')));
+  fails(make(stem.replace('&8&', '2&8&')), /十字/);
+  fails(make(stem.replace('3&19&7', '3&&7')), /十字/);
+  const small = String.raw`$$\begin{array}{cc}8&3\\ 7&5\end{array}$$`;
+  fails(make([first, small, last].join('\n')), /十字/);
+  fails(make(stem.replace('\n', '提示')), /数阵/);
+  fails(make(stem.replace('?', '23')), /空位/);
+  fails(make(stem.replace('10', '?')), /空位数/);
+  fails(make(stem.replace(/\d+/g, '?')), /至少给出 3 个数/);
+});
+
+test('shutui-5 reports sequence heuristics as warnings with the question ID', t => {
+  const { batch_id } = read('../shutui-5.manifest.json');
+  for (const [stem, expected] of [
+    ['97，17，31，45，59，?', /首项游离/],
+    ['−2，3，−6，12，−24，?', /首项游离.*等比/],
+    ['16.28，27.39，35.57，42.67，（ ）', /样本不足/],
+  ]) {
+    const { warnings } = passes(sequenceBatch(t, ({ qs }) => { qs[1].stem = stem; }));
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].path, `questions[1] (${batch_id}-Q002)`);
+    assert.match(warnings[0].msg, expected);
+  }
+});
+
+test('shutui-5 checks identity, dates, declared and realized mixes, taxonomy and five single-choice items', t => {
+  for (const [edit, expected] of [
+    [({ m }) => { m.batch_id = 'ai-shutui5-20260230-set01'; }, /日期须有效/],
+    [({ m }) => { m.year++; }, /year/],
+    [({ m }) => { m.module = '数字推理'; }, /module/],
+    [({ m }) => { m.region = '广东-省直'; }, /region/],
+    [({ m }) => { m.source = '广东省考行测-数量关系-20261218'; }, /source/],
+    [({ constraints }) => { constraints.question_count = 6; }, /question_count/],
+    [({ constraints }) => { delete constraints.pattern_mix; }, /pattern_mix/],
+    [({ constraints }) => { constraints.pattern_mix.递推数列 = 2; }, /pattern_mix/],
+    [({ constraints }) => { constraints.pattern_mix.幂次数列 = 1; }, /pattern_mix/],
+    [({ qs }) => qs.pop(), /恰好 5/],
+    [({ qs }) => qs.push(qs[0]), /恰好 5/],
+    [({ qs }) => { qs[1].category = '判断推理'; }, /category 须为 数量关系/],
+    [({ qs }) => { qs[1].sub_category = '数学运算'; }, /sub_category 须为数字推理/],
+    [({ qs }) => { qs[1].question_type = 'multi'; }, /single/],
+    [({ qs }) => { qs[1].external_id = 'Q2'; }, /external_id/],
+    [({ qs }) => { delete qs[1].pattern_type; }, /pattern_type/],
+    [({ qs }) => { qs[1].pattern_type = qs[0].pattern_type; }, /pattern_type 不得重复/],
+    [({ qs }) => { qs[1].pattern_type = '多级数列'; qs[1].tags = qs[0].tags; }, /pattern_type 不得重复/],
+    [({ qs }) => { qs[1].pattern_type = '幂次数列'; qs[1].tags = ['数量关系-数字推理-幂次数列']; }, /与 pattern_mix 不符/],
+    [({ qs }) => { qs[1].tags = qs[0].tags; }, /pattern_type.*一致/],
+    [({ qs }) => { qs[1].tags = ['言语理解与表达-语句表达-语句排序题']; }, /模块与考点不一致/],
+    [({ qs }) => qs[1].tags.push('数量关系-数学运算-工程问题'), /粉笔数字推理/],
+    [({ qs }) => { qs[0].tags = ['数量关系-数字推理-作商数列']; }, /规范三级/],
+    [({ qs }) => { qs[1].answer = 'E'; }, /单个字母/],
+    [({ qs }) => { qs[1].answer = 'AD'; }, /单个字母/],
+    [({ qs }) => qs[1].options.pop(), /四个不同/],
+    [({ qs }) => { qs[1].options[1].key = 'A'; }, /四个不同/],
+    [({ qs }) => { qs[1].options[0].images = ['images/a.svg']; }, /只允许文字/],
+    [({ qs }) => { qs[1].stem_images = null; }, /图片字段/],
+    [({ qs }) => { qs[1].material_id = null; }, /material_id/],
+    [({ dir }) => fs.writeFileSync(path.join(dir, 'materials.json'), '[{"external_id":"m","content":"材料"}]'), /不使用材料/],
+  ]) fails(sequenceBatch(t, edit), expected);
+});
+
+test('shutui-5 rejects tells, missing or malformed blanks, invalid lengths and invalid tables', t => {
+  for (const [stem, expected] of [
+    ['某市开展活动，请仔细观察以下数列并推断下一项：3，8，13，23，38，（ ）', /STYLE_TOO_TEMPLATE.*题干/],
+    ['3，8，13，23，38，（ ）（提示：递推）', /STYLE_TOO_TEMPLATE/],
+    ['3,8,13,23,38,（ ）', /中文逗号/],
+    ['3，8，13，23，38，__', /空位/],
+    ['3，8，13，23，38', /空位/],
+    ['3，8，13，?，?，?', /单空或双空/],
+    ['3，8，?', /已知项/],
+    ['1，2，3，4，5，6，7，8，9，10，11，12，?', /已知项/],
+    ['［图］，［图］，［图］，?', /图占位符/],
+    ['4，9，17，28，?，59', /题干重复/],
+    ['1 2 3\n2 3\n4 ? 6', /等宽/],
+    ['$$\\begin{array}{cc}2&3\\\\4&?\\end{array}$$', /行分隔/],
+    ['$$\\begin{array}{cc}2&3\\\\\u00a04&?\\end{array}$$', /行分隔/],
+  ]) fails(sequenceBatch(t, ({ qs }) => { qs[1].stem = stem; }), expected);
+  fails(sequenceBatch(t, ({ qs }) => {
+    qs[0].stem = '2 3 5\n4 5 ?';
+    qs[4].stem = '2 4 8\n3 5 ?';
+  }), /至多 1 道数阵/);
+  for (const explanation of ['', 'C', '作为一个AI语言模型，我认为答案为C。', '答案是C。', '解析略', '解释'.repeat(91)]) {
+    fails(sequenceBatch(t, ({ qs }) => { qs[1].explanation = explanation; }), /中文 explanation|STYLE_TOO_TEMPLATE/);
+  }
+});
+
+test('shutui-5 rejects non-monotone values, numeric synonyms, prose and multi-blank mismatches', t => {
+  for (const [index, choices, expected] of [
+    [0, ['2', '12', '8', '18'], /单调/],
+    [0, ['1/3', '1/4', '1/2', '1/5'], /单调/],
+    [0, ['-1.5', '-2', '0.3', '1.5'], /单调/],
+    [1, ['10', '11', '10', '12'], /选项内容重复/],
+    [2, ['1/2', '0.50', '0.75', '1'], /选项内容重复/],
+    [2, ['$\\frac{2}{4}$', '1', '2', '1/2'], /选项内容重复/],
+    [2, ['1/2', '1/0', '3/2', '2'], /选项只写/],
+    [2, ['\\frac{1}{2}', '1', '3/2', '2'], /选项只写/],
+    [0, ['10', '11（正确答案）', '12', '13'], /STYLE_TOO_TEMPLATE/],
+    [0, ['1，36', '2，39', '3，42', '4，45'], /空位数/],
+    [3, ['1，36', '1，48', '5', '5，18'], /空位数/],
+    [3, ['1，36', '1，48', '1.0，36', '5，18'], /重复/],
+  ]) fails(sequenceBatch(t, ({ qs }) => { qs[index].options = numericOptions(choices); }), expected);
+});
+
+test('shutui-5 reference replay reports original ordering and validates readable parts of image rows', () => {
+  const options = numericOptions(['271', '512', '400', '343']);
+  const historical = validateSequenceReference({ content: '1，4，27，16，125，36，（ ）', options: JSON.stringify(options) });
+  assert.deepEqual(historical.errors, []);
+  assert.equal(historical.order, 'unordered');
+  for (const content of ['［图］', '[图]', '']) {
+    const report = validateSequenceReference({ content, stem_images: '["stem.png"]', options });
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.partial, true);
+  }
+  const images = numericOptions(['1', '[图]', '［图］', '']);
+  images[3].images = ['d.png'];
+  const stem = '［图］，［图］，［图］，［图］，（ ）';
+  assert.deepEqual(validateSequenceReference({ stem, options: images }).errors, []);
+  images[2].text = '1.0';
+  assert.match(validateSequenceReference({ stem, options: images }).errors.join(), /重复/);
+  assert.ok(validateSequenceReference({ content: '附图说明', stem_images: ['stem.png'], options }).errors.length);
+  const dual = numericOptions(['19 28', '20 27', '26 21', '32 39']);
+  assert.deepEqual(validateSequenceReference({ stem: '23，24，22，25，21，26，（ ），（ ）', options: dual }).errors, []);
+});
+
+test('shutui-5 CLI scaffolds the example, validates and imports once under 数量关系 / 数字推理', t => {
+  const db = testTextImport(t, 'shutui-5', questions => {
+    assert.equal(questions.length, 5);
+    questions.forEach((q, i) => {
+      const [pattern, stem, values, answer, explanation] = sequenceFaces[i];
+      assert.equal(q.pattern_type, pattern);
+      Object.assign(q, { stem, answer, explanation });
+      q.options.forEach((o, j) => { o.text = values[j]; });
+    });
+  });
+  const temp = new Database(db, { readonly: true });
+  const stored = temp.prepare('SELECT category, sub_category, tags FROM questions WHERE batch_id = ? ORDER BY external_id')
+    .raw().all(read('../shutui-5.manifest.json').batch_id);
+  temp.close();
+  assert.deepEqual(stored, sequenceFaces.map(([pattern]) =>
+    ['数量关系', '数字推理', JSON.stringify(['数量关系-数字推理-' + pattern])]));
+});
+
+// 显式指定真题库才回放。平时单测不依赖 data/ 或本地真题数量。
+if (process.env.SHUTUI_REFERENCE_DB) {
+  test('shutui-5 Guangdong replay', t => {
+    const rows = spawnSync('python3', ['-c', `
+import json, sqlite3, sys
+from pathlib import Path
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + '?mode=ro', uri=True)
+db.row_factory = sqlite3.Row
+query = """SELECT id, year, content, options, correct_answer, stem_images, explanation
+           FROM reference_questions WHERE sub_category='数字推理' AND region LIKE '%广东%'"""
+print(json.dumps([dict(row) for row in db.execute(query)], ensure_ascii=False))
+db.close()
+`, process.env.SHUTUI_REFERENCE_DB], { encoding: 'utf8' });
+    assert.equal(rows.status, 0, rows.stderr);
+    const results = JSON.parse(rows.stdout).map(row => ({ id: row.id, ...validateSequenceReference(row) }));
+    assert.ok(results.length > 0, '未找到广东数字推理真题');
+    const rejected = results.filter(r => r.errors.length);
+    const ids = predicate => results.filter(predicate).map(r => r.id).join(', ');
+    t.diagnostic(`共 ${results.length} 题，误拦 ${rejected.length} 题。含图占位符 ID [${ids(r => r.partial)}]，原卷乱序 ID [${ids(r => r.order === 'unordered')}]`);
+    assert.deepEqual(rejected, []);
+  });
+}

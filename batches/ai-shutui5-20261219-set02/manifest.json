@@ -1,0 +1,21 @@
+{
+  "batch_id": "ai-shutui5-20261219-set02",
+  "kind": "ai-generated",
+  "module": "数量关系",
+  "source": "广东省考行测-数字推理-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "pipeline": "ai-quiz-spec-shutui5",
+    "batch_constraints": {
+      "question_count": 5,
+      "pattern_mix": {
+        "多级数列": 1,
+        "幂次数列": 1,
+        "机械划分": 1,
+        "递推数列": 1,
+        "分数数列": 1
+      }
+    }
+  }
+}
