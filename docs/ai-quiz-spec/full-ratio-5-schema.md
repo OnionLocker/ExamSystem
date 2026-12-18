@@ -47,7 +47,7 @@
 | `question_type` | 必填 `"single"` |
 | `stem` | 非空中文题干，包含指令和必要条件。导入后显示为 `content` |
 | `tags` | 字符串数组，首项为知识树主标签。直接选用各模块指南中的完整拼写。科学的 `subject` 可省略，填写时须匹配主标签 |
-| `options` | 四个对象，`key` 各用一次 A、B、C、D，按字母排。每项有非空 `text` 或 `images` 数组，或两者兼有。合版图用 `{"key":"A","text":"A"}` 等 |
+| `options` | 四个对象，`key` 各用一次 A、B、C、D，按字母排。每项有非空 `text` 或 `images` 数组，或两者兼有。图推、科学的选项图为 0 或 4 项。合版图用 `{"key":"A","text":"A"}` 等。含 `section` 时四项必须各有内核截面图 `*.exam.svg` |
 | `answer`、`explanation` | 唯一正确项的大写字母字符串和中文解题依据。逐项排除可能的第二解 |
 | `difficulty` | 可选，1 至 5 的整数。按广东常规难度拟题 |
 | `stem_images`、`explanation_images` | 可选路径数组，第三、四题必须有 `stem_images`。第一、二题各字段都不放图 |

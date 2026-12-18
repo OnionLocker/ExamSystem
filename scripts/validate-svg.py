@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 SVG = "{http://www.w3.org/2000/svg}"
+FORBIDDEN_TEXT_CHARS = re.compile(r"[\u2070-\u209F\u00B2\u00B3\u00B9]")
 ACTIVE = {"script", "foreignobject", "iframe", "object", "embed", "style",
           "set", "animate", "animatemotion", "animatetransform", "animatecolor", "discard"}
 PAINT = {"fill", "stroke", "stop-color", "flood-color", "lighting-color", "color"}
@@ -98,6 +99,12 @@ def check(file):
             check_style("".join(element.itertext()))
         if not element.tag.startswith(SVG) or tag in ACTIVE:
             raise ValueError(f"不允许元素 <{tag}>")
+        if tag in {"text", "tspan"}:
+            # itertext 包括各层子元素后的尾文，字符引用也已由 XML 解码。
+            found = FORBIDDEN_TEXT_CHARS.findall("".join(element.itertext()))
+            if found:
+                chars = "、".join(dict.fromkeys(found))
+                raise ValueError(f'禁止 Unicode 上下标字符 {chars}，请改用 <tspan dy="..." font-size="...">')
         for key, value in element.attrib.items():
             attr = key.split("}")[-1].lower()
             if attr.startswith("on") or attr == "base":

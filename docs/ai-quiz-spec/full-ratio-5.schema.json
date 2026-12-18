@@ -55,9 +55,24 @@
         },
         {
           "required": ["sub_category", "stem_images"],
+          "if": {
+            "required": ["spatial"],
+            "properties": { "spatial": { "contains": { "properties": { "command": { "const": "section" } } } } }
+          },
+          "then": {
+            "properties": {
+              "options": {
+                "items": {
+                  "required": ["images"],
+                  "properties": { "images": { "minItems": 1, "items": { "pattern": "\\.exam\\.svg$" } } }
+                }
+              }
+            }
+          },
           "properties": {
             "category": { "const": "判断推理" },
             "sub_category": { "const": "图形推理" },
+            "options": { "$ref": "#/definitions/diagramOptions" },
             "stem_images": { "minItems": 1 },
             "spatial": {
               "type": "array",
@@ -78,6 +93,7 @@
           "properties": {
             "category": { "const": "科学推理" },
             "sub_category": { "const": "科学推理" },
+            "options": { "$ref": "#/definitions/diagramOptions" },
             "subject": { "enum": ["物理", "化学", "生物", "地理", "科技"] },
             "stem_images": { "minItems": 1 }
           }
@@ -109,6 +125,12 @@
     "images": {
       "type": "array",
       "items": { "type": "string", "pattern": "^images/[^/\\\\?#%]+\\.svg$" }
+    },
+    "diagramOptions": {
+      "oneOf": [
+        { "items": { "properties": { "images": { "maxItems": 0 } } } },
+        { "items": { "required": ["images"], "properties": { "images": { "minItems": 1 } } } }
+      ]
     },
     "textOnly": {
       "properties": {

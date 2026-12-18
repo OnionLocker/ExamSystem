@@ -62,15 +62,17 @@ export function validateSpecQuestion(m, q, slot, materials, category, error) {
   if (!textOnly && images.some(img => typeof img !== 'string' || !img.endsWith('.svg'))) {
     error('本题图片须为 .svg');
   }
-  if ((category === '判断推理' || category === '科学推理') && !stem.length) error('stem_images 须包含 SVG 题图');
+  if (category === '判断推理' || category === '科学推理') {
+    if (!stem.length) error('stem_images 须包含 SVG 题图');
+    const illustrated = options.filter(o => list(o?.images).length).length;
+    if (illustrated && illustrated !== 4) error('图推、科学分图须给四个选项分别配图');
+  }
   return { options, tag, images };
 }
 
 export function validateFigureImages(dir, q, images, spatial, rep, error) {
-  if (spatial && rep.ok) checkSpatial(dir, q.spatial, images, error);
   if (!spatial && q.spatial != null) error('空间题须标注空间类');
-  const illustrated = list(q.options).filter(o => list(o?.images).length);
-  if (illustrated.length && illustrated.length !== 4) error('图推分图须给四个选项分别配图');
+  if (spatial && rep.ok) checkSpatial(dir, q, images, error);
 }
 
 export function validateFullRatioQuestions(dir, m, questions, materials, rep) {
@@ -115,9 +117,15 @@ export function validateFullRatioQuestions(dir, m, questions, materials, rep) {
 }
 
 // 复用 CLI 的 stdout 模式，避免写入批次目录或另算几何。可用多组输入生成干扰项。
-function checkSpatial(dir, runs, images, error) {
+function checkSpatial(dir, { spatial: runs, options }, images, error) {
   if (!list(runs).length) return error('空间题须提供 spatial 内核输入清单');
+  const section = runs.some(run => run?.command === 'section');
+  if (section && options.some(o => !list(o.images).length)) {
+    return error('截面题须给四个选项分别配截面图 (*.exam.svg)，禁止纯文字猜几何体');
+  }
+  const sectionOptions = new Set(section ? options.flatMap(o => o.images) : []);
   const rendered = new Set();
+  const sections = new Set();
   for (const run of runs) {
     const { command, input } = run || {};
     if (!['project', 'section', 'assembly', 'unfold'].includes(command)
@@ -131,12 +139,17 @@ function checkSpatial(dir, runs, images, error) {
     });
     if (result.status !== 0) return error(`spatial-kernel ${command} 失败: ${result.stderr || result.error}`);
     const { svg } = JSON.parse(result.stdout);
+    if (command === 'section') sections.add(svg.exam);
     const views = command === 'section' ? [svg] : Object.values(svg ?? {});
     for (const view of views) rendered.add(view.exam);
   }
   for (const image of images) {
-    if (!image.endsWith('.exam.svg') || !rendered.has(fs.readFileSync(path.join(dir, image), 'utf8'))) {
-      error(`${image} 与 spatial-kernel 输出不符，空间题只接受 *.exam.svg 试卷版原件`);
+    // 同一题可混用投影等题干图，但截面选项只能来自 section。
+    const isCut = sectionOptions.has(image);
+    const allowed = isCut ? sections : rendered;
+    if (!image.endsWith('.exam.svg') || !allowed.has(fs.readFileSync(path.join(dir, image), 'utf8'))) {
+      const source = isCut ? '截面选项只接受 section 生成的' : '空间题只接受';
+      error(`${image} 与 spatial-kernel 输出不符，${source} *.exam.svg 试卷版原件`);
     }
   }
 }

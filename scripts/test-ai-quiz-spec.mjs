@@ -168,6 +168,39 @@ test('monochrome gate reports the file and offending paint across attributes, st
   }
 });
 
+test('SVG rejects Unicode subscripts and superscripts in text, tails and decoded character references', t => {
+  const cases = [
+    ['<text>R₁</text>', '₁'],
+    ['<text><tspan>A₂</tspan></text>', '₂'],
+    ['<text>m²</text>', '²'],
+    ['<text>10³</text>', '³'],
+    ['<text>H⁺</text>', '⁺'],
+    ['<text><tspan>m</tspan>²</text>', '²'],
+    ['<text><tspan>10<tspan/>³</tspan></text>', '³'],
+    ['<text><textPath>R&#x2080;</textPath></text>', '₀'],
+    ['<text>¹⁰⁻⁼⁽⁾₉&#x209F;</text>', '¹⁰⁻⁼⁽⁾₉\u209f'],
+  ];
+  const dir = batch(t, ({ dir }) => {
+    for (const [i, [body]] of cases.entries()) {
+      fs.writeFileSync(path.join(dir, 'images', `script-${i}.svg`), svg(body));
+    }
+  });
+  const { rep } = validateBatch(dir);
+  for (const [i, [, chars]] of cases.entries()) {
+    const issue = rep.errors.find(e => e.msg.includes(`script-${i}.svg`));
+    assert.match(issue?.msg, /Unicode 上下标.*<tspan dy="\.\.\." font-size="\.\.\.">/);
+    for (const char of chars) assert.ok(issue.msg.includes(char), char);
+  }
+});
+
+test('SVG text accepts positioned tspan digits and ignores non-rendered comments and IDs', t => {
+  passes(batch(t, ({ dir }) => {
+    fs.writeFileSync(path.join(dir, 'images/lever.svg'), svg(
+      '<!-- R₁ --><text id="R₁">R<tspan dy="4" font-size="10">1</tspan></text>' +
+      '<text>①②③④ A<tspan baseline-shift="sub" font-size="75%">2</tspan></text>'));
+  }));
+});
+
 test('SVG size warnings and hard limit, missing file and raster-only science', t => {
   const dir = batch(t, ({ dir }) => {
     fs.writeFileSync(path.join(dir, 'images/lever.svg'), svg(' '.repeat(512001)));
@@ -183,16 +216,28 @@ test('SVG size warnings and hard limit, missing file and raster-only science', t
   }), /须为 .svg/);
 });
 
-function render(dir, command, model, view) {
+function render(dir, command, model, view, prefix = '') {
   const cli = fileURLToPath(new URL('./spatial-kernel.mjs', import.meta.url));
-  const input = command + '.json';
+  const input = prefix + command + '.json';
   fs.writeFileSync(path.join(dir, input), JSON.stringify(model));
-  const output = path.join(dir, 'render', command);
+  const output = path.join(dir, 'render', prefix + command);
   const result = spawnSync(process.execPath, [cli, command, '--input', input, '--out-dir', output], { cwd: dir });
   assert.equal(result.status, 0, result.stderr.toString());
   const name = view + '.exam.svg';
-  fs.copyFileSync(path.join(output, name), path.join(dir, 'images', name));
+  fs.copyFileSync(path.join(output, name), path.join(dir, 'images', prefix + name));
   return { command, input };
+}
+
+function sectionChoices(dir, q) {
+  const planes = [
+    { normal: [1, 1, 1], offset: 1 }, { normal: [1, 0, 1] },
+    { normal: [1, 1, 2], offset: 0.55 }, { normal: [1, 1, 1] },
+  ];
+  q.options = [...'ABCD'].map((key, i) => {
+    const model = { solid: { type: 'cube', size: 2 }, plane: planes[i] };
+    q.spatial.push(render(dir, 'section', model, 'section', key + '-'));
+    return { key, images: [`images/${key}-section.exam.svg`] };
+  });
 }
 
 test('spatial diagram must exactly match the replayed CLI output', t => {
@@ -209,8 +254,8 @@ test('spatial diagram must exactly match the replayed CLI output', t => {
     Object.assign(qs[2], {
       tags: ['判断推理-图形推理-空间类'], spatial,
       stem_images: ['images/section.exam.svg', 'images/front.exam.svg', 'images/net.exam.svg', 'images/target.exam.svg'],
-      options: qs[1].options,
     });
+    sectionChoices(dir, qs[2]);
   });
   passes(dir);
   fs.copyFileSync(path.join(dir, 'render/project/front.color.svg'), path.join(dir, 'images/front.exam.svg'));
@@ -237,8 +282,9 @@ function moduleBatch(t, profile, edit = () => {}) {
       const options = [...'ABCD'].map(key => ({ key, text: key }));
       Object.assign(qs[1], { options, stem_images: ['images/net.exam.svg'],
         spatial: [render(dir, 'unfold', { netId: '3-3-a' }, 'net')] });
-      Object.assign(qs[4], { options, stem_images: ['images/section.exam.svg'],
-        spatial: [render(dir, 'section', { solid: { type: 'cube', size: 2 }, plane: { normal: [1, 1, 1] } }, 'section')] });
+      const cell = { x: 0, y: 0, z: 0 };
+      Object.assign(qs[4], { options, stem_images: ['images/target.exam.svg'],
+        spatial: [render(dir, 'assembly', { target: [cell], pieces: [{ id: 'A', voxels: [cell] }] }, 'target')] });
     }
     edit({ m, qs, dir, constraints: m.generation.batch_constraints });
   }, `../${profile}.manifest.json`);
@@ -267,6 +313,36 @@ for (const profile of ['tuxing-5', 'kexue-5']) {
   });
 }
 
+test('tuxing-5 and fullratio5 reject text-only section options, even with a valid stem', t => {
+  function textSection(dir, q) {
+    const model = { solid: { type: 'cylinder' }, plane: { normal: [0, 2, 1] } };
+    q.tags = ['判断推理-图形推理-空间类'];
+    q.spatial = [render(dir, 'section', model, 'section')];
+    q.stem_images = ['images/section.exam.svg'];
+    q.options = ['圆柱', '圆锥', '正方体', '长方体'].map((text, i) => ({ key: 'ABCD'[i], text }));
+  }
+  fails(moduleBatch(t, 'tuxing-5', ({ dir, qs }) => textSection(dir, qs[4])), /截面题.*四个选项/);
+  fails(batch(t, ({ dir, qs }) => textSection(dir, qs[2])), /截面题.*四个选项/);
+});
+
+test('tuxing-5 requires four replayable section options even in a mixed spatial list', t => {
+  const dir = moduleBatch(t, 'tuxing-5', ({ dir, qs }) => sectionChoices(dir, qs[4]));
+  passes(dir);
+  const file = path.join(dir, 'questions.json');
+  const qs = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const option = qs[4].options[0];
+  option.images = ['images/target.exam.svg'];
+  fs.writeFileSync(file, JSON.stringify(qs));
+  fails(dir, /target\.exam\.svg .*截面选项只接受 section/);
+  fs.copyFileSync(path.join(dir, 'images/A-section.exam.svg'), path.join(dir, 'images/cut.svg'));
+  option.images = ['images/cut.svg'];
+  fs.writeFileSync(file, JSON.stringify(qs));
+  fails(dir, /cut\.svg .*\.exam\.svg/);
+  qs[4].options[0] = { key: 'A', text: '三角形' };
+  fs.writeFileSync(file, JSON.stringify(qs));
+  fails(dir, /四个选项/);
+});
+
 test('tuxing-5 accepts 4+1, rejects false counts, mixed tags and altered kernel diagrams', t => {
   passes(moduleBatch(t, 'tuxing-5', ({ qs, constraints }) => {
     constraints.plane_spatial_mix = { plane: 4, spatial: 1 };
@@ -281,6 +357,40 @@ test('tuxing-5 accepts 4+1, rejects false counts, mixed tags and altered kernel 
   fails(moduleBatch(t, 'tuxing-5', ({ qs }) => qs[0].tags.push(qs[1].tags[0])), /不能混用/);
   fails(moduleBatch(t, 'tuxing-5', ({ qs }) => { delete qs[4].spatial; }), /内核输入/);
   fails(moduleBatch(t, 'tuxing-5', ({ qs }) => { qs[1].stem_images = qs[0].stem_images; }), /spatial-kernel 输出不符/);
+});
+
+test('kexue-5 and fullratio5 accept four image-only science options and reject partial illustration', t => {
+  const illustrated = read('questions.json')[2].options;
+  passes(moduleBatch(t, 'kexue-5', ({ qs }) => { qs[0].options = illustrated; }));
+  passes(batch(t, ({ qs }) => { qs[3].options = illustrated; }));
+  const partial = [...illustrated.slice(0, 2), { key: 'C', text: '甲' }, { key: 'D', text: '乙', images: [] }];
+  fails(moduleBatch(t, 'kexue-5', ({ qs }) => { qs[0].options = partial; }), /四个选项/);
+  fails(batch(t, ({ qs }) => { qs[3].options = partial; }), /四个选项/);
+});
+
+test('kexue-5 validates local paths, format, monochrome and typography of option SVGs', t => {
+  for (const [rel, expected] of [
+    ['https://example.org/d.svg', /非法路径/], ['images/../d.svg', /非法路径/],
+    ['images/missing.svg', /不存在/], ['images/d.png', /须为 .svg/],
+  ]) {
+    fails(moduleBatch(t, 'kexue-5', ({ dir, qs }) => {
+      qs[0].options = read('questions.json')[2].options;
+      qs[0].options[3].images = [rel];
+      if (rel.endsWith('.png')) fs.writeFileSync(path.join(dir, rel), '');
+    }), expected);
+  }
+  const dir = moduleBatch(t, 'kexue-5', ({ qs }) => { qs[0].options = read('questions.json')[2].options; });
+  for (const [body, expected] of [
+    [svg('<path stroke="red"/>'), /黑白试卷.*red/],
+    [svg('<text>R₁</text>'), /上下标.*₁/],
+    [svg('<script/>'), /不允许元素/],
+    ['<svg>', /SVG 非法/],
+  ]) {
+    fs.writeFileSync(path.join(dir, 'images/d.svg'), body);
+    const { rep } = validateBatch(dir);
+    const issue = rep.errors.find(e => e.path.endsWith('.options[3].images') && e.msg.includes('images/d.svg'));
+    assert.match(issue?.msg, expected);
+  }
 });
 
 test('kexue-5 counts resolved primary tags, excludes technology and needs distinct non-physics subjects', t => {

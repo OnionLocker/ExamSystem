@@ -66,6 +66,10 @@
           "minItems": 4,
           "maxItems": 4,
           "uniqueItems": true,
+          "oneOf": [
+            {"items": {"properties": {"images": {"maxItems": 0}}}},
+            {"items": {"required": ["images"], "properties": {"images": {"minItems": 1}}}}
+          ],
           "items": {
             "type": "object",
             "required": ["key"],
@@ -101,6 +105,20 @@
             "properties": {
               "command": {"enum": ["project", "section", "assembly", "unfold"]},
               "input": {"type": "string", "pattern": "^[A-Za-z0-9_-]+\\.json$"}
+            }
+          }
+        }
+      },
+      "if": {
+        "required": ["spatial"],
+        "properties": {"spatial": {"contains": {"properties": {"command": {"const": "section"}}}}}
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "items": {
+              "required": ["images"],
+              "properties": {"images": {"minItems": 1, "items": {"pattern": "\\.exam\\.svg$"}}}
             }
           }
         }
