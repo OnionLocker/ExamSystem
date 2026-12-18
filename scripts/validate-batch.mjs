@@ -50,6 +50,7 @@ const exists = (p) => fs.existsSync(p);
 
 class Report {
   #svgFiles = new Map();
+  checkedSvgs = new Set();
 
   constructor() {
     this.errors = [];
@@ -65,7 +66,22 @@ class Report {
     this.#svgFiles.set(rel, loc);
   }
   checkSvgs(dir) {
+    // 保留已引用图片的题号或材料位置，另查 images/ 下未引用的 SVG。
+    const images = path.join(dir, 'images');
+    const stat = fs.lstatSync(images, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) return this.err('images', 'images 必须是目录，不能是链接');
+    if (stat) {
+      for (const entry of fs.readdirSync(images, { recursive: true, withFileTypes: true })) {
+        if (!/\.svg$/i.test(entry.name)) continue;
+        const rel = path.relative(dir, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/');
+        checkImagePaths([rel], 'images', dir, this);
+      }
+    }
     if (!this.#svgFiles.size) return;
+    for (const [rel, loc] of this.#svgFiles) {
+      if (/\.color\.svg$/i.test(rel)) this.err(loc, `禁止提交彩色版 ${rel}，空间题只接受 *.exam.svg`);
+    }
+    // 由同一次 XML 解析检查静态安全和黑白用色，包含实体解码后的属性和样式。
     const check = spawnSync('python3', [path.join(ROOT, 'scripts/validate-svg.py')], {
       cwd: dir, encoding: 'utf8', input: JSON.stringify([...this.#svgFiles.keys()]),
     });
@@ -606,6 +622,10 @@ function checkImagePaths(paths, loc, dir, rep) {
     if (!IMG_EXT.has(ext)) {
       rep.err(loc, `不支持的图片格式: ${rel}（允许: ${[...IMG_EXT].join(', ')}）`);
       continue;
+    }
+    if (ext === '.svg') {
+      if (rep.checkedSvgs.has(rel)) continue;
+      rep.checkedSvgs.add(rel);
     }
     const abs = path.join(dir, rel);
     if (!exists(abs)) {

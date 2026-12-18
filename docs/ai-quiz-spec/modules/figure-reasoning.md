@@ -2,6 +2,8 @@
 
 固定 `category=判断推理`、`sub_category=图形推理`，至少一张 SVG 放在 `stem_images`。题干用文字说明看图任务。图中标记与文字统一，所有选项比例、视向约定和清晰度一致。
 
+平面和空间题的全部图片都须符合[广东省考真题黑白试卷风格](../README.md#黑白试卷硬约束)，只用黑、白和中性灰。约 420 px 宽显示和黑白打印时，线型、线宽、黑白填充、灰阶、斜线或点阵、文字与符号标记须足以区分图元。题干、选项、解析不得靠「红线」「蓝线」「绿色区域」等颜色提示指认部件或说明规律。
+
 ## 单模块五题套
 
 混合卷仍用第 3 题。做 [tuxing-5](../tuxing-5-schema.md)（[JSON Schema](../tuxing-5.schema.json)）时，五题都按本页配图，平面题还可用「特殊规律」。每套 3 平面 + 2 空间或 4 平面 + 1 空间。下文第 3 题的空间清单示例适用于每道空间题，按题分别保存输入和图片。
@@ -10,7 +12,7 @@
 
 主标签可选 `判断推理-图形推理-位置规律`、`判断推理-图形推理-样式规律`、`判断推理-图形推理-属性规律`、`判断推理-图形推理-数量规律` 或 `判断推理-图形推理-黑白块类`。
 
-- 自绘黑白试卷风格 SVG。根元素写 `xmlns`、`viewBox` 及等比例宽高。描边黑色，填充只用 `none`、白、黑。留出边距，不引用外部字体和图片。缩到约 420 px 仍能分清接触与相交、实心与空心、开口与封闭。
+- 自绘静态 SVG。根元素写 `xmlns`、`viewBox` 及等比例宽高。留出边距，不引用外部字体和图片。检查能否分清接触与相交、实心与空心、开口与封闭。
 - **分图**用一张题干图和四张选项图，各选项单独写 `images`，参看[样例](../examples/sample-fullratio5/questions.json)。**合版**用一张图放题干和标明 A–D 的四项，各选项 `text` 等于 `key`，不写选项图片。
 - 先写明可验证的规律，再逐格验证。三个干扰项各偏离一个条件，例如旋转方向、移动步长或黑白变化。排查更简单的第二套规律。不得靠图注、文件名或不同画风暗示正确项。
 
@@ -22,13 +24,13 @@
 mkdir -p "$batch/images"
 cat > "$batch/model.json" <<'JSON'
 {"blocks":[
-  {"x":0,"y":0,"z":0,"partId":"A","color":"#BC7346"},
-  {"x":1,"y":0,"z":0,"partId":"B","color":"#BC7346"},
-  {"x":1,"y":1,"z":0,"partId":"C","color":"#BC7346"}
+  {"x":0,"y":0,"z":0,"partId":"A","color":"#666666"},
+  {"x":1,"y":0,"z":0,"partId":"B","color":"#666666"},
+  {"x":1,"y":1,"z":0,"partId":"C","color":"#666666"}
 ]}
 JSON
 node scripts/spatial-kernel.mjs project --input "$batch/model.json" --out-dir "$batch/render"
-cp "$batch/render/front.exam.svg" "$batch/images/front.svg"
+cp "$batch/render/front.exam.svg" "$batch/images/front.exam.svg"
 ```
 
 第三题写入以下字段，核对 `render/projections.json` 中与题意相关的视图。选择不会直接泄露所求结果的题图。可以给出不同视图后让考生判断四条文字陈述，也可分别生成四张选项图。
@@ -37,7 +39,7 @@ cp "$batch/render/front.exam.svg" "$batch/images/front.svg"
 {
   "tags": ["判断推理-图形推理-空间类"],
   "spatial": [{"command": "project", "input": "model.json"}],
-  "stem_images": ["images/front.svg"]
+  "stem_images": ["images/front.exam.svg"]
 }
 ```
 
@@ -50,4 +52,4 @@ cp "$batch/render/front.exam.svg" "$batch/images/front.svg"
 | [assembly](../../../scripts/test-spatial-assembly.mjs) | `target` 体素数组、`pieces` 各含 id 与 voxels，按需给 placements 或 fixed | `assembly.json`，target、部件和可用的拼合图 |
 | [unfold](../../../scripts/test-spatial-unfold.mjs) | `{"netId":"3-3-a"}`，按题意加 patterns、rollMoves 或 candidateView | `unfold.json`，net、cube、roll |
 
-每次运行用独立输出目录。对各模型可追加清单项，`input` 是批次根目录下的文件名，只用英文字母、数字、下划线或短横线加 `.json`。把需要的 `*.exam.svg`（优先）或 `*.color.svg` 原样复制到 `images/`，可改文件名。批次校验会重放同一 CLI 并比对题干、选项和解析图，裁剪、拼接、重存都会使内容不符。重放只证明图的来源。盲解仍要核对模型条件、视角、遮挡、镜像和所有干扰项。
+每次运行用 `images/` 之外的独立输出目录。对各模型可追加清单项，`input` 是批次根目录下的文件名，只用英文字母、数字、下划线或短横线加 `.json`。**只把需要的 `*.exam.svg` 原样复制到 `images/`**，可改前缀，须保留 `.exam.svg` 后缀。禁止提交 `*.color.svg`，也不得将彩色版改名冒充试卷版。批次校验会重放同一 CLI 并逐字比对题干、选项和解析图，裁剪、拼接、重存都会使内容不符。重放只证明图的来源。盲解仍要核对模型条件、视角、遮挡、镜像和所有干扰项。

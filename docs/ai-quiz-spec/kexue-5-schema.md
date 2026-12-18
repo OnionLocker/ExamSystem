@@ -26,4 +26,5 @@
 - 数组恰好五项。每题固定 `category="科学推理"`、`sub_category="科学推理"`。按数组次序写 `external_id`，从 `<batch_id>-Q001` 到 `<batch_id>-Q005`。题目如写 `source`，须与清单一致。
 - `tags[0]` 用完整粉笔路径，如 `判断推理-科学推理-科学推理-物理`。末尾学科仅限物理、化学、生物、地理，禁用「科技」。按解析后的主标签逐题计数，须与 `subject_mix` 完全一致。可选的 `subject` 须与主标签一致。
 - 每题有非空 `stem`、`question_type="single"`、A–D 四个不同选项、单个大写字母 `answer` 和中文 `explanation`。每题 `stem_images` 至少一张必要的线图，如 `["images/q1.svg"]`。选项或解析中的图不能代替题干图。所有图片用静态 SVG，直接放在 `images/` 下。
+- 全部图片须符合[广东省考真题黑白试卷风格](README.md#黑白试卷硬约束)，只用黑、白、中性灰。约 420 px 宽和黑白打印时，凭线型、线宽、填充图案和文字或符号标记能区分曲线、部件和区域。题干、选项、解析不得依赖颜色提示。
 - 参看[第 4 题的字段结构](examples/sample-fullratio5/questions.json)。Schema 约束生成格式，运行 `node scripts/validate-batch.mjs <批次目录>` 核对日期、题号、实际配比、知识树和图片安全。图文是否一致、题目是否有唯一解由盲解人员复核。

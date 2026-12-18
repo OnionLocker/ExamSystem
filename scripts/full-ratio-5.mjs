@@ -131,15 +131,12 @@ function checkSpatial(dir, runs, images, error) {
     });
     if (result.status !== 0) return error(`spatial-kernel ${command} 失败: ${result.stderr || result.error}`);
     const { svg } = JSON.parse(result.stdout);
-    const views = command === 'section' ? [svg] : Object.values(svg);
-    for (const view of views) {
-      rendered.add(view.exam);
-      rendered.add(view.color);
-    }
+    const views = command === 'section' ? [svg] : Object.values(svg ?? {});
+    for (const view of views) rendered.add(view.exam);
   }
   for (const image of images) {
-    if (!rendered.has(fs.readFileSync(path.join(dir, image), 'utf8'))) {
-      error(`${image} 与 spatial-kernel 输出不符`);
+    if (!image.endsWith('.exam.svg') || !rendered.has(fs.readFileSync(path.join(dir, image), 'utf8'))) {
+      error(`${image} 与 spatial-kernel 输出不符，空间题只接受 *.exam.svg 试卷版原件`);
     }
   }
 }

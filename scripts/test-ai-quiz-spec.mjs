@@ -115,6 +115,59 @@ test('all SVG entry points reject scripts, handlers, external URLs, DTDs and mal
   assert.equal(rep.errors.filter(e => e.msg.includes('SVG 非法')).length, 8);
 });
 
+test('monochrome SVG accepts neutral paints, alpha, inheritance and local pattern references', t => {
+  passes(batch(t, ({ dir }) => {
+    const paints = [
+      '#000', '#fff', '#666', '#AAA8', '#f5f5f5', '#333333cc', 'rgb(128,128,128)',
+      'rgba(40, 40, 40, .6)', 'rgb(50% 50% 50% / 80%)', 'hsl(0,0%,50%)', 'hsla(240deg 0% 25% / .4)',
+      'black', 'white', 'gray', 'grey', 'silver', 'darkgray', 'darkgrey', 'dimgray', 'dimgrey',
+      'lightgray', 'lightgrey', 'gainsboro', 'whitesmoke', 'none', 'transparent', 'currentColor', 'inherit',
+    ];
+    fs.writeFileSync(path.join(dir, 'images/lever.svg'), svg(`
+      <defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse">
+        <path d="M0 4L4 0" stroke="#333"/>
+      </pattern></defs>
+      <rect fill="url(#hatch)" style="stroke-width:2; stroke: #999 !important; color: black"/>
+      <text style="text-shadow: 0 1px 2px rgba(0,0,0,.2)">A</text>
+      ${paints.map(paint => `<circle fill="${paint}"/>`).join('')}
+      <text>red #dc2626</text><!-- fill="blue" -->`));
+  }));
+});
+
+test('monochrome gate reports the file and offending paint across attributes, styles and unused SVGs', t => {
+  const cases = [
+    ['a.svg', 'fill', '#dc2626'], ['b.svg', 'stroke', '#2563eb'], ['c.svg', 'stop-color', '#f00'],
+    ['d.svg', 'color', '#FaA0'], ['sequence.svg', 'flood-color', '#12345600'],
+    ['lever.svg', 'lighting-color', 'rgb(128,127,128)'], ['table.svg', 'fill', 'rgba(0, 0, 255, 0)'],
+    ['hint.svg', 'stroke', 'hsl(210,80%,50%)'], ['unused.svg', 'fill', 'hsla(90 1% 50% / 0)'],
+    ['red.svg', 'fill', 'red'], ['steel.svg', 'stroke', 'steelblue'],
+    ['modern.svg', 'fill', 'rgb(50% 50% 0% / .5)'],
+    ...['hwb', 'lab', 'lch', 'oklab', 'oklch', 'color'].map(fn =>
+      [fn + '.svg', 'fill', fn === 'color' ? 'color(srgb 1 0 0)' : fn + '(50% 0 0)']),
+  ];
+  const files = cases.map(([name, attr, value]) => [name, `<path ${attr}="${value}"/>`, value]);
+  files.push(
+    ['inline.svg', '<path style="stroke:#0284c7"/>', '#0284c7'],
+    ['block.svg', '<style>.a{fill:blue}</style>', 'blue'],
+    ['cascade.svg', '<style><![CDATA[.a { fill: white; /* curve */ STROKE: Orange !important }]]></style>', 'Orange'],
+    ['entity.svg', '<path style="fill: white; stroke:&#35;f00"/>', '#f00'],
+    ['pattern.svg', '<defs><pattern id="hatch"><path fill="green"/></pattern></defs>', 'green'],
+    ['fallback.svg', '<path fill="url(#hatch) yellow"/>', 'yellow'],
+    ['shadow.svg', '<text style="text-shadow:0 0 2px purple">A</text>', 'purple'],
+    ['filter.svg', '<path filter="drop-shadow(0 0 1px teal)"/>', 'teal'],
+    ['gradient.svg', '<g style="background-image:linear-gradient(#fff,#0ff)"/>', '#0ff'],
+  );
+  const dir = batch(t, ({ dir, qs, materials }) => {
+    materials[0].images = ['images/table.svg'];
+    qs[3].explanation_images = ['images/hint.svg'];
+    for (const [name, body] of files) fs.writeFileSync(path.join(dir, 'images', name), svg(body));
+  });
+  const { rep } = validateBatch(dir);
+  for (const [name, , value] of files) {
+    assert.ok(rep.errors.some(e => e.msg.includes('images/' + name) && e.msg.endsWith(value)), `${name}: ${value}`);
+  }
+});
+
 test('SVG size warnings and hard limit, missing file and raster-only science', t => {
   const dir = batch(t, ({ dir }) => {
     fs.writeFileSync(path.join(dir, 'images/lever.svg'), svg(' '.repeat(512001)));
@@ -130,12 +183,15 @@ test('SVG size warnings and hard limit, missing file and raster-only science', t
   }), /须为 .svg/);
 });
 
-function render(dir, command, model) {
+function render(dir, command, model, view) {
   const cli = fileURLToPath(new URL('./spatial-kernel.mjs', import.meta.url));
   const input = command + '.json';
   fs.writeFileSync(path.join(dir, input), JSON.stringify(model));
-  const result = spawnSync(process.execPath, [cli, command, '--input', input, '--out-dir', 'images'], { cwd: dir });
+  const output = path.join(dir, 'render', command);
+  const result = spawnSync(process.execPath, [cli, command, '--input', input, '--out-dir', output], { cwd: dir });
   assert.equal(result.status, 0, result.stderr.toString());
+  const name = view + '.exam.svg';
+  fs.copyFileSync(path.join(output, name), path.join(dir, 'images', name));
   return { command, input };
 }
 
@@ -148,14 +204,18 @@ test('spatial diagram must exactly match the replayed CLI output', t => {
       assembly: { target: [cell], pieces: [{ id: 'A', voxels: [cell] }] },
       unfold: { netId: '3-3-a' },
     };
-    const spatial = Object.entries(models).map(([command, model]) => render(dir, command, model));
+    const views = { project: 'front', section: 'section', assembly: 'target', unfold: 'net' };
+    const spatial = Object.entries(models).map(([command, model]) => render(dir, command, model, views[command]));
     Object.assign(qs[2], {
       tags: ['判断推理-图形推理-空间类'], spatial,
-      stem_images: ['images/section.exam.svg', 'images/front.color.svg', 'images/net.exam.svg', 'images/target.exam.svg'],
+      stem_images: ['images/section.exam.svg', 'images/front.exam.svg', 'images/net.exam.svg', 'images/target.exam.svg'],
       options: qs[1].options,
     });
   });
   passes(dir);
+  fs.copyFileSync(path.join(dir, 'render/project/front.color.svg'), path.join(dir, 'images/front.exam.svg'));
+  fails(dir, /front\.exam\.svg 与 spatial-kernel 输出不符/);
+  fs.copyFileSync(path.join(dir, 'render/project/front.exam.svg'), path.join(dir, 'images/front.exam.svg'));
   fs.appendFileSync(path.join(dir, 'images/section.exam.svg'), '<!-- edit -->');
   fails(dir, /spatial-kernel 输出不符/);
   fails(batch(t, ({ qs }) => { qs[2].tags = ['判断推理-图形推理-空间类']; }), /内核输入/);
@@ -176,13 +236,25 @@ function moduleBatch(t, profile, edit = () => {}) {
     if (figure) {
       const options = [...'ABCD'].map(key => ({ key, text: key }));
       Object.assign(qs[1], { options, stem_images: ['images/net.exam.svg'],
-        spatial: [render(dir, 'unfold', { netId: '3-3-a' })] });
+        spatial: [render(dir, 'unfold', { netId: '3-3-a' }, 'net')] });
       Object.assign(qs[4], { options, stem_images: ['images/section.exam.svg'],
-        spatial: [render(dir, 'section', { solid: { type: 'cube', size: 2 }, plane: { normal: [1, 1, 1] } })] });
+        spatial: [render(dir, 'section', { solid: { type: 'cube', size: 2 }, plane: { normal: [1, 1, 1] } }, 'section')] });
     }
     edit({ m, qs, dir, constraints: m.generation.batch_constraints });
   }, `../${profile}.manifest.json`);
 }
+
+test('rejects .color.svg even if unused or filled with exam bytes, and requires the spatial .exam.svg suffix', t => {
+  fails(batch(t, ({ dir }) => {
+    fs.copyFileSync(path.join(dir, 'images/a.svg'), path.join(dir, 'images/unused.color.svg'));
+  }), /unused\.color\.svg/);
+  for (const name of ['net.color.svg', 'net.svg']) {
+    fails(moduleBatch(t, 'tuxing-5', ({ dir, qs }) => {
+      fs.renameSync(path.join(dir, 'images/net.exam.svg'), path.join(dir, 'images', name));
+      qs[1].stem_images = ['images/' + name];
+    }), /\.exam\.svg/);
+  }
+});
 
 for (const profile of ['tuxing-5', 'kexue-5']) {
   test(`${profile} sample routes to its tab and requires five illustrated questions`, t => {

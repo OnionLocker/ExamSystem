@@ -10,11 +10,20 @@
 
 三种流程做目录校验时都可省略 `generation.style_marker` 和参考包列表。每套单独校验、盲解、决定是否保留。生成器在项目外运行，任何能读写 UTF-8 文件、运行命令的 AI 或人工作者都可使用。本项目不捆绑模型 API、密钥或 SDK。
 
+## 黑白试卷硬约束
+
+所有新出的带图题一律采用**广东省考真题黑白试卷风格**。图形推理、科学推理、资料图表及今后新增题型的题干图、选项图、材料图和解析图都适用。批次校验会检查所有引用的 SVG 以及 `images/` 下未引用的 SVG，不回查已入库题目。
+
+- **只用黑、白和中性灰。** 十六进制 `#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA` 和 `rgb()`、`rgba()` 须满足 R = G = B，如 `#000`、`#fff`、`#333`、`#666`、`#999`、`#ccc`、`#f5f5f5`、`rgb(128,128,128)`。`hsl()`、`hsla()` 的饱和度必须为 `0%`，如 `hsl(210,0%,50%)`。透明度不豁免彩色。
+- 允许的命名色仅有 `black`、`white`、`gray`、`grey`、`silver`、`dimgray`、`dimgrey`、`darkgray`、`darkgrey`、`lightgray`、`lightgrey`、`gainsboro`、`whitesmoke`。另可用 `none`、`transparent`、`currentColor`、`inherit` 和图内引用 `url(#id)`。继承值和被引用的图案、渐变等也须合规。
+- 逐项检查 `fill`、`stroke`、`stop-color`、`flood-color`、`lighting-color`、`color` 属性和内联 `style="..."`。禁止任何彩色（含 `red`、`blue`、`green`、`yellow`、`orange` 等）、`hwb()`、`lab()`、`lch()`、`oklab()`、`oklch()` 和 `color()`。静态 SVG 禁用 `<style>` 块，块内颜色同样受检。`images/` 不得出现 `*.color.svg`，空间题只提交内核的 `*.exam.svg` 原件。
+- **约 420 px 宽显示和黑白打印都要能读。** 用实线、虚线、点线和线宽区分曲线，用白、黑、不同灰阶或 SVG `<pattern>` 斜线阴影、点阵区分区域，用标记、文字或符号标注部件。题干、选项、材料和解析按相同标记指代，如「虚线乙」「斜线区」。不得依赖「红线」「蓝线」「绿色区域」等颜色提示。盲解必须复核这两种条件下的可读性。
+
 ## 从空目录到一套题
 
 1. 按上表选择规范和 JSON Schema。生成时可临时组合为 `{"manifest": …, "questions": […], "materials": […]}`，交付时按[样例](examples/README.md)拆成同名 UTF-8 JSON 文件，无 BOM。使用全新的批次 ID。
 2. 按需读[文字题](modules/text-slots.md)、[图形推理](modules/figure-reasoning.md)和[科学推理](modules/science-reasoning.md)。先选考点、解出唯一答案，再设计干扰项。单模块套题按主标签统计配比，题型顺序可变。
-3. 自绘平面图和科学线图。每道空间题都要写内核输入 JSON，调用 `node scripts/spatial-kernel.mjs`，核对输出数据并复制 SVG 原件。混合卷可只选平面题，tuxing-5 必须能执行内核。
+3. 自绘黑白平面图和科学线图。每道空间题都要写内核输入 JSON，调用 `node scripts/spatial-kernel.mjs`，核对输出数据并只复制所需的 `*.exam.svg` 原件。混合卷可只选平面题，tuxing-5 必须能执行内核。
 4. 在独立目录写 `manifest.json`、`questions.json`、`images/`，按需加 `materials.json` 和空间输入。以下命令从仓库根目录运行，使用项目的 Node 22 环境、已安装的 npm 依赖和 Python 3 标准库。
 
 ```sh
