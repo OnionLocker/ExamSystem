@@ -326,7 +326,25 @@ test('CLI classify 只报告格形或中文错误，断开的草稿不进入折�
   assert.match(error.chineseReason, /不连通/);
 });
 
-test('CLI 文件、stdin、--input - 往返一致，六份 SVG 通过 XML 解析，黑白稿只含黑白', (t) => {
+test('11 种展开图的试卷立方体始终画顶、前、右三面，灰阶按轴分配且图案不镜像', () => {
+  for (const { id } of STANDARD_NETS) {
+    const model = unfoldModel({ netId: id });
+    const { cube, net } = renderUnfoldSvg(model, 'exam');
+    const panels = [...cube.matchAll(/<g transform="matrix\(([^)]+)\)"><path [^>]*fill="(#[0-9a-f]+)"\/><g [^>]+><text [^>]+>([A-F])<\/text>/g)];
+    assert.equal(panels.length, 3);
+    const fills = {};
+    for (const [, matrix, fill, face] of panels) {
+      const [a, b, c, d] = matrix.split(' ').map(Number);
+      assert.ok(a * d - b * c > 0);
+      fills[face] = fill;
+    }
+    const { top, front, right } = model.view;
+    assert.deepEqual(fills, { [top.face]: '#ffffff', [front.face]: '#e8e8e8', [right.face]: '#cccccc' });
+    assert.doesNotMatch(net, /#cccccc|#e8e8e8/);
+  }
+});
+
+test('CLI 文件、stdin、--input - 往返一致，六份 SVG 通过 XML 解析，仅立方体有三阶底色', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'unfold-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const spec = { mode: 'match', netId: first.id, patterns, rollMoves: loop, candidateView: cubeView(sample, 17) };
@@ -346,7 +364,8 @@ test('CLI 文件、stdin、--input - 往返一致，六份 SVG 通过 XML 解析
       assert.equal(xml, expected[name]);
       assert.equal(xml, svg[name][mode]);
       assert.match(xml, /^<svg .*<\/svg>$/);
-      if (mode === 'exam') assert.deepEqual([...new Set(xml.match(/#[\da-f]+/ig))].sort(), ['#000', '#fff']);
+      if (mode === 'exam') assert.deepEqual([...new Set(xml.match(/#[\da-f]+/ig))].sort(),
+        name === 'cube' ? ['#000', '#cccccc', '#e8e8e8', '#fff', '#ffffff'] : ['#000', '#fff']);
       images.push(xml);
     }
   }

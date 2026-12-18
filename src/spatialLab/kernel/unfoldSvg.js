@@ -1,4 +1,6 @@
 import { ROLL_DELTAS } from './unfold.js';
+import { dot } from './plane.js';
+import { examCamera, EXAM_FILL, EXAM_YAW } from './examCamera.js';
 
 // 图案共用 100 × 100 纸面，原点在格心，+y 向下。Canvas 与 SVG 共用同一套路径。
 export const FACE_COLORS = ['#95d2bf', '#efae91', '#f4cc78', '#aac6e3', '#c1b2d9', '#c1d392'];
@@ -36,9 +38,9 @@ function svg(mode, width, height, content) {
     content.join('') + '</g></svg>';
 }
 
-function panel({ pattern, id }, index, matrix, mode, highlight) {
+function panel({ pattern, id }, index, matrix, mode, highlight, cubeSide) {
   const { fill, ink, line, side, thickness } = mode === 'exam'
-    ? { fill: '#fff', ink: '#000', line: '#000', thickness: 2.8 }
+    ? { fill: EXAM_FILL[cubeSide] ?? '#fff', ink: '#000', line: '#000', thickness: 2.8 }
     : faceStyle(id, index, highlight);
   const square = 'M-50 -50H50V50H-50Z';
   const mark = MARKS[pattern.type];
@@ -46,7 +48,7 @@ function panel({ pattern, id }, index, matrix, mode, highlight) {
   const content = mark ? `<path d="${mark}"/>` : `<text y="25" font-size="70">${pattern.value}</text>`;
   return `<g transform="matrix(${matrix.map(number).join(' ')})">` +
     `<path d="${square}" fill="${fill}"/><g fill="${ink}" transform="rotate(${90 * pattern.rotation})">${content}</g>` +
-    `<path d="${square}" stroke="${line}" stroke-width="${thickness}" fill="none"/>` +
+    (cubeSide && mode === 'exam' ? '' : `<path d="${square}" stroke="${line}" stroke-width="${thickness}" fill="none"/>`) +
     (side ? `<path d="${EDGE_PATHS[side]}" stroke="#d54017" stroke-width="8"/>` : '') + '</g>';
 }
 
@@ -68,18 +70,33 @@ export function renderNetSvg({ faces }, mode = 'color', highlight) {
   return svg(mode, width, height, panels);
 }
 
-// 从 (+1,+1,+1) 看向原点，仿射变换的两列分别是 u 与 −v 的投影。
+// cubeView 约定可见面为顶、前、右。相机从右前方看，图案的两列仍为 u 与 −v 的投影。
 const iso = ([x, y, z]) => [(x - z) / Math.SQRT2, (x + z - 2 * y) / Math.sqrt(6)];
 export function renderCubeSvg({ faces }, mode = 'color', highlight) {
-  const w = 100 * Math.SQRT2, h = 400 / Math.sqrt(6);
+  const { eye, project } = mode === 'exam' ? examCamera({ yaw: -EXAM_YAW }) : { eye: [1, 1, 1], project: iso };
+  // 投影包围盒的宽高分别为三条单位边在该方向上长度之和。
+  const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(project);
+  const [w, h] = [0, 1].map((k) => 100 * axes.reduce((s, axis) => s + Math.abs(axis[k]), 0));
   const panels = [];
   faces.forEach((face, i) => {
-    const [x, y, z] = face.normal;
-    if (x + y + z <= 0) return;
-    const [cx, cy] = iso(face.normal);
-    const matrix = [...iso(face.u), ...iso(face.v).map((n) => -n), w / 2 + cx * 50, h / 2 + cy * 50];
-    panels.push(panel(face, i, matrix, mode, highlight));
+    if (dot(face.normal, eye) <= 0) return;
+    const [cx, cy] = project(face.normal);
+    const matrix = [...project(face.u), ...project(face.v).map((n) => -n), w / 2 + cx * 50, h / 2 + cy * 50];
+    const side = 'xyz'[face.normal.findIndex(Boolean)];
+    panels.push(panel(face, i, matrix, mode, highlight, side));
   });
+  if (mode === 'exam') {
+    // 在纸面上统一描九条可见棱，避免面内仿射变换把顶面的线宽压细。
+    const corner = (x, y, z) => {
+      const [a, b] = project([x, y, z]);
+      return `${number(w / 2 + 50 * a)} ${number(h / 2 + 50 * b)}`;
+    };
+    const center = corner(1, 1, 1);
+    const rim = [corner(-1, 1, 1), corner(-1, 1, -1), corner(1, 1, -1),
+      corner(1, -1, -1), corner(1, -1, 1), corner(-1, -1, 1)];
+    const lines = 'M' + rim.join('L') + 'Z' + [0, 2, 4].map((i) => `M${center}L${rim[i]}`).join('');
+    panels.push(`<path d="${lines}" fill="none" stroke="#000" stroke-width="3.2"/>`);
+  }
   return svg(mode, w, h, panels);
 }
 

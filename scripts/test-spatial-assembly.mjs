@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Box3, Ray, Vector2, Vector3 } from 'three';
 import {
   CUBE_ROTATIONS, applyRotation, quarterTurn, normalizePiece, uniqueOrientations,
   validatePlacement, solveAssembly, assembleModel, assemblyBlocks, assemblyViews, renderAssemblySvg, validateModel,
@@ -167,7 +168,8 @@ test('爆炸图使各部件沿质心方向整体平移，不改变摆放或线�
   assert.deepEqual(assembled, assemblyBlocks(model.validation.perPiece));
   assert.notEqual(renderAssemblySvg(target, 'exam'), renderAssemblySvg(assembled, 'exam'));
   assert.match(renderAssemblySvg(assembled), /#ca7051/);
-  assert.deepEqual([...new Set(renderAssemblySvg(exploded, 'exam').match(/#[\da-f]+/ig))].sort(), ['#000', '#fff']);
+  assert.deepEqual([...new Set(renderAssemblySvg(exploded, 'exam').match(/#[\da-f]+/ig))].sort(),
+    ['#000000', '#666666', '#cccccc', '#e8e8e8', '#fff', '#ffffff']);
   assert.throws(() => renderAssemblySvg([{ ...cell(0), color: '"><script/>' }]));
 });
 
@@ -177,6 +179,108 @@ function run(model, ...args) {
   assert.equal(proc.status, 0, proc.stderr);
   return proc.stdout && JSON.parse(proc.stdout);
 }
+
+test('试卷稿用三阶轴向灰度，同部件才有细缝，折边和异部件交界均为粗线', () => {
+  const cube = renderAssemblySvg([cell(0)], 'exam');
+  const shades = (xml) => [...xml.matchAll(/<path [^>]*fill="(#[0-9a-f]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(shades(cube), ['#cccccc', '#ffffff', '#e8e8e8']);
+  assert.doesNotMatch(cube, /#666666/);
+  assert.equal(cube, renderAssemblySvg([cell(0)], 'exam', { yaw: -36, pitch: 26 }));
+  for (const [yaw, pitch, fill] of [[0, 0, '#e8e8e8'], [180, 0, '#e8e8e8'], [-90, 0, '#cccccc'],
+    [90, 0, '#cccccc'], [0, 90, '#ffffff'], [0, -90, '#ffffff']]) {
+    assert.deepEqual(shades(renderAssemblySvg([cell(0)], 'exam', { yaw, pitch })), [fill]);
+  }
+  const joined = renderAssemblySvg(domino, 'exam');
+  assert.equal(shades(joined).length, 5);
+  assert.equal(joined.match(/stroke="#666666" stroke-width="\.02"/g).length, 4);
+  assert.match(joined, /stroke="#000000" stroke-width="\.045"/);
+  const separate = renderAssemblySvg([cell(0), { ...cell(1), partId: 'B' }], 'exam');
+  assert.doesNotMatch(separate, /#666666/);
+  assert.deepEqual(shades(joined), shades(separate));
+});
+
+// 独立用 Three.js 对实体包围盒投射平行射线，和最终 SVG 最后覆盖采样点的面比较。
+// 对整格还核对面心坐标，避免同灰度的远面覆盖近面却通过检查。
+function compareRays(blocks, yaw, pitch) {
+  const svg = renderAssemblySvg(blocks, 'exam', { yaw, pitch });
+  const [x0, y0, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+  const faces = [...svg.matchAll(/<path d="M([^"]+)Z" fill="(#[a-f0-9]+)"/g)].map(([, path, fill]) => {
+    const points = path.split('L').map((p) => new Vector2(...p.split(' ').map(Number)));
+    return { fill, points, center: points[0].clone().lerp(points[2], 0.5) };
+  });
+  const a = yaw * Math.PI / 180;
+  const eye = new Vector3().setFromSphericalCoords(1, (90 - pitch) * Math.PI / 180, a);
+  const right = new Vector3(Math.cos(a), 0, -Math.sin(a));
+  const down = right.clone().cross(eye);
+  const boxes = blocks.map(({ x, y, z }) => new Box3(new Vector3(x, y, z), new Vector3(x + 1, y + 1, z + 1)));
+  const grid = blocks.every(({ x, y, z }) => [x, y, z].every(Number.isInteger));
+  let hits = 0;
+  for (let y = y0 + 0.027; y < y0 + h; y += 0.097) for (let x = x0 + 0.043; x < x0 + w; x += 0.097) {
+    const origin = eye.clone().multiplyScalar(100).addScaledVector(right, x).addScaledVector(down, y);
+    const ray = new Ray(origin, eye.clone().negate());
+    let depth = Infinity, box, point;
+    for (const candidate of boxes) {
+      const hit = ray.intersectBox(candidate, new Vector3());
+      if (hit && origin.distanceTo(hit) < depth) {
+        depth = origin.distanceTo(hit);
+        box = candidate;
+        point = hit;
+      }
+    }
+    const visible = faces.findLast(({ points: [p, q, , s] }) => {
+      const u = q.clone().sub(p), v = s.clone().sub(p), delta = new Vector2(x, y).sub(p);
+      const i = delta.cross(v) / u.cross(v), j = u.cross(delta) / u.cross(v);
+      return i >= 0 && i <= 1 && j >= 0 && j <= 1;
+    });
+    const sample = `yaw=${yaw} pitch=${pitch} (${x}, ${y})`;
+    assert.equal(!!visible, !!box, sample);
+    if (!box) continue;
+    hits++;
+    const center = box.getCenter(new Vector3());
+    const normal = point.sub(center);
+    const side = ['x', 'y', 'z'].find((k) => Math.abs(normal[k]) > 0.5 - 1e-9);
+    assert.equal(visible.fill, { x: '#cccccc', y: '#ffffff', z: '#e8e8e8' }[side], sample);
+    if (grid) {
+      center[side] += normal[side];
+      assert.ok(visible.center.distanceTo(new Vector2(center.dot(right), center.dot(down))) < 1e-6, sample);
+    }
+  }
+  assert.ok(hits > 50);
+}
+
+test('凹形、L 形、悬挑、螺旋、细高及错位爆炸图，逐视角核对遮挡和背面剔除', () => {
+  const shapes = [
+    [cell(0), cell(1), cell(2), cell(0,0,1), cell(2,0,1), cell(0,1,1), cell(2,1,1)],
+    [cell(0), cell(1), cell(2), cell(0,1), cell(0,2)],
+    [cell(0), cell(0,1), cell(0,2), cell(1,2), cell(2,2), cell(2,2,1), cell(2,1,1)],
+    [cell(0), cell(1), cell(1,1), cell(1,1,1), cell(1,2,1), cell(0,2,1), cell(0,3,1), cell(0,3), cell(0,4)],
+    [...Array.from({ length: 9 }, (_, y) => cell(0, y)), cell(1,8), cell(0,0,1)],
+    [cell(0), cell(1.01,-0.7,-0.7)],
+    assemblyViews(assembleModel(ASSEMBLY_PRESETS[0])).exploded,
+  ];
+  for (const [yaw, pitch] of [[-36,26], [12,39], [133,53], [-150,18], [45,-24], [-60,-35],
+    [120,-16], [-119,-52], [0,0], [90,0], [0,90], [0,-90], [-42,90], [77,-90]]) {
+    for (const blocks of shapes) compareRays(blocks.toReversed(), yaw, pitch);
+  }
+});
+
+test('CLI 视角只影响 assembly 试卷图，保留报告、彩色图与文件名，拒绝无效角度', () => {
+  const puzzle = ASSEMBLY_PRESETS[0];
+  const { svg, ...model } = run(puzzle);
+  const { svg: tilted, ...report } = run(puzzle, '--yaw=-140.5', '--pitch=48');
+  assert.deepEqual(report, model);
+  assert.deepEqual(Object.keys(tilted), Object.keys(svg));
+  for (const [name, blocks] of Object.entries(assemblyViews(model))) {
+    assert.equal(tilted[name].color, svg[name].color);
+    assert.notEqual(tilted[name].exam, svg[name].exam);
+    assert.equal(tilted[name].exam, renderAssemblySvg(blocks, 'exam', { yaw: -140.5, pitch: 48 }));
+  }
+  for (const arg of ['--yaw=NaN', '--pitch=91', '--pitch=-91', '--pitch=', '--yaw=Infinity']) {
+    const result = spawnSync(process.execPath, [cli, 'assembly', arg], { input: JSON.stringify(puzzle) });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.length, 0);
+  }
+});
 
 test('CLI 通过标准输入、文件往返，逐份用 XML 解析器检查彩色和线稿', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'assembly-'));

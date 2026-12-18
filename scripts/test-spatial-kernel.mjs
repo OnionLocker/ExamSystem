@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,7 @@ import { OrthographicCamera, Vector3 } from 'three';
 import { VIEWS, projectModel, renderSvg, validateModel } from '../src/spatialLab/kernel/index.js';
 import { edit, initialEditor, PARTS, PRESETS, SIZE } from '../src/spatialLab/editor.js';
 import { fitView, sceneFaces, setView } from '../src/spatialLab/scene.js';
+import { ASSEMBLY_PRESETS } from '../src/spatialLab/assemblyPresets.js';
 
 const cube = (x, y, z, partId = 'A', color = '#bc7346') => ({ x, y, z, partId, color });
 const model = {
@@ -197,4 +198,30 @@ test('CLI 拒绝断开的模型，错误只走 stderr', () => {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /六连通/);
+});
+
+test('四条 CLI 及自选拼合视角的全部试卷图通过正式 SVG 校验', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'spatial-exam-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const inputs = [
+    ['project', model],
+    ['section', { solid: { type: 'cube', size: 2 }, plane: { normal: [1, 1, 1] } }],
+    ['unfold', { netId: '3-3-a', rollMoves: ['up', 'left'] }],
+    ['assembly', ASSEMBLY_PRESETS[0]],
+    ['assembly', ASSEMBLY_PRESETS[2], '--yaw=132', '--pitch=-25'],
+  ];
+  const files = inputs.flatMap(([command, input, ...args], i) => {
+    const out = join(dir, String(i));
+    const proc = spawnSync(process.execPath, [cli, command, '--out-dir', out, ...args],
+      { input: JSON.stringify(input), encoding: 'utf8' });
+    assert.equal(proc.status, 0, proc.stderr);
+    const exam = readdirSync(out).filter((name) => name.endsWith('.exam.svg'));
+    assert.ok(exam.length);
+    return exam.map((name) => join(out, name));
+  });
+  const check = spawnSync('python3', [fileURLToPath(new URL('./validate-svg.py', import.meta.url))],
+    { input: JSON.stringify(files), encoding: 'utf8' });
+  assert.equal(check.status, 0, check.stderr);
+  assert.deepEqual(JSON.parse(check.stdout), {});
+  assert.match(run(['--yaw=15'], model).stderr, /仅适用于 assembly/);
 });

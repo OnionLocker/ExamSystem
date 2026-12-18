@@ -8,7 +8,8 @@ import {
 
 const usage = `node scripts/spatial-kernel.mjs project [--input model.json] [--out-dir output] [--connected]
 node scripts/spatial-kernel.mjs section [--input solid.json] [--out-dir output]
-node scripts/spatial-kernel.mjs assembly [--input puzzle.json] [--out-dir output]
+node scripts/spatial-kernel.mjs assembly [--input puzzle.json] [--out-dir output] [--yaw=-36] [--pitch=26]
+  assembly: yaw 从 +Z 转向 +X，pitch 向上为正（-90 至 90），单位为度。仅影响 exam 图。
 node scripts/spatial-kernel.mjs unfold [--input spec.json] [--out-dir output]
   unfold: {"mode":"classify","cells":[...]} 仅校验并识别格形，不绘图。`;
 
@@ -19,12 +20,21 @@ async function main() {
       input: { type: 'string' },
       'out-dir': { type: 'string' },
       connected: { type: 'boolean' },
+      yaw: { type: 'string' },
+      pitch: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) return console.log(usage);
   const [command] = positionals;
   if (positionals.length !== 1 || !['project', 'section', 'assembly', 'unfold'].includes(command)) throw new Error(usage);
+  const view = {};
+  for (const name of ['yaw', 'pitch']) {
+    if (values[name] === undefined) continue;
+    if (command !== 'assembly') throw new Error(`--${name} 仅适用于 assembly`);
+    if (!values[name].trim()) throw new Error(`--${name} 需要角度`);
+    view[name] = Number(values[name]);
+  }
 
   let input = '';
   if (values.input && values.input !== '-') input = await readFile(values.input, 'utf8');
@@ -63,9 +73,10 @@ async function main() {
     const assembly = command === 'assembly';
     result = assembly ? assembleModel(model) : { model, views: projectModel(model, { connected: values.connected }) };
     const views = assembly ? assemblyViews(result) : result.views;
-    const render = assembly ? renderAssemblySvg : renderSvg;
     for (const [name, grid] of Object.entries(views)) {
-      svg[name] = { color: render(grid, 'color'), exam: render(grid, 'exam') };
+      svg[name] = assembly
+        ? { color: renderAssemblySvg(grid), exam: renderAssemblySvg(grid, 'exam', view) }
+        : { color: renderSvg(grid), exam: renderSvg(grid, 'exam') };
     }
   }
   if (dir) {
