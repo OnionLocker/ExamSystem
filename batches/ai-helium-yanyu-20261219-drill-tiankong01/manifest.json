@@ -1,0 +1,20 @@
+{
+  "batch_id": "ai-helium-yanyu-20261219-drill-tiankong01",
+  "kind": "ai-generated",
+  "module": "言语理解与表达",
+  "source": "广东省考行测-言语理解-逻辑填空专项-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "style_marker": "ai-quiz-spec-yanyu5",
+    "pipeline": "ai-helium-yanyu-10",
+    "generator_model": "gemini-helium-high",
+    "auditor_model": "gemini-helium-high",
+    "batch_constraints": {
+      "question_count": 10,
+      "subtype_mix": {
+        "逻辑填空": 10
+      }
+    }
+  }
+}
