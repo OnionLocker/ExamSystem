@@ -5,13 +5,17 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_PATH = Path("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc")
-if not FONT_PATH.exists():
-    FONT_PATH = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+# Noto 的简体中文在索引 2。文泉驿优先用等宽字形，避免窄屏表格的年份换行。
+FONT_FACES = (
+    (Path("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc"), (2, 0, 1, 3, 4)),
+    (Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"), (2, 0, 1, 3, 4)),
+    (Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"), (1, 0)),
+)
 INK = (0, 0, 0)
 LINE = (0, 0, 0)
 BG = (255, 255, 255)
@@ -29,13 +33,15 @@ TITLE_SIZE = 32
 
 
 def font(size: int) -> ImageFont.FreeTypeFont:
-    last = None
-    for index in (2, 0, 1, 3, 4):
-        try:
-            return ImageFont.truetype(str(FONT_PATH), size, index=index)
-        except OSError as exc:
-            last = exc
-    raise SystemExit(f"CJK font missing: {FONT_PATH} ({last})")
+    for path, indices in FONT_FACES:
+        if not path.is_file():
+            continue
+        for index in indices:
+            try:
+                return ImageFont.truetype(str(path), size, index=index)
+            except OSError:
+                continue
+    raise SystemExit("No usable CJK font: " + ", ".join(str(path) for path, _ in FONT_FACES))
 
 
 def measure(draw: ImageDraw.ImageDraw, text: str, face: ImageFont.FreeTypeFont) -> tuple[int, int]:
@@ -98,74 +104,47 @@ def render_table(
 ) -> None:
     if not headers or any(len(row) != len(headers) for row in rows):
         raise ValueError("表格须有表头，且每行列数一致")
-    face_title, face = font(TITLE_SIZE), font(TEXT_SIZE)
+    # 表格按窄屏的 3 倍绘制，缩到 320px 宽时正文仍有 12px。
+    width, margin, line_h = 960, 12, 44
+    face_title, face = font(44), font(36)
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10), BG))
-    width, margin, pad, line_h = IMAGE_WIDTH, 12, 10, 36
     available = width - 2 * margin
-    data = [[str(c) for c in headers], *[[str(c) for c in row] for row in rows]]
-    columns = list(zip(*data))
-    numeric_widths = [
-        max((measure(probe, c, face)[0] for c in col[1:]
-             if c and all(ch in "0123456789.,%+-−—/ " for ch in c)), default=0)
-        for col in columns
-    ]
-    widths = [max(104, numeric) + 2 * pad for numeric in numeric_widths]
+    body = [[str(c).split("\n") for c in row] for row in rows]
 
-    def layout(panels, widths, image_width, padding):
-        inner_width = image_width - 2 * margin
-        blocks = [(wrap_text(probe, title, face_title, inner_width), face_title, 44),
-                  (wrap_text(probe, unit, face, inner_width), face, line_h)]
-        layouts = []
-        y = margin + sum(len(lines) * height for lines, _, height in blocks)
-        for indices in panels:
-            sizes = [widths[j] for j in indices]
-            extra = inner_width - sum(sizes)
-            sizes = [w + extra // len(sizes) for w in sizes]
-            sizes[-1] += extra % len(sizes)
-            wrapped = [[wrap_text(probe, row[j], face, w - 2 * padding) or [""]
-                        for j, w in zip(indices, sizes)] for row in data]
-            heights = [max(map(len, row)) * line_h + 2 * padding for row in wrapped]
-            layouts.append((y, sizes, wrapped, heights))
-            y += sum(heights) + 20
-        note_lines = wrap_text(probe, note, face, inner_width)
-        return blocks, layouts, y, note_lines, y + len(note_lines) * line_h + margin
+    def cell_width(lines):
+        return max(measure(probe, line, face)[0] for line in lines)
 
-    all_columns = list(range(len(headers)))
-    result = None
-    if sum(widths) <= available:
-        result = layout([all_columns], widths, width, pad)
-    else:
-        # Keep one header row whenever it fits at 12px in the narrow material view.
-        compact_pad = 6
-        max_width = 320 * TEXT_SIZE // 12
-        minimums = [max(52, numeric) + 2 * compact_pad for numeric in numeric_widths]
-        spare = max_width - 2 * margin - sum(minimums)
-        if spare >= 0:
-            preferred = [
-                max(low, min(156 if i == 0 else 104,
-                             max(measure(probe, c, face)[0] for c in col)) + 2 * compact_pad)
-                for i, (col, low) in enumerate(zip(columns, minimums))
-            ]
-            growth = sum(preferred) - sum(minimums)
-            compact_widths = preferred if growth <= spare else [
-                low + (high - low) * spare // growth for low, high in zip(minimums, preferred)
-            ]
-            compact_width = max(width, sum(compact_widths) + 2 * margin)
-            candidate = layout([all_columns], compact_widths, compact_width, compact_pad)
-            if candidate[-1] <= 480 * TEXT_SIZE // 12:
-                width, pad, result = compact_width, compact_pad, candidate
-    if result is None:
-        if any(w > available - (widths[0] if i else 0) for i, w in enumerate(widths)):
-            raise ValueError("表格数值过宽，无法在可读字号下完整展示；请合理换算单位")
-        panels, panel = [], [0]
-        for i in all_columns[1:]:
-            if sum(widths[j] for j in panel) + widths[i] > available:
-                panels.append(panel)
-                panel = [0]
-            panel.append(i)
-        panels.append(panel)
-        result = layout(panels, widths, width, pad)
-    blocks, layouts, y, note_lines, height = result
+    # 先保留整行表头，再尝试把单位、完整指标词组另起一行。数值和年份始终整格量宽。
+    body_widths = [max((cell_width(row[j]) for row in body), default=0) for j in range(len(headers))]
+    unit_break = r"\n|(?<=.)(?=[（(])"
+    for split in (r"\n", unit_break, unit_break + r"|(?<=\w)(?=进出口|总额|同比|环比)"):
+        labels = [re.split(split, str(c)) for c in headers]
+        widths = [max(cell_width(label), w) + 16 for label, w in zip(labels, body_widths)]
+        if sum(widths) <= available:
+            break
+
+    if any(w + (widths[0] if i else 0) > available for i, w in enumerate(widths)):
+        raise ValueError("表头或数据过宽，无法在可读字号下完整展示；请精简表头或换算单位")
+    panels = [[0]]
+    for i in range(1, len(headers)):
+        if sum(widths[j] for j in panels[-1]) + widths[i] > available:
+            panels.append([0])
+        panels[-1].append(i)
+
+    blocks = [(wrap_text(probe, title, face_title, available), face_title, 60),
+              (wrap_text(probe, unit, face, available), face, line_h)]
+    layouts = []
+    y = margin + sum(len(lines) * height for lines, _, height in blocks)
+    for indices in panels:
+        extra, remainder = divmod(available - sum(widths[j] for j in indices), len(indices))
+        sizes = [widths[j] + extra for j in indices]
+        sizes[-1] += remainder
+        cells = [[row[j] for j in indices] for row in [labels, *body]]
+        heights = [max(map(len, row)) * line_h + 12 for row in cells]
+        layouts.append((y, indices, sizes, cells, heights))
+        y += sum(heights) + 16
+    note_lines = wrap_text(probe, note, face, available)
+    height = y + len(note_lines) * line_h + margin
     img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
     top = margin
@@ -173,17 +152,20 @@ def render_table(
         for line in lines:
             draw.text((width / 2, top), line, fill=INK, font=f, anchor="mt")
             top += height
-    for top, sizes, wrapped, heights in layouts:
+    for top, indices, sizes, wrapped, heights in layouts:
         for row_index, (row, height) in enumerate(zip(wrapped, heights)):
             x = margin
-            for col_index, (lines, cell_width) in enumerate(zip(row, sizes)):
-                draw.rectangle((x, top, x + cell_width, top + height), outline=LINE, width=2)
+            for j, lines, size in zip(indices, row, sizes):
+                draw.rectangle((x, top, x + size, top + height), outline=LINE, width=2)
+                # 整列居中，数据在列内保留首列左对齐、数值右对齐。
+                text_x = x + size / 2
+                anchor = "mt" if row_index == 0 else "lt" if j == 0 else "rt"
+                if row_index:
+                    text_x += (-1 if j == 0 else 1) * body_widths[j] / 2
                 for i, line in enumerate(lines):
-                    text_y = top + (height - len(lines) * line_h) / 2 + i * line_h
-                    anchor = "mt" if row_index == 0 else "lt" if col_index == 0 else "rt"
-                    text_x = x + cell_width / 2 if row_index == 0 else x + pad if col_index == 0 else x + cell_width - pad
+                    text_y = top + (height - measure(probe, line, face)[1]) / 2 + (i - (len(lines) - 1) / 2) * line_h
                     draw.text((text_x, text_y), line, fill=INK, font=face, anchor=anchor)
-                x += cell_width
+                x += size
             top += height
     for i, line in enumerate(note_lines):
         draw.text((margin, y + i * line_h), line, fill=INK, font=face, anchor="lt")

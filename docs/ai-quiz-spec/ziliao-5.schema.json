@@ -1,0 +1,122 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "广东省考行测 · 资料分析一篇五题",
+  "description": "按键拆成同名 JSON 文件。目录校验另核日期、跨文件关联、题序、选项、图件和答案分布。",
+  "type": "object",
+  "required": ["manifest", "materials", "questions"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["batch_id", "profile", "kind", "module", "source", "region", "year", "generation"],
+      "properties": {
+        "batch_id": {"type": "string", "maxLength": 80, "pattern": "^ai-ziliao5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"},
+        "profile": {"const": "ziliao-5"},
+        "kind": {"const": "ai-generated"},
+        "module": {"const": "资料分析"},
+        "source": {"type": "string", "pattern": "^广东省考行测-资料分析-[0-9]{8}$"},
+        "region": {"const": "广东-模拟"},
+        "year": {"type": "integer", "minimum": 1990, "maximum": 2100},
+        "generation": {
+          "type": "object",
+          "required": ["pipeline", "batch_constraints"],
+          "properties": {
+            "pipeline": {"const": "ai-quiz-spec-ziliao5"},
+            "batch_constraints": {
+              "type": "object",
+              "required": ["question_count", "material_count"],
+              "properties": {
+                "question_count": {"const": 5},
+                "material_count": {"const": 1}
+              }
+            }
+          }
+        }
+      }
+    },
+    "materials": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/definitions/material"}},
+    "questions": {
+      "type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true,
+      "items": {"$ref": "#/definitions/question"},
+      "contains": {"properties": {"sub_category": {"const": "综合分析"}}}
+    }
+  },
+  "definitions": {
+    "materialId": {"type": "string", "pattern": "^ai-ziliao5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-M001$"},
+    "images": {
+      "type": "array", "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^images/(?!.*\\.\\.)[^/\\\\?#%\\s]+\\.png$"}
+    },
+    "material": {
+      "type": "object",
+      "required": ["external_id", "reading_profile"],
+      "properties": {
+        "external_id": {"$ref": "#/definitions/materialId"},
+        "reading_profile": {"enum": ["text", "table_only", "chart", "mixed"]},
+        "content": {"type": "string"},
+        "images": {"$ref": "#/definitions/images"},
+        "source": {"$ref": "#/properties/manifest/properties/source"},
+        "region": {"$ref": "#/properties/manifest/properties/region"},
+        "year": {"$ref": "#/properties/manifest/properties/year"}
+      },
+      "if": {"properties": {"reading_profile": {"const": "text"}}},
+      "then": {"required": ["content"], "properties": {"content": {"pattern": "\\S"}, "images": {"maxItems": 0}}},
+      "else": {"required": ["images"], "properties": {"images": {"minItems": 1}}}
+    },
+    "option": {
+      "type": "object",
+      "required": ["key"],
+      "properties": {
+        "key": {"enum": ["A", "B", "C", "D"]},
+        "text": {"type": "string"},
+        "images": {"$ref": "#/definitions/images"}
+      },
+      "anyOf": [
+        {"required": ["text"], "properties": {"text": {"pattern": "\\S"}}},
+        {"required": ["images"], "properties": {"images": {"minItems": 1}}}
+      ]
+    },
+    "question": {
+      "type": "object",
+      "required": ["external_id", "material_id", "category", "sub_category", "question_type", "tags", "stem", "options", "answer", "explanation"],
+      "properties": {
+        "external_id": {"type": "string", "pattern": "^ai-ziliao5-[0-9]{8}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*-Q00[1-5]$"},
+        "material_id": {"$ref": "#/definitions/materialId"},
+        "source": {"$ref": "#/properties/manifest/properties/source"},
+        "region": {"$ref": "#/properties/manifest/properties/region"},
+        "year": {"$ref": "#/properties/manifest/properties/year"},
+        "category": {"const": "资料分析"},
+        "sub_category": {"enum": ["简单计算与查找", "倍数", "基期量", "增长率", "增长量", "比重", "平均数", "综合分析", "基础知识", "ABRX类", "比重类", "平均类", "盐水类", "比较类", "特殊考点"]},
+        "question_type": {"const": "single"},
+        "tags": {
+          "type": "array", "minItems": 1,
+          "items": {"type": "string", "pattern": "^资料分析-(基础知识-统计术语与常考概念|ABRX类-(基期量计算与比较|增长率计算模型|增长量计算与现期推算)|比重类-(现期、基期与隔级比重|比重趋势、比重差与比值差)|平均类-一般平均值与年均增速/增量|盐水类-十字交叉法与混合增长率|比较类-双线法与增量比较|特殊考点-拉动增长、贡献率与容斥|综合分析-综合分析题)(-@\\S+)?$"}
+        },
+        "stem": {"type": "string", "pattern": "[一-鿿]"},
+        "stem_images": {"$ref": "#/definitions/images"},
+        "explanation_images": {"$ref": "#/definitions/images"},
+        "spatial": false,
+        "options": {
+          "type": "array", "minItems": 4, "maxItems": 4, "uniqueItems": true,
+          "items": {"$ref": "#/definitions/option"},
+          "allOf": [
+            {"items": [
+              {"properties": {"key": {"const": "A"}}},
+              {"properties": {"key": {"const": "B"}}},
+              {"properties": {"key": {"const": "C"}}},
+              {"properties": {"key": {"const": "D"}}}
+            ]}
+          ]
+        },
+        "answer": {"enum": ["A", "B", "C", "D"]},
+        "correct_answer": false,
+        "explanation": {"type": "string", "pattern": "[一-鿿]"},
+        "difficulty": {"type": "integer", "minimum": 1, "maximum": 5}
+      },
+      "if": {"properties": {"sub_category": {"const": "综合分析"}}},
+      "then": {"properties": {
+        "tags": {"items": [{"pattern": "^资料分析-综合分析-综合分析题(-@\\S+)?$"}]},
+        "options": {"items": {"required": ["text"], "properties": {"text": {"pattern": "[一-鿿]"}}}}
+      }}
+    }
+  }
+}

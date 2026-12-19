@@ -10,6 +10,7 @@ import { validateLogicStyle } from './luoji-5.mjs';
 import { validateSequenceReference } from './shutui-5.mjs';
 import { validateMathQuestion, validateMathReference } from './shuliang-5.mjs';
 import { validateYanyu5Batch, validateYanyu5Question, validateYanyu5Reference } from './yanyu-5.mjs';
+import { validateZiliao5Batch, validateZiliao5Question, validateZiliao5Reference } from './ziliao-5.mjs';
 import { validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
 import { FENBI_MODULES } from '../src/knowledge/fenbiTree.js';
@@ -642,7 +643,7 @@ function testTextImport(t, profile, fill) {
   fails(dir, /stem 必须/);
   const file = path.join(dir, 'questions.json');
   const questions = JSON.parse(fs.readFileSync(file));
-  fill(questions);
+  fill(questions, dir);
   fs.writeFileSync(file, JSON.stringify(questions));
   assert.equal(run('module-5.mjs', 'scaffold', dir).status, 1);
   const check = run('validate-batch.mjs', dir);
@@ -1890,3 +1891,526 @@ db.close()
     assert.deepEqual(rejected, []);
   });
 }
+
+// 结构测试用数据，全部目录和导入库都在 tmpdir 下。
+const ziliaoManifest = read('../ziliao-5.manifest.json');
+const ziliaoId = ziliaoManifest.batch_id + '-M001';
+const ziliaoMaterial = {
+  external_id: ziliaoId, reading_profile: 'text',
+  content: [
+    '2025年末，G市纳入统计的公共文化场馆120个，比上年末增长20%。全年各场馆接待到馆群众240万人次，其中参加公益培训的有60万人次。参加培训的人次计入所在场馆的接待人次，同一次到馆参加多项培训只计一次。',
+    '按场馆所在区域分，中心城区有场馆70个，全年接待群众150万人次。其余场馆分布在近郊和远郊，接待群众分别为55万人次和35万人次。2024年全市公共文化场馆共接待群众210万人次，其中中心城区接待群众140万人次。',
+    '从开放时段看，2025年全市共有80个场馆提供夜间服务，比上年增加20个。全年夜间接待群众48万人次，较上年增加8万人次。夜间到馆服务包括阅览、自习和展览等，接待人次已计入全年接待总量。',
+    '2025年，全市公共文化场馆组织流动服务活动800场，服务群众16万人次。流动服务在场馆外开展，相关人次单独统计。',
+  ].join('\n\n'),
+};
+const ziliaoFaces = [
+  ['基期量', 'ABRX类-基期量计算与比较', '2024年末，G市公共文化场馆有（ ）个。',
+    ['80', '96', '100', '120'], 'C', '上年末场馆数为120÷1.2＝100个。'],
+  ['增长率', 'ABRX类-增长率计算模型', '2025年，G市公共文化场馆夜间接待人次同比增长（ ）。',
+    ['20%', '25%', '30%', '40%'], 'A', '上年为40万人次，增速为8÷40＝20%。'],
+  ['比重', '比重类-现期、基期与隔级比重', '2025年，G市公益培训人次占到馆人次的（ ）。',
+    ['15%', '20%', '25%', '30%'], 'C', '公益培训占比为60÷240＝25%。'],
+  ['平均数', '平均类-一般平均值与年均增速/增量', '2025年，G市平均每场流动服务活动服务群众（ ）人次。',
+    ['100', '200', '300', '400'], 'B', '每场平均服务160000÷800＝200人次。'],
+  ['综合分析', '综合分析-综合分析题', '根据资料，下列说法正确的是（ ）。',
+    ['2025年近郊接待人次超过中心城区一半', '2024年提供夜间服务的场馆不足50个',
+      '2025年远郊接待人次占全市的两成以上', '2025年中心城区接待人次占比较上年下降'],
+    'D', 'A项，55小于150的一半。B项，上年为80－20＝60个。C项，35不足240的两成。D项，150÷240低于140÷210，占比下降。'],
+];
+function ziliaoItem([sub_category, tag, stem, values, answer, explanation], i) {
+  return {
+    external_id: ziliaoManifest.batch_id + '-Q00' + (i + 1), material_id: ziliaoId,
+    category: '资料分析', question_type: 'single', sub_category, tags: ['资料分析-' + tag],
+    stem, options: numericOptions(values), answer, explanation,
+  };
+}
+
+function ziliaoBatch(t, edit = () => {}) {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'ziliao-5-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const m = structuredClone(ziliaoManifest);
+  const qs = ziliaoFaces.map(ziliaoItem);
+  const materials = [structuredClone(ziliaoMaterial)];
+  edit({ dir, m, qs, materials, mat: materials[0], constraints: m.generation.batch_constraints });
+  for (const [key, obj] of Object.entries({ manifest: m, questions: qs, materials })) {
+    fs.writeFileSync(path.join(dir, key + '.json'), JSON.stringify(obj));
+  }
+  return dir;
+}
+
+test('ziliao-5 validates the new profile, source, date, counts and strict pipeline only', t => {
+  assert.deepEqual(passes(ziliaoBatch(t)).warnings, []);
+  for (const [edit, expected] of [
+    [({ m }) => { delete m.profile; }, /profile/],
+    [({ m }) => { m.profile = 'yanyu-5'; }, /profile/],
+    [({ m }) => { m.generation.pipeline += '-other'; m.generation.style_marker = 'ok'; }, /pipeline/],
+    [({ m }) => { m.batch_id = 'ai-ziliao5-20260230-x'; }, /日期须有效/],
+    [({ m }) => { m.module = '判断推理'; }, /module/],
+    [({ m }) => { m.year++; }, /year/],
+    [({ m }) => { m.kind = 'manual'; }, /kind/],
+    [({ m }) => { m.source += '-other'; }, /source/],
+    [({ m }) => { m.region = '广东-省直'; }, /region/],
+    [({ constraints }) => { constraints.question_count = '5'; }, /question_count/],
+    [({ constraints }) => { delete constraints.material_count; }, /material_count/],
+    [({ constraints }) => { constraints.material_count = 2; }, /material_count/],
+    [({ qs }) => { qs.pop(); }, /恰好 5/],
+    [({ qs }) => { qs.reverse(); }, /题序/],
+    [({ qs }) => { qs[3].category = '常识判断'; }, /category/],
+  ]) fails(ziliaoBatch(t, edit), expected);
+});
+
+test('ziliao-5 materials and questions can inherit or repeat the same manifest metadata', () => {
+  const schema = read('../../ziliao-5.schema.json');
+  const input = { manifest: ziliaoManifest, questions: ziliaoFaces.map(ziliaoItem), materials: [{ ...ziliaoMaterial }] };
+  for (const [kind, item] of [['material', input.materials[0]], ['question', input.questions[0]]]) {
+    const { required, properties } = schema.definitions[kind];
+    for (const key of ['source', 'region', 'year']) {
+      assert.ok(!required.includes(key));
+      assert.equal(properties[key].$ref, '#/properties/manifest/properties/' + key);
+      item[key] = key === 'year' ? 1999 : '其他';
+      assert.match(validateZiliao5Batch(input).errors.join(), new RegExp(key + ' 与批次不符'));
+      item[key] = ziliaoManifest[key];
+    }
+  }
+  assert.deepEqual(validateZiliao5Batch(input).errors, []);
+});
+
+test('ziliao-5 session keeps material groups and unlinked ziliao batches in order, but shuffles ordinary drills', async t => {
+  const { createServer } = await import('vite');
+  const vite = await createServer({
+    configFile: false, server: { middlewareMode: true, watch: null }, logLevel: 'silent',
+    plugins: [{ name: 'test-session-order', transform(code, id) {
+      if (id.endsWith('/src/aiPractice/AIQuizSession.jsx')) return code + '\nexport { orderSessionItems };';
+    } }],
+  });
+  t.after(() => vite.close());
+  const { orderSessionItems } = await vite.ssrLoadModule('/src/aiPractice/AIQuizSession.jsx');
+  const drill = [1, 2, 3, 4, 5].map(id => ({ id, tags: ['资料分析-综合分析-综合分析题'] }));
+  const grouped = drill.map(q => ({ ...q, material_id: q.id <= 3 ? 1 : 2 }));
+  const random = t.mock.method(Math, 'random', () => 0);
+  assert.deepEqual(orderSessionItems(grouped.toReversed(), 'ordinary'), grouped);
+  assert.deepEqual(orderSessionItems(drill, ziliaoManifest.batch_id), drill);
+  assert.deepEqual(orderSessionItems(drill, 'daily-20261218-ziliao'), drill);
+  const mixed = drill.map(q => ({ ...q, tags: ['题型-' + q.id] }));
+  assert.deepEqual(orderSessionItems(mixed, 'ordinary'), mixed);
+  assert.equal(random.mock.callCount(), 0);
+  assert.deepEqual(orderSessionItems(drill, 'ordinary').map(q => q.id), [2, 3, 4, 5, 1]);
+});
+
+test('ziliao-5 renderer tries Noto before WenQuanYi even when the installed Noto faces cannot load', () => {
+  const result = spawnSync('python3', ['-B', '-c', `
+import runpy, sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+sys.modules['PIL'] = Mock()
+renderer = runpy.run_path(sys.argv[1])
+tried = []
+def load(path, size, index):
+    if path not in tried:
+        tried.append(path)
+    if 'noto' in path:
+        raise OSError('unavailable')
+    return index
+with patch.object(Path, 'is_file', return_value=True), patch.object(renderer['ImageFont'], 'truetype', load):
+    assert renderer['font'](26) == 1
+assert tried == ['/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc',
+                 '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+                 '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'], tried
+`, fileURLToPath(new URL('./render_ziliao_figure.py', import.meta.url))], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('ziliao-5 requires exactly one nonempty material and every question must link to its external_id', t => {
+  const dir = ziliaoBatch(t);
+  fs.unlinkSync(path.join(dir, 'materials.json'));
+  fails(dir, /恰好 1 篇/);
+  for (const [edit, expected] of [
+    [({ materials }) => materials.pop(), /恰好 1 篇/],
+    [({ materials, mat }) => materials.push({ ...mat, external_id: 'other' }), /恰好 1 篇/],
+    [({ materials, mat }) => materials.push(mat), /external_id 重复/],
+    [({ mat }) => { mat.external_id = ' '; }, /材料 external_id/],
+    [({ mat }) => { mat.content = '  \n　'; }, /非空 content/],
+    [({ mat }) => { mat.content = 42; }, /非空 content/],
+    [({ mat }) => { mat.source = 'other'; }, /source/],
+    [({ mat }) => { mat.reading_profile = 'other'; }, /reading_profile/],
+    [({ mat }) => { mat.content += '\n行业 | 户数\n--- | ---\n甲 | 1'; }, /Markdown/],
+    [({ mat }) => { mat.content += '![图](table.png)'; }, /Markdown/],
+    [({ mat }) => { mat.content = '文'.repeat(319); }, /320–800/],
+    [({ mat }) => { mat.content = '文'.repeat(801); }, /320–800/],
+    [({ qs }) => { delete qs[0].material_id; }, /material_id/],
+    [({ qs }) => { qs[1].material_id = ''; }, /material_id/],
+    [({ qs }) => { qs[2].material_id = 1; }, /material_id/],
+    [({ qs }) => { qs[4].material_id = 'missing'; }, /material_id/],
+  ]) fails(ziliaoBatch(t, edit), expected);
+  for (const length of [320, 800]) passes(ziliaoBatch(t, ({ mat }) => { mat.content = '文'.repeat(length) + '\n '; }));
+  fails(batch(t, ({ materials }) => { materials[0].content = ''; materials[0].images = ['images/lever.svg']; }), /content/);
+});
+
+// 四张不同灰度的 1×1 PNG，检查同图改名冒充不同选项。
+const pngChoices = [
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGMIAAAAUgBR9yHZtwAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAAAAogCh3I2xzAAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==',
+].map(image => Buffer.from(image, 'base64'));
+const pngFixture = pngChoices[0];
+function tableFixture({ dir, mat }) {
+  fs.mkdirSync(path.join(dir, 'images'));
+  fs.writeFileSync(path.join(dir, 'images', 'table.png'), pngFixture);
+  delete mat.content;
+  Object.assign(mat, { reading_profile: 'table_only', images: ['images/table.png'] });
+}
+
+test('ziliao-5 accepts image-only and illustrated materials, enforcing profile bounds and local PNGs', t => {
+  const table = edit => ziliaoBatch(t, data => { tableFixture(data); edit(data); });
+  for (const [profile, max] of [['table_only', 60], ['chart', 300], ['mixed', 500]]) {
+    const set = n => table(({ mat }) => { mat.reading_profile = profile; mat.content = '文'.repeat(n); });
+    passes(set(max));
+    fails(set(max + 1), /正文去空白/);
+    fails(ziliaoBatch(t, ({ mat }) => { mat.reading_profile = profile; mat.content = '说明'; }), /材料 PNG/);
+  }
+  passes(ziliaoBatch(t, tableFixture));
+  for (const bad of ['images/missing.png', 'images/table.svg', 'images/sub/table.png', 'images/../table.png',
+    '/tmp/table.png', 'https://example.com/table.png', 'images/table.png?query', 1]) {
+    fails(table(({ mat }) => mat.images.push(bad)), /PNG|路径/);
+  }
+  fails(table(({ mat }) => { mat.images = 'images/table.png'; }), /数组/);
+  fails(table(({ dir }) => fs.writeFileSync(path.join(dir, 'images/table.png'), 'fake')), /文件头/);
+  fails(table(({ dir, mat }) => {
+    fs.writeFileSync(path.join(dir, 'other.png'), pngFixture);
+    fs.symlinkSync('../other.png', path.join(dir, 'images/link.png'));
+    mat.images = ['images/link.png'];
+  }), /链接/);
+  fails(table(({ dir }) => {
+    fs.renameSync(path.join(dir, 'images'), path.join(dir, 'actual'));
+    fs.symlinkSync('actual', path.join(dir, 'images'));
+  }), /链接/);
+  fails(table(({ qs }) => { qs[1].explanation_images = ['images/not-here.png']; }), /PNG/);
+  fails(table(({ qs }) => { qs[2].stem_images = ['images/table.jpg']; }), /PNG/);
+});
+
+test('ziliao-5 accepts four illustrated choices and rejects duplicated, missing and mixed choices', t => {
+  const illustrated = edit => ziliaoBatch(t, data => {
+    tableFixture(data);
+    const q = data.qs[0];
+    q.options = [...'ABCD'].map((key, i) => {
+      const rel = 'images/' + key + '.png';
+      fs.writeFileSync(path.join(data.dir, rel), pngChoices[i]);
+      return { key, images: [rel] };
+    });
+    edit(q.options, data.dir);
+  });
+  passes(illustrated(() => {}));
+  fails(illustrated((opts, dir) => fs.writeFileSync(path.join(dir, opts[1].images[0]), pngChoices[0])), /图片内容重复/);
+  fails(illustrated(opts => { opts[0].images = opts[1].images; }), /重复/);
+  fails(illustrated(opts => { opts[1].images = ['images/absent.png']; }), /缺失/);
+  fails(illustrated(opts => { opts[3] = { key: 'D', text: '甲' }; }), /四项统一用图/);
+});
+
+test('ziliao-5 pairs subcategories with canonical tags and rejects bad single-choice structure', t => {
+  passes(ziliaoBatch(t, ({ qs }) => { qs[0].tags[0] += '-@同比'; qs[1].sub_category = 'ABRX类'; }));
+  const q = ziliaoItem(ziliaoFaces[0], 0);
+  const check = patch => validateZiliao5Question({ ...q, ...patch }).errors.join();
+  for (const [patch, pattern] of [
+    [{ tags: [] }, /三级标签/], [{ tags: ['资料分析-综合分析-综合判断'] }, /三级标签/],
+    [{ tags: ['资料分析-速算技巧-加法与减法'] }, /三级标签/],
+    [{ tags: [...q.tags, '资料分析-增长率-同比增长率'] }, /三级标签/],
+    [{ sub_category: '平均数' }, /sub_category/], [{ sub_category: null }, /sub_category/],
+    [{ question_type: 'multi' }, /single/], [{ stem: ' ' }, /中文题干/],
+    [{ answer: 'E' }, /单个字母/], [{ answer: 'BC' }, /单个字母/],
+    [{ correct_answer: 'A' }, /correct_answer/], [{ explanation: ' ' }, /explanation/],
+    [{ explanation: '答案为C。' }, /explanation/], [{ difficulty: 2.5 }, /difficulty/],
+    [{ options: q.options.toReversed() }, /四个非空/], [{ options: q.options.slice(1) }, /四个非空/],
+    [{ options: numericOptions(['1', '2', '３', '3。']) }, /重复/],
+    [{ options: numericOptions(['1', '2', '3', '　']) }, /四个非空/],
+    [{ options: [null, ...q.options.slice(1)] }, /四个非空/],
+  ]) assert.match(check(patch), pattern);
+});
+
+test('ziliao-5 requires one movable, genuinely four-statement deduction with per-letter evidence', t => {
+  passes(ziliaoBatch(t, ({ qs }) => {
+    qs.unshift(qs.pop());
+    qs.forEach((q, i) => { q.external_id = ziliaoManifest.batch_id + '-Q00' + (i + 1); });
+    qs[0].tags[0] += '-@选正';
+  }));
+  fails(ziliaoBatch(t, ({ qs }) => { qs[4] = ziliaoItem(ziliaoFaces[1], 4); }), /至少 1 道综合/);
+  fails(ziliaoBatch(t, ({ qs }) => { qs[0] = ziliaoItem(ziliaoFaces[4], 0); }), /题干和四项重复/);
+  const q = ziliaoItem(ziliaoFaces[4], 4);
+  const check = patch => validateZiliao5Question({ ...q, ...patch }).errors.join();
+  assert.equal(check({ stem: '根据材料，以下说法有误的是（ ）。' }), '');
+  assert.match(check({ stem: '服务总量为（ ）人次。' }), /正误/);
+  assert.match(check({ stem: '以下说法最准确的是（ ）。' }), /最准确/);
+  assert.match(check({ tags: ['资料分析-比较类-双线法与增量比较'], sub_category: '比较类' }), /综合判断/);
+  assert.match(check({ explanation: 'A项对，B项错，C项错，D项错。' }), /逐项/);
+  assert.match(check({ explanation: q.explanation.split('D项')[0] }), /逐项/);
+  for (const choice of ['甲', '1', '25%', '增长5%', '不到60%', '以上都正确', '陈述一', '①②③',
+    '仅有①和②符合题意', '说法一符合题意', '增长了约10个百分点', '提升了不到1个百分点', '减少了100亿元',
+    '不高于10万元', '在30万亿元以上', '东部地区＞西部地区＞中部地区', '甲地区<乙地区<丙地区']) {
+    assert.match(check({ options: [{ key: 'A', text: choice }, ...q.options.slice(1)] }), /独立陈述/);
+  }
+  assert.match(check({ options: [{ key: 'A', text: q.options[1].text + '。' }, ...q.options.slice(1)] }), /重复/);
+});
+
+test('ziliao-5 accepts qualitative deductions, comparisons and milestones without a verb list', () => {
+  const q = ziliaoItem(ziliaoFaces[4], 4);
+  const options = numericOptions(['注重产教融合、校企合作', '清洁能源装机容量不到总量的一半',
+    '广东新出生人口超百万', '铁路客运量与周转量的变化趋势基本一致']);
+  assert.deepEqual(validateZiliao5Question({ ...q, options }).errors, []);
+  options[0].text = '我国充电设施总量首次突破两千万个';
+  options[1].images = ['images/fraction.png'];
+  assert.deepEqual(validateZiliao5Question({ ...q, options }).errors, []);
+  options[1].text = options[0].text;
+  assert.match(validateZiliao5Question({ ...q, options }).errors.join(), /重复/);
+});
+
+test('ziliao-5 answer spread is checked across five linked questions', t => {
+  const set = letters => ziliaoBatch(t, ({ qs }) => qs.forEach((q, i) => { q.answer = letters[i]; }));
+  passes(set('BACBB'));
+  passes(set('DCBCB'));
+  fails(set('BCBCC'), /A 或 D/);
+  fails(set('ADADA'), /3 个不同/);
+  const input = { manifest: ziliaoManifest, questions: ziliaoFaces.map(ziliaoItem), materials: [ziliaoMaterial] };
+  assert.deepEqual(validateZiliao5Batch(input).errors, []);
+  assert.match(validateZiliao5Batch({ ...input, manifest: { ...ziliaoManifest, profile: 'other' } }).errors.join(), /profile/);
+  assert.match(validateZiliao5Batch({ ...input, manifest: {} }).errors.join(), /pipeline/);
+  assert.match(validateZiliao5Batch({ ...input, materials: [] }).errors.join(), /恰好 1 篇/);
+});
+
+function checkZiliaoNumbers(values, stem = ziliaoFaces[2][2]) {
+  const q = ziliaoItem(ziliaoFaces[2], 2);
+  return validateZiliao5Question({ ...q, stem, options: numericOptions(values) }).errors.join();
+}
+
+test('ziliao-5 keeps numeric, interval, change, year and text formats separate', () => {
+  const check = checkZiliaoNumbers;
+  for (const values of [
+    ['10%', '15%', '20%', '25%'], ['8.0', '7.5', '7.0', '6.5'], ['-5%', '-2%', '0%', '2%'],
+    ['不到60%', '在60%-70%之间', '在70%-80%之间', '超过80%'],
+    ['超过900亿元', '在850亿元到900亿元之间', '在800亿元到850亿元之间', '不到800亿元'],
+    ['减少了约10个百分点', '增加了约10个百分点', '减少了约1个百分点', '增加了约1个百分点'],
+    ['上升了不到1个百分点', '上升了1个百分点以上', '下降了不到1个百分点', '下降了1个百分点以上'],
+    ['甲>丁>丙', '丙>甲>丁', '丁>甲>丙', '丙>丁>甲'], ['甲市', '乙市', '丙市', '丁市'],
+  ]) assert.equal(check(values), '', values.join('/'));
+  for (const [values, pattern] of [
+    [['10%', '20%', '30', '40%'], /单位/],
+    [['1亿元', '2万元', '3亿元', '4亿元'], /单位/],
+    [['1个百分点', '2个百分点', '3%', '4个百分点'], /单位/],
+    [['1.2', '2.00', '3.1', '4.2'], /小数位/],
+    [['8', '10', '9', '12'], /升序/],
+    [['1,000万元', '2,500万元', '3,000元', '4,100万元'], /单位/],
+    [['8', '9', '9.0', '12'], /重复/],
+    [['不足5%', '5%到10%', '9%到15%', '超过15%'], /交叠/],
+    [['不到10%', '10%-20%', '20%-30亿元', '超过30%'], /单位/],
+    [['增加2个百分点', '减少2个百分点', '增加5个百分点', '减少4个百分点'], /成对/],
+    [['A.甲', '乙', '丙', '丁'], /标注字母/],
+  ]) assert.match(check(values), pattern, values.join('/'));
+  assert.match(check(['1万元', '2万元', '3万元', '4万元'], '收入为（ ）万元。'), /已有单位/);
+});
+
+test('ziliao-5 orders one-direction changes and requires two distinct matching magnitudes for mixed directions', () => {
+  const check = checkZiliaoNumbers;
+  for (const values of [
+    ['增长了10%', '增长了15%', '增长了20%', '增长了25%'],
+    ['减少了100亿元', '减少了200亿元', '减少了300亿元', '减少了400亿元'],
+    ['降低5%', '下降4%', '减少3%', '下降2%'],
+    ['增长10%', '上升20%', '下降20%', '减少10%'],
+    ['增加不到1个百分点', '提高1个百分点以上', '减少1个百分点及以上', '下降低于1个百分点'],
+  ]) assert.equal(check(values), '', values.join('/'));
+  assert.match(check(['增长10%', '增长20%', '增长15%', '增长25%']), /升序/);
+  assert.match(check(['减少100亿元', '减少200万元', '减少300亿元', '减少400亿元']), /单位/);
+  assert.match(check(['增长10%', '提高10%', '下降10%', '降低10%']), /成对/);
+  assert.match(check(['增加1%', '上升2%', '减少1%', '降低1%']), /成对/);
+  assert.match(check(['增加1%', '上升2%', '增长3%', '降低1%']), /成对/);
+});
+
+test('ziliao-5 parses Chinese open bounds without losing unit and overlap checks', () => {
+  for (const [low, high] of [
+    ['在10%以下', '在30%以上'], ['10%及以下', '30%及以上'], ['10%以内', '超30%'],
+    ['不高于10%', '高于30%'], ['不多于10%', '多于30%'],
+  ]) {
+    const values = [low, '在10%到20%之间', '20%—30%', high];
+    assert.equal(checkZiliaoNumbers(values), '', values.join('/'));
+    assert.equal(checkZiliaoNumbers(values.toReversed()), '', values.join('/'));
+    assert.match(checkZiliaoNumbers([low, '9%到20%', '20%到30%', high]), /交叠/);
+  }
+  assert.match(checkZiliaoNumbers(['10%以内', '10%到20%', '20%到30%', '超30亿元']), /单位/);
+});
+
+test('ziliao-5 distinguishes calendar periods from exclusive numeric bands', () => {
+  for (const values of [
+    ['2018—2020年', '2019—2021年', '2020—2022年', '2021—2023年'],
+    ['2018年到2020年', '2019年至2021年', '2020年—2022年', '2021年~2023年'],
+    ['12月', '1月', '2月', '3月'], ['10月', '11月', '12月', '1月'],
+  ]) {
+    assert.equal(checkZiliaoNumbers(values), '', values.join('/'));
+    assert.equal(checkZiliaoNumbers(values.toReversed()), '', values.join('/'));
+  }
+  assert.match(checkZiliaoNumbers(['2020—2018年', '2019—2021年', '2020—2022年', '2021—2023年']), /上下界/);
+  assert.match(checkZiliaoNumbers(['1月', '3月', '2月', '4月']), /升序/);
+  assert.match(checkZiliaoNumbers(['1—3年', '2—4年', '3—5年', '4—6年']), /交叠/);
+});
+
+test('ziliao-5 recognizes area and volume units and rejects units repeated after the blank', () => {
+  const numbers = ['1', '2', '3', '4'];
+  for (const unit of ['m²', 'm³', 'km²', '万亿元', '起', '千瓦时', '万千瓦时', '公顷', '座', '辆']) {
+    const choices = numbers.map(n => n + unit);
+    assert.equal(checkZiliaoNumbers(choices), '', unit);
+    assert.match(checkZiliaoNumbers(choices, '上年总量为（ ）' + unit + '。'), /已有单位/, unit);
+  }
+  assert.equal(checkZiliaoNumbers(['1m2', '2m²', '3m²', '4m2']), '');
+  assert.match(checkZiliaoNumbers(['1m²', '2m³', '3m²', '4m²']), /单位/);
+  assert.match(checkZiliaoNumbers(['1m³', '3m³', '2m³', '4m³']), /升序/);
+});
+
+test('ziliao-5 AI-only rules cannot be disabled by draft flags and replay still rejects structural errors', t => {
+  const q = ziliaoItem(ziliaoFaces[2], 2);
+  for (const [patch, expected] of [
+    [{ stem: '该市进出口额约为（ ）亿元？', options: numericOptions(['10', '20', '30', '40']) }, /填空句/],
+    [{ stem: '该市出口额占比为(　)?  ' }, /填空句/],
+    [{ stem: '注：进出口额由出口额和进口额两部分构成。\n\n' + q.stem }, /进出口额/],
+    [{ stem: '近 3年，' + q.stem }, /不加空格/],
+    [{ options: numericOptions(['1　万人', '2万人', '3万人', '4万人']) }, /不加空格/],
+    [{ explanation: '第\u00a02段给出分母。' }, /不加空格/],
+    [{ explanation: '本题考察比重。' }, /教材腔/],
+    [{ stem: '考点：现期比重。' + q.stem }, /考点/],
+    [{ options: numericOptions(['1%', '3%', '2%', '4%']) }, /升序/],
+    [{ options: numericOptions(['1%', '2%', '3%', '4个百分点']) }, /单位/],
+  ]) {
+    const item = { ...q, ...patch, isReplay: true, replay: true, reference: true };
+    assert.match(validateZiliao5Question(item).errors.join(), expected);
+    const replay = validateZiliao5Reference(item);
+    assert.deepEqual(replay.errors, []);
+    assert.match(replay.warnings.join(), expected);
+  }
+  for (const prefix of ['本题考查', '考点：比重', '以下数据均为模拟数据', '近 3年']) {
+    fails(ziliaoBatch(t, ({ mat, m }) => { m.isReplay = true; mat.content = prefix + mat.content; }), /STYLE_TOO_TEMPLATE/);
+  }
+  const row = { content: ziliaoMaterial.content + '\n\n' + q.stem, correct_answer: 'A', options: JSON.stringify(q.options) };
+  assert.deepEqual(validateZiliao5Reference(row), { errors: [], warnings: [] });
+  for (const patch of [{ options: '{' }, { options: q.options.slice(1) }, { options: numericOptions(['1', '2', '3', '3']) },
+    { content: ' ' }, { correct_answer: 'AC' }, { category: '判断推理' }, { question_type: 'multi' }]) {
+    assert.ok(validateZiliao5Reference({ ...row, ...patch }).errors.length);
+  }
+  const images = [...'ABCD'].map(key => ({ key, text: '', images: ['/q-images/' + key + '.png'] }));
+  assert.deepEqual(validateZiliao5Reference({ ...row, options: images }).errors, []);
+  images[1].images = images[0].images;
+  assert.match(validateZiliao5Reference({ ...row, options: images }).errors.join(), /重复/);
+});
+
+test('ziliao-5 rejects bare trade identities in notes and preserves scope notes and direct questions', t => {
+  const withNote = note => ziliaoBatch(t, ({ mat }) => { mat.content += '\n' + note; });
+  for (const note of ['注：进出口额由出口额和进口额两部分构成', '注：进出口总额为出口额与进口额之和。',
+    '注：进出口额＝进口额＋出口额。', '注: 进出口 = 出口 + 进口']) {
+    fails(withNote(note), /STYLE_TOO_TEMPLATE .*进出口额/);
+  }
+  passes(withNote('注：进出口额由出口额和进口额两部分构成，均不含转口贸易。'));
+  passes(withNote('注：进出口额按人民币计价。'));
+  const q = ziliaoItem(ziliaoFaces[0], 0);
+  for (const stem of ['该市进出口额约为（ ）亿元。', '该市进出口额（亿元）约为多少？']) {
+    assert.deepEqual(validateZiliao5Question({ ...q, stem }).errors, []);
+  }
+  const content = '表中（ ）表示未公布。\n\n该市进出口额约为多少亿元？';
+  assert.deepEqual(validateZiliao5Reference({ ...q, stem: content }), { errors: [], warnings: [] });
+});
+
+test('ziliao-5 CLI scaffolds three files, imports one joined material and rejects retries', t => {
+  const expected = ziliaoFaces.map(ziliaoItem);
+  const db = testTextImport(t, 'ziliao-5', (questions, dir) => {
+    const file = path.join(dir, 'materials.json');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)), [{ external_id: ziliaoId, reading_profile: 'text', content: '', images: [] }]);
+    fs.writeFileSync(file, JSON.stringify([ziliaoMaterial]));
+    questions.forEach((q, i) => {
+      assert.equal(q.material_id, ziliaoId);
+      assert.deepEqual(q.tags, expected[i].tags);
+      Object.assign(q, expected[i]);
+    });
+  });
+  const temp = new Database(db, { readonly: true });
+  try {
+    const material = temp.prepare('SELECT * FROM materials WHERE batch_id=?').all(ziliaoManifest.batch_id);
+    assert.equal(material.length, 1);
+    assert.equal(material[0].content, ziliaoMaterial.content);
+    const rows = temp.prepare('SELECT material_id, content, correct_answer, sub_category, tags FROM questions WHERE batch_id=? ORDER BY id')
+      .raw().all(ziliaoManifest.batch_id);
+    assert.deepEqual(rows, expected.map(q => [material[0].id, q.stem, q.answer, q.sub_category, JSON.stringify(q.tags)]));
+  } finally { temp.close(); }
+});
+
+if (process.env.ZILIAO_REFERENCE_DB) {
+  test('ziliao-5 Guangdong replay', t => {
+    const rows = spawnSync('python3', ['-c', `
+import json, sqlite3, sys
+from pathlib import Path
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + '?mode=ro', uri=True)
+db.row_factory = sqlite3.Row
+db.execute('PRAGMA query_only=ON')
+query = """SELECT * FROM reference_questions WHERE category='资料分析' AND region LIKE '%广东%' ORDER BY id"""
+print(json.dumps([dict(row) for row in db.execute(query)], ensure_ascii=False))
+db.close()
+`, process.env.ZILIAO_REFERENCE_DB], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(rows.status, 0, rows.stderr);
+    const references = JSON.parse(rows.stdout);
+    const results = references.map(row => ({
+      id: row.id, external_id: row.external_id, year: row.year, ...validateZiliao5Reference(row),
+    }));
+    const real = results.filter(r => r.year >= 2024 && r.year <= 2027 && r.external_id.startsWith('zhenti-'));
+    for (const [group, data] of [['all Guangdong', results], ['2024–2027 zhenti', real]]) {
+      const rejected = data.filter(r => r.errors.length);
+      t.diagnostic(group + ' ' + (data.length - rejected.length) + '/' + data.length + ' pass, '
+        + rejected.length + ' false positives, ' + data.filter(r => r.warnings.length).length + ' with style warnings');
+      assert.deepEqual(rejected, []);
+    }
+    assert.ok(results.length >= 103);
+    assert.deepEqual(results.filter(r => r.warnings.some(w => /填空句|注释不重复“进出口额/.test(w))), []);
+    for (const year of [2024, 2025, 2026, 2027]) {
+      const numbers = new Set(real.filter(r => r.year === year).map(r => Number(r.external_id.split('-Q').at(-1))));
+      for (let n = 71; n <= 90; n++) assert.ok(numbers.has(n), year + ' Q' + n);
+    }
+    // 原库“综合分析”还包括排序、读图和组合题。按原卷题号固定四陈述样本，不用待测的正则选样。
+    const statements = { 2024: [73, 75, 80, 85, 90], 2025: [75, 76, 77, 80, 85, 90],
+      2026: [75, 85, 90], 2027: [75, 80, 85, 90] };
+    const deductions = references.filter(r => r.external_id.startsWith('zhenti-')
+      && statements[r.year]?.includes(Number(r.external_id.split('-Q').at(-1))));
+    assert.equal(new Set(deductions.map(r => r.year + r.external_id.slice(-3))).size, 18);
+    const failures = [];
+    for (const r of deductions) {
+      // 原库缺三级标签与解析。只补齐格式，保留原设问、选项（含附图）与标答。
+      const { errors } = validateZiliao5Question({
+        category: r.category, sub_category: r.sub_category, question_type: r.question_type,
+        tags: ['资料分析-综合分析-综合分析题'], stem: r.content.split(/\n\s*\n/).at(-1),
+        options: JSON.parse(r.options), answer: r.correct_answer,
+        explanation: r.explanation || 'A项，核对材料。B项，核对材料。C项，核对材料。D项，核对材料。',
+      });
+      if (errors.length) failures.push({ id: r.external_id, errors });
+    }
+    t.diagnostic('2024–2027 zhenti 综合分析 (validateZiliao5Question) '
+      + (deductions.length - failures.length) + '/' + deductions.length + ' pass');
+    assert.deepEqual(failures, []);
+  });
+}
+
+test('ziliao-5 image-only CLI import rewrites PNG URLs and stores empty prose in a temporary project', t => {
+  const dir = ziliaoBatch(t, tableFixture);
+  // 导入脚本按自身位置定位 public/。把入口放在临时项目内，模块和数据库分别指向源码和临时库。
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'ziliao-5-import-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const scripts = path.join(root, 'scripts');
+  fs.mkdirSync(scripts);
+  const cli = path.join(scripts, 'import-batch.mjs');
+  fs.copyFileSync(new URL('import-batch.mjs', import.meta.url), cli);
+  for (const name of ['../src', '../server', 'validate-batch.mjs', 'module-5.mjs', 'full-ratio-5.mjs']) {
+    fs.symlinkSync(fileURLToPath(new URL(name, import.meta.url)), path.join(scripts, name));
+  }
+  const db = path.join(root, 'image.db');
+  const run = spawnSync(process.execPath, [cli, dir], { cwd: root, env: { ...process.env, EXAM_DB: db }, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const url = '/q-images/' + ziliaoManifest.batch_id + '/table.png';
+  assert.deepEqual(fs.readFileSync(path.join(root, 'public', url)), pngFixture);
+  const temp = new Database(db, { readonly: true });
+  try {
+    const rows = temp.prepare('SELECT m.content, m.images FROM questions q JOIN materials m ON m.id=q.material_id WHERE m.external_id=?')
+      .raw().all(ziliaoId);
+    assert.deepEqual(rows, Array(5).fill(['', JSON.stringify([url])]));
+  } finally { temp.close(); }
+});

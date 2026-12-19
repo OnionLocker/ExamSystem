@@ -6,6 +6,7 @@ import { validateLogicStyle } from './luoji-5.mjs';
 import { mathTopics, mathTopicTags, validateMathQuestion, validateMathBatch } from './shuliang-5.mjs';
 import { sequencePatterns, validateSequenceQuestion } from './shutui-5.mjs';
 import { defaultYanyuMix, validYanyuMix, validateYanyu5Batch, validateYanyu5Question, yanyuSubtypes } from './yanyu-5.mjs';
+import { validateZiliao5Manifest, validateZiliao5Questions, ziliaoSlots } from './ziliao-5.mjs';
 
 const subjects = ['物理', '化学', '生物', '地理'];
 const planeRules = ['位置规律', '样式规律', '属性规律', '数量规律', '特殊规律', '黑白块类'];
@@ -20,7 +21,9 @@ const sequence = { id: 'shutui5', module: '数量关系', sub: '数字推理', f
 const math = { id: 'shuliang5', module: '数量关系', sub: '数学运算', field: 'topic_mix', keys: mathTopics };
 const yanyu = { id: 'yanyu5', module: '言语理解与表达', sub: '言语理解与表达', field: 'subtype_mix', keys: yanyuSubtypes };
 const textProfiles = [logic, sequence, math, yanyu];
-const profiles = new Map([figure, science, ...textProfiles].map(p => [`ai-quiz-spec-${p.id}`, p]));
+const ziliao = { id: 'ziliao5', module: '资料分析', sub: '资料分析' };
+const scaffoldProfiles = [...textProfiles, ziliao];
+const profiles = new Map([figure, science, ...scaffoldProfiles].map(p => [`ai-quiz-spec-${p.id}`, p]));
 const profileOf = m => profiles.get(m?.generation?.pipeline);
 export const isModule5 = m => profiles.has(m?.generation?.pipeline);
 export const isTuxing5 = m => profileOf(m) === figure;
@@ -29,10 +32,12 @@ export const isLuoji5 = m => profileOf(m) === logic;
 export const isShuliang5 = m => profileOf(m) === math;
 export const isShutui5 = m => profileOf(m) === sequence;
 export const isYanyu5 = m => profileOf(m) === yanyu;
+export const isZiliao5 = m => profileOf(m) === ziliao;
 
 export function validateModule5Manifest(m, rep) {
   const error = msg => rep.err('manifest.json', msg);
   const profile = profileOf(m);
+  if (profile === ziliao) return validateZiliao5Manifest(m, error);
   const textOnly = textProfiles.includes(profile);
   const constraints = validateSpecManifest(m, profile.id, profile.sub, error, { numbered: !textOnly });
   if (m.module !== profile.module) error(`module 须为${profile.module}`);
@@ -70,6 +75,11 @@ export function validateModule5Manifest(m, rep) {
 
 export function validateModule5Questions(dir, m, questions, materials, rep, resolveCanonicalTag) {
   const profile = profileOf(m);
+  // 资料整篇校验共享材料和 PNG，其余带图套型沿用 SVG 规则。
+  if (profile === ziliao) {
+    return validateZiliao5Questions({ manifest: m, questions, materials: [...materials.values()], batchDir: dir },
+      (loc, msg) => rep.err(loc, msg));
+  }
   const { sub, field, keys } = profile;
   const category = profile === figure ? '判断推理' : profile.module;
   const tagModule = category === '数量关系' ? '数量关系' : '判断推理';
@@ -143,32 +153,41 @@ const yanyuTags = {
 };
 
 // 只生成空白题稿。保留空答案，避免未完成的题稿通过校验。
-function scaffoldText(dir) {
+function scaffold(dir) {
   const batch_id = path.basename(dir);
-  const profile = textProfiles.find(p => batch_id.startsWith(`ai-${p.id}-`));
-  if (!profile) throw new Error('batch_id 前缀须为 ' + textProfiles.map(p => `ai-${p.id}-`).join('、'));
+  const profile = scaffoldProfiles.find(p => batch_id.startsWith(`ai-${p.id}-`));
+  if (!profile) throw new Error('batch_id 前缀须为 ' + scaffoldProfiles.map(p => `ai-${p.id}-`).join('、'));
   const date = batch_id.split('-')[2] || '';
-  const mix = profile === yanyu ? defaultYanyuMix
+  const mix = profile === ziliao ? null : profile === yanyu ? defaultYanyuMix
     : profile === logic ? { ...logicCore, 原因解释: 1 }
     : Object.fromEntries(profile.keys.slice(0, 5).map(key => [key, 1]));
   const manifest = {
     batch_id, kind: 'ai-generated', module: profile.module, source: `广东省考行测-${profile.sub}-${date}`,
     region: '广东-模拟', year: Number(date.slice(0, 4)),
-    generation: { pipeline: `ai-quiz-spec-${profile.id}`, batch_constraints: { question_count: 5, [profile.field]: mix } },
+    ...(profile === ziliao ? { profile: 'ziliao-5' } : {}),
+    generation: { pipeline: `ai-quiz-spec-${profile.id}`,
+      batch_constraints: { question_count: 5, ...(mix ? { [profile.field]: mix } : { material_count: 1 }) } },
   };
   validateModule5Manifest(manifest, { err: (_, msg) => { throw new Error(msg); } });
   if (batch_id.length > 80 || manifest.year < 1990 || manifest.year > 2100) throw new Error('批次 ID 过长或年份越界');
-  const leaves = Object.entries(mix).flatMap(([key, count]) => Array(count).fill(key));
-  const questions = leaves.map((leaf, i) => ({
-    external_id: `${batch_id}-Q00${i + 1}`, category: profile.module, sub_category: profile === yanyu ? leaf : profile.sub,
-    question_type: 'single', tags: [profile === yanyu ? `${profile.module}-${yanyuTags[leaf]}`
+  const material = { external_id: `${batch_id}-M001`, reading_profile: 'text', content: '', images: [] };
+  const slots = profile === ziliao ? ziliaoSlots.map(([sub_category, tag]) => ({
+    sub_category, tags: [`资料分析-${tag}`], material_id: material.external_id,
+  })) : Object.entries(mix).flatMap(([leaf, count]) => Array(count).fill({
+    sub_category: profile === yanyu ? leaf : profile.sub,
+    tags: [profile === yanyu ? `${profile.module}-${yanyuTags[leaf]}`
       : `${profile.module}-${profile.sub}-${profile === math ? mathTopicTags[leaf][0] : leaf}`],
     ...(profile === sequence ? { pattern_type: leaf } : {}),
-    ...(profile === math ? { topic_type: leaf } : {}), stem: '',
+    ...(profile === math ? { topic_type: leaf } : {}),
+  }));
+  const questions = slots.map((slot, i) => ({
+    external_id: `${batch_id}-Q00${i + 1}`, category: profile.module, ...slot, question_type: 'single', stem: '',
     options: [...'ABCD'].map(key => ({ key, text: '' })), answer: '', explanation: '',
   }));
   fs.mkdirSync(dir);
-  for (const [name, data] of Object.entries({ manifest, questions })) {
+  const files = { manifest, questions };
+  if (profile === ziliao) files.materials = [material];
+  for (const [name, data] of Object.entries(files)) {
     fs.writeFileSync(path.join(dir, name + '.json'), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
   }
   return profile.sub;
@@ -177,11 +196,11 @@ function scaffoldText(dir) {
 if (import.meta.main) {
   const [, , command, dir] = process.argv;
   if (command !== 'scaffold' || !dir) {
-    console.error('用法: node scripts/module-5.mjs scaffold <新目录/ai-{luoji5|shutui5|shuliang5|yanyu5}-YYYYMMDD-slug>');
+    console.error('用法: node scripts/module-5.mjs scaffold <新目录/ai-{luoji5|shutui5|shuliang5|yanyu5|ziliao5}-YYYYMMDD-slug>');
     process.exit(2);
   }
   try {
-    const sub = scaffoldText(path.resolve(dir));
+    const sub = scaffold(path.resolve(dir));
     console.log(`已创建${sub}五题空白稿 ${dir}`);
   } catch (err) {
     console.error(err.message);

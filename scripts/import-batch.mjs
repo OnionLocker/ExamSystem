@@ -220,7 +220,7 @@ function importToDB(manifest, questions, materials) {
     for (const m of materials || []) {
       upsertMat.run({
         external_id: m.external_id,
-        content: m.content,
+        content: m.content ?? '', // 纯表格材料也须满足 materials.content NOT NULL
         images: JSON.stringify(rewrite(batchId, m.images) || []) || null,
         source: m.source ?? manifest.source ?? null,
         year: m.year ?? manifest.year ?? null,

@@ -49,6 +49,7 @@ for (const [profile, subject, module] of [
   ['shutui5', '数字推理', '数量关系'],
   ['shuliang5', '数学运算', '数量关系'],
   ['yanyu5', '言语理解与表达', '言语理解与表达'],
+  ['ziliao5', '资料分析', '资料分析'],
 ]) {
   const source = `广东省考行测-${subject}-20261217`;
   for (const slug of ['cedar-01', 'cedar-02']) {
@@ -58,6 +59,16 @@ for (const [profile, subject, module] of [
     assert.equal(nameOf({ batch_id, source }), `${source} · ${slug}`);
   }
 }
+
+const ziliao = { batch_id: 'ai-ziliao5-20261218-set01' };
+assert.equal(moduleOf(ziliao), '资料分析');
+assert.equal(dailyDateOf(ziliao), '2026-12-18');
+assert.equal(nameOf(ziliao), '资料分析 · set01');
+assert.equal(nameOf({ ...ziliao, display_title: '统计表' }), '统计表 · set01');
+assert.equal(moduleOf({ batch_id: 'ai-ziliao5-20261218-tuxing-01', category: '图形题目' }), '资料分析');
+assert.equal(moduleOf({ ...ziliao, category: '资料分析', sub_category: '综合分析', question_type: 'single' }), '资料分析');
+assert.equal(stampDailySource(ziliao, [], []), '');
+assert.equal(moduleFromBatchId('daily-20261218-ziliao-123'), '资料分析');
 
 const yanyu = { batch_id: 'ai-yanyu5-20261218-set01' };
 assert.equal(moduleOf(yanyu), '言语理解与表达');

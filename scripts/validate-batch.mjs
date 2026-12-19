@@ -12,7 +12,7 @@ import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenb
 import {
   isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
-import { isModule5, isKexue5, isShuliang5, isShutui5, isYanyu5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
+import { isModule5, isKexue5, isShuliang5, isShutui5, isYanyu5, isZiliao5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -128,6 +128,9 @@ function validateManifest(dir, rep) {
     return null;
   }
   const module5 = isModule5(m);
+  if ((m.profile === 'ziliao-5' || /^ai-ziliao5-/.test(m.batch_id)) && !isZiliao5(m)) {
+    rep.err('manifest.json', '资料五题须声明 generation.pipeline 为 ai-quiz-spec-ziliao5');
+  }
   if (isFullRatio5(m)) validateFullRatioManifest(m, rep);
   if (module5) validateModule5Manifest(m, rep);
   const required = ['batch_id', 'source', 'region', 'year'];
@@ -249,7 +252,8 @@ function validateMaterials(dir, manifest, rep) {
       rep.err(loc, `external_id 重复: ${m.external_id}`);
     else seen.add(m.external_id);
 
-    if (!m.content || typeof m.content !== 'string')
+    // 资料五题可只有统计表，正文和 PNG 的组合由 reading_profile 校验。
+    if (!isZiliao5(manifest) && (!m.content || typeof m.content !== 'string'))
       rep.err(loc, 'content 必须是非空字符串');
 
     checkImagePaths(m.images, `${loc}.images`, dir, rep);
@@ -287,6 +291,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   const sequence = isShutui5(manifest);
   const quantity5 = sequence || isShuliang5(manifest);
   const yanyu5 = isYanyu5(manifest);
+  const ziliao5 = isZiliao5(manifest);
 
   arr.forEach((q, idx) => {
     if (!q || typeof q !== 'object') return rep.err(`questions[${idx}]`, '题目须为对象');
@@ -310,9 +315,10 @@ function validateQuestions(dir, manifest, materialMap, rep) {
       );
     } else {
       const allowedSubs = CATEGORY_ENUM[q.category];
-      // 五题卷的言语子类稍后与其主标签一起校验。
-      const verbalFocus = (yanyu5 || (fullRatio && idx === 0)) && q.category === '言语理解与表达';
-      if (!verbalFocus && q.sub_category != null && q.sub_category !== '') {
+      // 言语和资料五题的子类稍后与主标签一起校验。
+      const checkWithTags = ((yanyu5 || (fullRatio && idx === 0)) && q.category === '言语理解与表达')
+        || (ziliao5 && q.category === '资料分析');
+      if (!checkWithTags && q.sub_category != null && q.sub_category !== '') {
         if (allowedSubs.length === 0) {
           rep.err(loc, `${q.category} 不允许有 sub_category，但填了: ${q.sub_category}`);
         } else if (!allowedSubs.includes(q.sub_category)) {
@@ -434,10 +440,11 @@ function validateQuestions(dir, manifest, materialMap, rep) {
   if (manifest?.kind === 'ai-generated') {
     const aiTargets = arr.filter((q) => q !== tech && (!isTagExemptQuestion(q) || Boolean(extractPrimaryTag(q))));
     if (aiTargets.length) {
-      // 科学旧别名和数量、言语五题套的 -@考法 后缀按规范知识点交给 Python 检查，保留原稿供导入。
-      const targets = isKexue5(manifest) || quantity5 || yanyu5 ? aiTargets.map(q => {
+      // 按规范知识点交给 Python 检查，保留原稿的 -@考法 供导入。
+      const allowKaofa = quantity5 || yanyu5 || ziliao5;
+      const targets = isKexue5(manifest) || allowKaofa ? aiTargets.map(q => {
         const resolved = resolveCanonicalTag(extractPrimaryTag(q));
-        if ((quantity5 || yanyu5) && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
+        if (allowKaofa && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
         return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;
       }) : aiTargets;
       validateAiQuestions(targets, rep, sequence && rep.ok);

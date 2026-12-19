@@ -1,0 +1,16 @@
+{
+  "batch_id": "ai-ziliao5-20261218-set01",
+  "profile": "ziliao-5",
+  "kind": "ai-generated",
+  "module": "资料分析",
+  "source": "广东省考行测-资料分析-20261218",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "pipeline": "ai-quiz-spec-ziliao5",
+    "batch_constraints": {
+      "question_count": 5,
+      "material_count": 1
+    }
+  }
+}

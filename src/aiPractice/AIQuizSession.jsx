@@ -92,8 +92,14 @@ const withToken = (url) => `${url}${url.includes('?') ? '&' : '?'}token=${encode
 
 const typeLabelOf = (t) => (t === 'multi' ? '多选题' : t === 'judge' ? '判断题' : '单选题');
 
-const keepMaterialGroups = (items, batchId = '') => {
+const orderSessionItems = (items, batchId = '') => {
   const daily = String(batchId).startsWith('daily-');
+  if (!daily && !items.some((q) => q.material_id)) {
+    const ordered = orderLikeGd2026(items);
+    if (String(batchId).startsWith('ai-ziliao5-')) return ordered;
+    const families = new Set(ordered.map((q) => (q.tags?.[0] || '').split('-').slice(0, 3).join('-')));
+    return families.size <= 2 ? shuffleItems(ordered) : ordered;
+  }
   const figurePack = /(?:^|-)tuxing(?:-|$)|图形题目/.test(String(batchId));
   const blob = (q) => `${q.sub_category || ''}${JSON.stringify(q.tags || [])}`;
   const rank = (q) => {
@@ -113,7 +119,6 @@ const keepMaterialGroups = (items, batchId = '') => {
     if (cat === '言语理解与表达') return text.includes('逻辑填空') ? 1 : 2;
     return 0;
   };
-  if (!daily && !items.some((q) => q.material_id)) return orderLikeGd2026(items);
   const sorted = [...items].sort((a, b) =>
     (daily ? rank(a) - rank(b) : 0)
     || (a.material_id || 0) - (b.material_id || 0)
@@ -936,12 +941,8 @@ const AIQuizSession = ({ batchId, batchName, redoPackId, reviewSessionId, auditS
         ]);
         if (aborted) return;
         // 外采整卷沿用接口按 external_id 原题号排好的次序。
-        let items = qres?.items || [];
-        if (!mockPaper) {
-          items = keepMaterialGroups(items, batchId);
-          const families = new Set(items.map((q) => (q.tags?.[0] || '').split('-').slice(0, 3).join('-')));
-          if (!String(batchId).startsWith('daily-') && families.size <= 2) items = shuffleItems(items);
-        }
+        const incoming = qres?.items || [];
+        const items = mockPaper ? incoming : orderSessionItems(incoming, batchId);
         if (items.length === 0) { setPhase('empty'); return; }
         const s = await api('/api/practice/sessions', { method: 'POST', body: { category: batchId } });
         if (aborted) return;
