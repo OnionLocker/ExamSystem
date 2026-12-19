@@ -1,0 +1,17 @@
+{
+  "batch_id": "ai-helium-ziliao-20261219-set02",
+  "kind": "ai-generated",
+  "module": "资料分析",
+  "source": "广东省考行测-资料分析-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "style_marker": "ai-quiz-spec-ziliao5",
+    "model": "gemini-helium-high",
+    "auditor": "gemini-helium-high",
+    "batch_constraints": {
+      "question_count": 20,
+      "material_count": 4
+    }
+  }
+}
