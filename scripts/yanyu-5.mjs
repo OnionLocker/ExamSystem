@@ -2,6 +2,10 @@ import schema from '../docs/ai-quiz-spec/yanyu-5.schema.json' with { type: 'json
 
 const fields = schema.definitions.question.properties;
 export const yanyuSubtypes = fields.sub_category.enum;
+export function yanyuSubtype(group, leaf) {
+  if (!yanyuSubtypes.includes(group)) return null;
+  return leaf === '细节判断题' ? '细节判断' : group;
+}
 const mixes = schema.properties.manifest.properties.generation.properties.batch_constraints.properties.subtype_mix.enum;
 export const defaultYanyuMix = mixes[0];
 const tagPattern = new RegExp(fields.tags.items.pattern);
@@ -186,7 +190,7 @@ export function validateYanyu5Question(q) {
     errors.push('言语理解须用粉笔规范三级标签，可附 -@考法');
   } else {
     const [, group, leaf] = tags[0].split('-');
-    const sub = leaf === '细节判断题' ? '细节判断' : group;
+    const sub = yanyuSubtype(group, leaf);
     if (q.sub_category !== sub) errors.push('sub_category 须与 tags[0] 主标签一致，细节判断单独计数');
   }
   if ('material_id' in q || 'spatial' in q) errors.push('言语理解不使用 material_id 或 spatial');

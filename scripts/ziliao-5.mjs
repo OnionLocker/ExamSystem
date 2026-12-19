@@ -39,6 +39,14 @@ const subtypes = {
   基期量: ['基期量计算与比较'], 增长率: ['增长率计算模型'], 增长量: ['增长量计算与现期推算'],
   比重: ['比重类'], 平均数: ['平均类'],
 };
+const matchesSubtype = (sub, group, leaf) => subtypes[sub]?.includes(group) || subtypes[sub]?.includes(leaf);
+
+export function ziliaoSubtype(group, leaf) {
+  // 优先用五题卷的入库名。基础知识未指定子类时沿用「简单计算与查找」。
+  const alias = Object.keys(subtypes).find(sub => matchesSubtype(sub, group, leaf));
+  return alias ?? (fields.sub_category.enum.includes(group) ? group : null);
+}
+
 const compact = text => text.replace(/[\s\u200b]+/gu, '');
 const normalized = text => compact(text.normalize('NFKC')).replaceAll('−', '-').replace(/[。.!?]+$/u, '');
 const spaced = /\p{Script=Han}[^\S\r\n]+\d|\d[^\S\r\n]+\p{Script=Han}/u;
@@ -256,7 +264,7 @@ export function validateZiliao5Question(q) {
   const [, group, leaf] = primary.split('-');
   const sub = q.sub_category;
   if (!fields.sub_category.enum.includes(sub)
-      || !(sub === group || subtypes[sub]?.includes(group) || subtypes[sub]?.includes(leaf))) {
+      || !(sub === group || matchesSubtype(sub, group, leaf))) {
     errors.push('sub_category 须与资料分析 tags[0] 主标签一致');
   }
   if (!errors.length) {

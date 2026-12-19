@@ -10,9 +10,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import db from '../server/db.js'; // 自动跑 schema / migration
-import { resolveCanonicalTag, validateBatch } from './validate-batch.mjs';
-import { isFullRatio5 } from './full-ratio-5.mjs';
-import { isModule5 } from './module-5.mjs';
+import { isBlindSolveBatch, resolveCanonicalTag, validateBatch } from './validate-batch.mjs';
+import { isHeliumBatch } from './full-ratio-5.mjs';
+import { yanyuSubtype } from './yanyu-5.mjs';
+import { ziliaoSubtype } from './ziliao-5.mjs';
 import {
   DAILY_SLUG,
   moduleFromBatchId,
@@ -24,8 +25,6 @@ export { DAILY_SLUG, stampDailySource };
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_IMG_ROOT = path.join(ROOT, 'public', 'q-images');
-
-const isBlindSolve5 = manifest => isFullRatio5(manifest) || isModule5(manifest);
 
 const toImgPublicPath = (batchId, rel) =>
   `/q-images/${batchId}/${path.basename(rel)}`;
@@ -86,11 +85,26 @@ function resolvedTags(q) {
   return base;
 }
 
+function importSubCategory(manifest, q) {
+  const current = q.sub_category ?? null;
+  if (current || !isHeliumBatch(manifest) || !['言语理解与表达', '资料分析'].includes(q.category)) {
+    return current;
+  }
+  const tag = resolveCanonicalTag(q.tags?.[0])?.parsed;
+  if (tag?.module === q.category) {
+    const subtype = q.category === '资料分析' ? ziliaoSubtype : yanyuSubtype;
+    const sub = subtype(tag.l2, tag.l3);
+    if (sub) return sub;
+  }
+  console.warn(`⚠ ${q.external_id} 无法从 tags[0] 推导 sub_category，保留原值`);
+  return current;
+}
+
 function verifyGenerationContexts(manifest, questions) {
   // collected / manual / 真题包跳过参考包反查；只有 ai-generated 才核验 generation context
   if (manifest.kind !== 'ai-generated') return [];
   const generation = manifest.generation || {};
-  if (isBlindSolve5(manifest) && !generation.generation_contexts?.length
+  if (isBlindSolveBatch(manifest) && !generation.generation_contexts?.length
       && !generation.evaluation_contexts?.length) return [];
   const groups = [
     {
@@ -254,7 +268,7 @@ function importToDB(manifest, questions, materials) {
       upsertQ.run({
         external_id: q.external_id,
         category: q.category,
-        sub_category: q.sub_category ?? null,
+        sub_category: importSubCategory(manifest, q),
         question_type: q.question_type ?? 'single',
         content: normalizeLatex(q.stem),
         stem_images: JSON.stringify(rewrite(batchId, q.stem_images) || []),
@@ -329,11 +343,10 @@ function main() {
   // 图推专用字段必须与声明、闸门返回的实际验证流程共同匹配。
   // 在复制题图或写题之前拒绝误分类的批次，手动真题包仍沿用原路径。
   const generation = manifest.generation;
-  const blindSolve5 = isBlindSolve5(manifest);
   const receipt = path.join(abs, '.gate.json');
   const figureBatch = generation?.pipeline === 'figure_quiz'
     || questions.some(q => q.figure?.reviewed_id != null)
-    || (!blindSolve5 && fs.existsSync(receipt) && JSON.parse(fs.readFileSync(receipt, 'utf8'))?.figure_audit != null);
+    || (fs.existsSync(receipt) && JSON.parse(fs.readFileSync(receipt, 'utf8'))?.figure_audit != null);
   if (generation?.experimental_images) {
     console.error('实验图题不得入库');
     process.exit(1);
@@ -342,8 +355,9 @@ function main() {
     console.error('图推入库必须声明 ai-generated 和 figure_quiz');
     process.exit(1);
   }
-  if (blindSolve5) {
-    // 五题卷由独立盲解放行，不签发旧流程的 .gate.json。阻止 UPSERT 覆盖已有批次或材料。
+  if (!figureBatch && isBlindSolveBatch(manifest)) {
+    // 独立盲解放行的批次没有旧流程回执，复制图片和 UPSERT 前先防止覆盖。
+    const helium = isHeliumBatch(manifest);
     const existingBatch = db.prepare(`
       SELECT 1 FROM questions WHERE batch_id = ?
       UNION ALL SELECT 1 FROM materials WHERE batch_id = ?
@@ -353,10 +367,12 @@ function main() {
     if (existingBatch.get(manifest.batch_id, manifest.batch_id)
         || questions.some(q => existingQuestion.get(q.external_id))
         || [...materialMap.keys()].some(id => existingMaterial.get(id))) {
-      console.error('五题卷 batch_id 或 external_id 已存在，请使用新 ID');
+      console.error(`${helium ? 'Helium 多题套' : '五题卷'} batch_id 或 external_id 已存在，请使用新 ID`);
       process.exit(1);
     }
-    console.log(`  ✓ ${generation.pipeline} 校验通过，跳过 generation_gate.py，Neon 独立盲解结论由导入方核对`);
+    console.log(helium
+      ? '  ✓ Helium 多题套校验通过，按独立盲解终审放行（结论由导入方核对），跳过 generation_gate.py'
+      : `  ✓ ${generation.pipeline} 校验通过，跳过 generation_gate.py，Neon 独立盲解结论由导入方核对`);
   } else if (manifest.kind === 'ai-generated') {
     const gate = spawnSync(
       'python3',

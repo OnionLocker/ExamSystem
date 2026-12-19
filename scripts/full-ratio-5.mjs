@@ -4,21 +4,40 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const isFullRatio5 = (manifest) => manifest?.generation?.pipeline === 'ai-quiz-spec-fullratio5';
+function parseBatchId(id) {
+  if (typeof id !== 'string') return null;
+  const match = /^ai-((?:helium-)?[a-z0-9]+)-(\d{8})-([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)$/.exec(id);
+  if (!match) return null;
+  const [, profile, date, slug] = match;
+  const iso = date.replace(/^(....)(..)(..)$/, '$1-$2-$3');
+  const parsed = new Date(iso);
+  if (!parsed.getUTCFullYear() || parsed.toISOString().slice(0, 10) !== iso) return null;
+  return { profile, date, slug };
+}
+
+// Helium 可沿用五题卷配置。只认已支持的盲解流程，figure_quiz、quiz_lite 等仍须验回执。
+const heliumProfiles = new Set(['helium-yanyu', 'helium-luoji', 'helium-shuliang', 'helium-ziliao']);
+const fullRatioPipeline = 'ai-quiz-spec-fullratio5';
+export function isHeliumBatch(m) {
+  if (m?.kind !== 'ai-generated' || !heliumProfiles.has(parseBatchId(m.batch_id)?.profile)) return false;
+  const pipeline = m.generation?.pipeline;
+  if (pipeline == null || pipeline === fullRatioPipeline) return true;
+  if (typeof pipeline !== 'string') return false;
+  const quiz = /^ai-(?:quiz-spec|helium)-([a-z]+)-?\d+$/.exec(pipeline);
+  return quiz !== null && heliumProfiles.has(`helium-${quiz[1]}`);
+}
+
+export const isFullRatio5 = m => m?.generation?.pipeline === fullRatioPipeline && !isHeliumBatch(m);
 export const TECH_TAG = '判断推理-科学推理-科学推理-科技';
 const categories = ['言语理解与表达', '数量关系', '判断推理', '科学推理', '资料分析'];
 const kernel = fileURLToPath(new URL('./spatial-kernel.mjs', import.meta.url));
 const list = value => Array.isArray(value) ? value : [];
 
 export function validateSpecManifest(m, profile, title, error, { numbered = true } = {}) {
-  const match = /^ai-([a-z0-9]+)-(\d{8})-([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)$/.exec(m.batch_id);
-  const date = match?.[2];
-  const iso = date && date.replace(/^(....)(..)(..)$/, '$1-$2-$3');
-  if (typeof m.batch_id !== 'string' || match?.[1] !== profile || (numbered && !/-\d{2}$/.test(match[3]))
-      || !Number.isFinite(Date.parse(iso))
-      || new Date(iso).toISOString().slice(0, 10) !== iso) {
+  const batch = parseBatchId(m.batch_id);
+  if (batch?.profile !== profile || (numbered && !/-\d{2}$/.test(batch.slug))) {
     error(`batch_id 须为 ai-${profile}-YYYYMMDD-<slug>${numbered ? '-<nn>' : ''}，日期须有效`);
-  } else if (m.source !== `广东省考行测-${title}-${date}`) {
+  } else if (m.source !== `广东省考行测-${title}-${batch.date}`) {
     error(`source 须为 广东省考行测-${title}-YYYYMMDD，日期须与 batch_id 一致`);
   }
   if (m.kind !== 'ai-generated') error('kind 须为 ai-generated');

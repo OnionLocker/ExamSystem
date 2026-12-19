@@ -1,0 +1,24 @@
+{
+  "batch_id": "ai-helium-luoji-20261219-set01",
+  "kind": "ai-generated",
+  "module": "判断推理",
+  "source": "广东省考行测-逻辑判断-20261219",
+  "region": "广东-模拟",
+  "year": 2026,
+  "generation": {
+    "pipeline": "ai-quiz-spec-luoji5",
+    "model": "gemini-helium-high",
+    "auditor_model": "gemini-helium-high",
+    "batch_constraints": {
+      "question_count": 15,
+      "subtype_mix": {
+        "翻译推理": 6,
+        "加强题型": 3,
+        "削弱题型": 3,
+        "原因解释": 1,
+        "论证结构": 1,
+        "真假推理": 1
+      }
+    }
+  }
+}

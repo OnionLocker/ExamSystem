@@ -6,12 +6,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { isFullRatio5, isHeliumBatch } from './full-ratio-5.mjs';
 import { validateLogicStyle } from './luoji-5.mjs';
 import { validateSequenceReference } from './shutui-5.mjs';
 import { validateMathQuestion, validateMathReference } from './shuliang-5.mjs';
-import { validateYanyu5Batch, validateYanyu5Question, validateYanyu5Reference } from './yanyu-5.mjs';
+import { validateYanyu5Batch, validateYanyu5Question, validateYanyu5Reference, yanyuSubtype } from './yanyu-5.mjs';
 import { validateZiliao5Batch, validateZiliao5Question, validateZiliao5Reference } from './ziliao-5.mjs';
-import { validateBatch } from './validate-batch.mjs';
+import { isBlindSolveBatch, validateBatch } from './validate-batch.mjs';
 import { dailyDateOf, moduleOf, nameOf, stampDailySource } from '../src/aiPractice/practiceModules.js';
 import { FENBI_MODULES } from '../src/knowledge/fenbiTree.js';
 
@@ -2055,11 +2056,15 @@ const pngChoices = [
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==',
 ].map(image => Buffer.from(image, 'base64'));
 const pngFixture = pngChoices[0];
-function tableFixture({ dir, mat }) {
+function addTablePng(dir, mat) {
   fs.mkdirSync(path.join(dir, 'images'));
   fs.writeFileSync(path.join(dir, 'images', 'table.png'), pngFixture);
+  mat.images = ['images/table.png'];
+}
+function tableFixture({ dir, mat }) {
+  addTablePng(dir, mat);
   delete mat.content;
-  Object.assign(mat, { reading_profile: 'table_only', images: ['images/table.png'] });
+  mat.reading_profile = 'table_only';
 }
 
 test('ziliao-5 accepts image-only and illustrated materials, enforcing profile bounds and local PNGs', t => {
@@ -2390,20 +2395,26 @@ db.close()
   });
 }
 
-test('ziliao-5 image-only CLI import rewrites PNG URLs and stores empty prose in a temporary project', t => {
-  const dir = ziliaoBatch(t, tableFixture);
+function temporaryImporter(t) {
   // 导入脚本按自身位置定位 public/。把入口放在临时项目内，模块和数据库分别指向源码和临时库。
-  const root = fs.mkdtempSync(path.join(tmpdir(), 'ziliao-5-import-'));
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'batch-import-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'scripts');
   fs.mkdirSync(scripts);
   const cli = path.join(scripts, 'import-batch.mjs');
   fs.copyFileSync(new URL('import-batch.mjs', import.meta.url), cli);
-  for (const name of ['../src', '../server', 'validate-batch.mjs', 'module-5.mjs', 'full-ratio-5.mjs']) {
+  for (const name of ['../src', '../server', 'validate-batch.mjs', 'full-ratio-5.mjs', 'yanyu-5.mjs', 'ziliao-5.mjs']) {
     fs.symlinkSync(fileURLToPath(new URL(name, import.meta.url)), path.join(scripts, name));
   }
-  const db = path.join(root, 'image.db');
-  const run = spawnSync(process.execPath, [cli, dir], { cwd: root, env: { ...process.env, EXAM_DB: db }, encoding: 'utf8' });
+  const db = path.join(root, 'test.db');
+  const run = dir => spawnSync(process.execPath, [cli, dir], { cwd: root, env: { ...process.env, EXAM_DB: db }, encoding: 'utf8' });
+  return { root, db, run };
+}
+
+test('ziliao-5 image-only CLI import rewrites PNG URLs and stores empty prose in a temporary project', t => {
+  const dir = ziliaoBatch(t, tableFixture);
+  const { root, db, run: importBatch } = temporaryImporter(t);
+  const run = importBatch(dir);
   assert.equal(run.status, 0, run.stderr + run.stdout);
   const url = '/q-images/' + ziliaoManifest.batch_id + '/table.png';
   assert.deepEqual(fs.readFileSync(path.join(root, 'public', url)), pngFixture);
@@ -2413,4 +2424,179 @@ test('ziliao-5 image-only CLI import rewrites PNG URLs and stores empty prose in
       .raw().all(ziliaoId);
     assert.deepEqual(rows, Array(5).fill(['', JSON.stringify([url])]));
   } finally { temp.close(); }
+});
+
+test('Helium 20261219 sets pass validation without warnings when available locally', t => {
+  const sizes = { luoji: 15, shuliang: 15, yanyu: 15, ziliao: 20 };
+  const dir = name => fileURLToPath(new URL(`../batches/ai-helium-${name}-20261219-set01/`, import.meta.url));
+  if (!Object.keys(sizes).some(name => fs.existsSync(dir(name)))) return t.skip('No local Helium sets');
+  for (const [name, count] of Object.entries(sizes)) {
+    const { rep, manifest, questions } = validateBatch(dir(name));
+    assert.deepEqual(rep.errors, []);
+    assert.deepEqual(rep.warnings, []);
+    assert.ok(isHeliumBatch(manifest));
+    assert.ok(isBlindSolveBatch(manifest));
+    assert.equal(questions.length, count);
+  }
+});
+
+test('Helium requires a known module, calendar date, slug and a compatible pipeline', () => {
+  const m = { kind: 'ai-generated', batch_id: 'ai-helium-yanyu-20240229-set-01' };
+  assert.ok(isHeliumBatch(m));
+  assert.equal(isBlindSolveBatch({ ...m, kind: 'collected' }), false);
+  for (const suffix of ['unknown-20261219-test', 'tuxing-20261219-test', 'luoji-123-test',
+    'yanyu-20260229-test', 'shuliang-20261301-test', 'luoji-00000101-test', 'ziliao-20261219-']) {
+    assert.equal(isBlindSolveBatch({ ...m, batch_id: 'ai-helium-' + suffix }), false, suffix);
+  }
+  for (const pipeline of ['figure_quiz', 'quiz_lite', 'dsh-ziliao', 'ziliao_assembly']) {
+    assert.equal(isBlindSolveBatch({ ...m, generation: { pipeline } }), false, pipeline);
+  }
+});
+
+test('Helium verbal subcategories reject unknown groups even for detail questions', () => {
+  assert.equal(yanyuSubtype('片段阅读', '细节判断题'), '细节判断');
+  assert.equal(yanyuSubtype('方法卡', '中心理解题'), null);
+  assert.equal(yanyuSubtype('方法卡', '细节判断题'), null);
+});
+
+test('Helium takes precedence over five-question pipelines and keeps generic validation', t => {
+  const id = 'ai-helium-luoji-20261219-test';
+  assert.ok(isFullRatio5(sample));
+  assert.equal(isFullRatio5({ ...sample, batch_id: id }), false);
+  assert.ok(isHeliumBatch({ ...sample, batch_id: id }));
+  fails(logicBatch(t, ({ m }) => {
+    m.batch_id = id;
+    m.generation = { pipeline: 'figure_quiz' };
+  }), /style_marker/);
+  const expand = ({ m, qs, constraints }) => {
+    constraints.question_count = 15;
+    for (let i = 5; i < 15; i++) qs.push({ ...qs[i % 5], external_id: 'extra-' + i });
+    m.batch_id = id;
+  };
+  passes(logicBatch(t, expand));
+  fails(logicBatch(t, data => { expand(data); data.m.batch_id = 'ai-luoji5-20261218-test'; }), /恰好 5/);
+  fails(yanyuBatch(t, ({ m }) => { m.batch_id = 'ai-helium-yanyu-20261219-test'; }), /不允许有 sub_category/);
+  fails(ziliaoBatch(t, ({ m, qs, mat }) => {
+    m.batch_id = 'ai-helium-ziliao-20261219-test';
+    for (const q of qs) delete q.sub_category;
+    mat.images = ['images/missing.png'];
+  }), /图片文件不存在/);
+});
+
+test('CLI requires a real gate receipt for ordinary AI and figure_quiz even with a Helium ID', t => {
+  const { root, run } = temporaryImporter(t);
+  fs.symlinkSync(new URL('generation_gate.py', import.meta.url), path.join(root, 'scripts/generation_gate.py'));
+  for (const [batch_id, pipeline] of [
+    ['ai-ordinary-20261219-test', undefined],
+    ['ai-figure-20261219-test', 'figure_quiz'],
+    ['ai-helium-tuxing-20261219-test', 'figure_quiz'],
+    ['ai-helium-luoji-20261219-test', 'figure_quiz'],
+    ['ai-helium-luoji-20261219-test', 'quiz_lite'],
+  ]) {
+    const dir = logicBatch(t, ({ m, qs }) => {
+      m.batch_id = batch_id;
+      m.generation = { pipeline, style_marker: 'legacy' };
+      qs.length = 1;
+    });
+    const result = run(dir);
+    assert.equal(result.status, 1, batch_id + ' ' + result.stdout);
+    assert.match(result.stderr, /generation gate failed: 缺少 \.gate\.json/);
+    assert.doesNotMatch(result.stdout, /跳过 generation_gate|复制图片/);
+  }
+});
+
+test('CLI rejects undeclared figure records and non-figure gate results before Helium import', t => {
+  const { root, run } = temporaryImporter(t);
+  // 模拟普通闸门通过，但没有返回图推专用复核结论。
+  fs.writeFileSync(path.join(root, 'scripts/generation_gate.py'), 'print(\'{"ok": true}\')', { flag: 'wx' });
+  for (const signal of ['reviewed_id', 'figure_audit', 'figure_quiz']) {
+    const dir = logicBatch(t, ({ m, qs, dir }) => {
+      m.batch_id = 'ai-helium-luoji-20261219-test';
+      m.generation = { style_marker: 'legacy' };
+      if (signal === 'reviewed_id') qs[0].figure = { reviewed_id: 'review-1' };
+      if (signal === 'figure_audit') fs.writeFileSync(path.join(dir, '.gate.json'), '{"figure_audit":{}}');
+      if (signal === 'figure_quiz') m.generation.pipeline = 'figure_quiz';
+    });
+    const result = run(dir);
+    assert.equal(result.status, 1, signal + ' ' + result.stdout);
+    assert.match(result.stderr, signal === 'figure_quiz' ? /图推批次必须通过图推专用复核/ : /图推入库必须声明/);
+    assert.doesNotMatch(result.stdout, /跳过 generation_gate|复制图片/);
+  }
+});
+
+test('CLI leaves collected verbal and data analysis subcategories unset', t => {
+  const { db, run } = temporaryImporter(t);
+  const id = 'collected-20261219-test';
+  const dir = ziliaoBatch(t, ({ m, qs }) => {
+    m.batch_id = id;
+    m.kind = 'collected';
+    delete m.profile;
+    delete m.generation;
+    qs.length = 1;
+    qs.push(yanyuItem(yanyuFaces[0], 0));
+    for (const q of qs) delete q.sub_category;
+  });
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.doesNotMatch(result.stderr, /推导 sub_category/);
+  const temp = new Database(db, { readonly: true });
+  try {
+    const rows = temp.prepare('SELECT category, sub_category FROM questions WHERE batch_id=? ORDER BY id').raw().all(id);
+    assert.deepEqual(rows, [['资料分析', null], ['言语理解与表达', null]]);
+  } finally { temp.close(); }
+});
+
+test('Helium CLI skips the gate, imports PNGs, derives subcategories on write and rejects ID collisions', t => {
+  const { root, db, run } = temporaryImporter(t);
+  const id = 'ai-helium-ziliao-20261219-test';
+  const extra = [
+    ['增长量', 'ABRX类-增长量计算与现期推算'], ['盐水类', '盐水类-十字交叉法与混合增长率'],
+    ['比较类', '比较类-双线法与增量比较'],
+    ['简单计算与查找', '基础知识-统计术语与常考概念'], ['特殊考点', '特殊考点-拉动增长、贡献率与容斥'],
+  ];
+  const dir = ziliaoBatch(t, ({ m, qs, dir, mat }) => {
+    m.batch_id = id;
+    m.generation = {};
+    addTablePng(dir, mat);
+    for (const [, tag] of extra) {
+      qs.push({ ...qs[0], external_id: 'extra-' + qs.length, tags: ['资料分析-' + tag] });
+    }
+    qs.push(...yanyuFaces.map(yanyuItem));
+    for (const q of qs) delete q.sub_category;
+    qs.push(mathItem(mathFaces[0], 0));
+    qs.push({ ...qs[0], external_id: 'fallback', tags: [], knowledge_point: qs[0].tags[0] });
+  });
+  const input = fs.readFileSync(path.join(dir, 'questions.json'), 'utf8');
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /Helium.*独立盲解终审.*跳过 generation_gate\.py/);
+  assert.match(result.stderr, /fallback.*无法.*sub_category/);
+  assert.equal(fs.readFileSync(path.join(dir, 'questions.json'), 'utf8'), input);
+  const url = '/q-images/' + id + '/table.png';
+  assert.deepEqual(fs.readFileSync(path.join(root, 'public', url)), pngFixture);
+  const temp = new Database(db, { readonly: true });
+  try {
+    const images = temp.prepare('SELECT images FROM materials WHERE batch_id=?').pluck().get(id);
+    assert.deepEqual(JSON.parse(images), [url]);
+    const rows = temp.prepare('SELECT * FROM questions WHERE batch_id=? ORDER BY id').all(id);
+    const expected = [...ziliaoFaces, ...extra, ...yanyuFaces].map(([sub]) => sub);
+    assert.deepEqual(rows.map(row => row.sub_category), [...expected, '数学运算', null]);
+    assert.deepEqual(rows.map(row => [row.content, JSON.parse(row.options).map(o => o.text), row.correct_answer, row.explanation]),
+      JSON.parse(input).map(q => [q.stem, q.options.map(o => o.text), q.answer, q.explanation]));
+  } finally { temp.close(); }
+
+  for (const conflict of ['batch', 'question', 'material']) {
+    const retry = run(ziliaoBatch(t, ({ m, qs, mat }) => {
+      m.batch_id = conflict === 'batch' ? id : id + '-other';
+      if (conflict !== 'material') mat.external_id = 'new-material';
+      for (const q of qs) {
+        if (conflict !== 'question') q.external_id += '-new';
+        q.material_id = mat.external_id;
+        delete q.sub_category;
+      }
+    }));
+    assert.equal(retry.status, 1, conflict);
+    assert.match(retry.stderr, /Helium.*已存在/);
+    assert.doesNotMatch(retry.stdout, /复制图片/);
+  }
 });

@@ -10,11 +10,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeAnswer } from '../src/answers.js';
 import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenbiTree.js';
 import {
-  isFullRatio5, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
+  isFullRatio5, isHeliumBatch, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
 import { isModule5, isKexue5, isShuliang5, isShutui5, isYanyu5, isZiliao5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const isBlindSolveBatch = m => isHeliumBatch(m) || isFullRatio5(m) || isModule5(m);
 
 // ---------- 枚举 ----------
 export const CATEGORY_ENUM = {
@@ -128,7 +130,7 @@ function validateManifest(dir, rep) {
     return null;
   }
   const module5 = isModule5(m);
-  if ((m.profile === 'ziliao-5' || /^ai-ziliao5-/.test(m.batch_id)) && !isZiliao5(m)) {
+  if (!isHeliumBatch(m) && (m.profile === 'ziliao-5' || /^ai-ziliao5-/.test(m.batch_id)) && !isZiliao5(m)) {
     rep.err('manifest.json', '资料五题须声明 generation.pipeline 为 ai-quiz-spec-ziliao5');
   }
   if (isFullRatio5(m)) validateFullRatioManifest(m, rep);
@@ -159,7 +161,7 @@ function validateManifest(dir, rep) {
     if (!generation || typeof generation !== 'object' || Array.isArray(generation)) {
       rep.err('manifest.json', 'AI 生成批次必须提供 generation 参考题溯源信息');
     } else {
-      if (!isFullRatio5(m) && !module5 && (!generation.style_marker || typeof generation.style_marker !== 'string')) {
+      if (!isBlindSolveBatch(m) && (!generation.style_marker || typeof generation.style_marker !== 'string')) {
         rep.err('manifest.json', 'generation.style_marker 必填');
       }
       checkContextRefs(
