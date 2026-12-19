@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeAnswer } from '../src/answers.js';
 import { LEGACY_ALIASES, composeTag, parseFenbiTag } from '../src/knowledge/fenbiTree.js';
 import {
-  isFullRatio5, isHeliumBatch, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
+  heliumProfile, isFullRatio5, isHeliumBatch, TECH_TAG, validateFullRatioManifest, validateFullRatioQuestions,
 } from './full-ratio-5.mjs';
 import { isModule5, isKexue5, isShuliang5, isShutui5, isYanyu5, isZiliao5, validateModule5Manifest, validateModule5Questions } from './module-5.mjs';
 
@@ -290,6 +290,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
 
   const seen = new Set();
   const fullRatio = isFullRatio5(manifest);
+  const helium = heliumProfile(manifest);
   const sequence = isShutui5(manifest);
   const quantity5 = sequence || isShuliang5(manifest);
   const yanyu5 = isYanyu5(manifest);
@@ -332,6 +333,15 @@ function validateQuestions(dir, manifest, materialMap, rep) {
           );
         }
       }
+    }
+
+    // 科推沿用四科主标签校验，图推在通用规则中豁免，需单独核对主标签。
+    if (helium === 'helium-ketui' && q.sub_category !== '科学推理') {
+      rep.err(loc, 'Helium 科推 sub_category 须为科学推理');
+    }
+    if (helium === 'helium-tutui' && (q.sub_category !== '图形推理'
+        || resolveCanonicalTag(extractPrimaryTag(q))?.parsed.l2 !== '图形推理')) {
+      rep.err(loc, 'Helium 图推 sub_category 须为图形推理并使用对应主标签');
     }
 
     // question_type
@@ -444,7 +454,7 @@ function validateQuestions(dir, manifest, materialMap, rep) {
     if (aiTargets.length) {
       // 按规范知识点交给 Python 检查，保留原稿的 -@考法 供导入。
       const allowKaofa = quantity5 || yanyu5 || ziliao5;
-      const targets = isKexue5(manifest) || allowKaofa ? aiTargets.map(q => {
+      const targets = isKexue5(manifest) || helium === 'helium-ketui' || allowKaofa ? aiTargets.map(q => {
         const resolved = resolveCanonicalTag(extractPrimaryTag(q));
         if (allowKaofa && resolved?.kaofa) return { ...q, tags: [resolved.canonicalBase] };
         return resolved?.aliased ? { ...q, tags: [resolved.canonicalTag] } : q;

@@ -16,17 +16,22 @@ function parseBatchId(id) {
 }
 
 // Helium 可沿用五题卷配置。只认已支持的盲解流程，figure_quiz、quiz_lite 等仍须验回执。
-const heliumProfiles = new Set(['helium-yanyu', 'helium-luoji', 'helium-shuliang', 'helium-ziliao']);
+const heliumProfiles = new Set([
+  'helium-yanyu', 'helium-luoji', 'helium-shuliang', 'helium-ziliao', 'helium-ketui', 'helium-tutui',
+]);
 const fullRatioPipeline = 'ai-quiz-spec-fullratio5';
-export function isHeliumBatch(m) {
-  if (m?.kind !== 'ai-generated' || !heliumProfiles.has(parseBatchId(m.batch_id)?.profile)) return false;
+export function heliumProfile(m) {
+  if (m?.kind !== 'ai-generated') return null;
+  const profile = parseBatchId(m.batch_id)?.profile;
+  if (!heliumProfiles.has(profile)) return null;
   const pipeline = m.generation?.pipeline;
-  if (pipeline == null || pipeline === fullRatioPipeline) return true;
-  if (typeof pipeline !== 'string') return false;
+  if (pipeline == null || pipeline === fullRatioPipeline) return profile;
+  if (typeof pipeline !== 'string') return null;
   const quiz = /^ai-(?:quiz-spec|helium)-([a-z]+)-?\d+$/.exec(pipeline);
-  return quiz !== null && heliumProfiles.has(`helium-${quiz[1]}`);
+  return quiz && profile === `helium-${quiz[1]}` ? profile : null;
 }
 
+export const isHeliumBatch = m => heliumProfile(m) !== null;
 export const isFullRatio5 = m => m?.generation?.pipeline === fullRatioPipeline && !isHeliumBatch(m);
 export const TECH_TAG = '判断推理-科学推理-科学推理-科技';
 const categories = ['言语理解与表达', '数量关系', '判断推理', '科学推理', '资料分析'];

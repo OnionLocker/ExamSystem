@@ -2453,6 +2453,18 @@ test('Helium requires a known module, calendar date, slug and a compatible pipel
   }
 });
 
+test('Helium requires the pipeline module to match the batch ID', () => {
+  for (const [mod, other] of [['yanyu', 'luoji'], ['ketui', 'tutui'], ['tutui', 'ketui']]) {
+    const m = { kind: 'ai-generated', batch_id: `ai-helium-${mod}-20261219-test` };
+    for (const pipeline of [undefined, null, 'ai-quiz-spec-fullratio5', `ai-quiz-spec-${mod}5`, `ai-helium-${mod}-15`]) {
+      assert.ok(isHeliumBatch({ ...m, generation: { pipeline } }), pipeline);
+    }
+    for (const pipeline of [`ai-quiz-spec-${other}5`, `ai-helium-${other}-15`, 'figure_quiz', 'quiz_lite']) {
+      assert.equal(isHeliumBatch({ ...m, generation: { pipeline } }), false, pipeline);
+    }
+  }
+});
+
 test('Helium verbal subcategories reject unknown groups even for detail questions', () => {
   assert.equal(yanyuSubtype('片段阅读', '细节判断题'), '细节判断');
   assert.equal(yanyuSubtype('方法卡', '中心理解题'), null);
@@ -2483,6 +2495,61 @@ test('Helium takes precedence over five-question pipelines and keeps generic val
   }), /图片文件不存在/);
 });
 
+function heliumImageBatch(t, mod, edit = () => {}) {
+  return batch(t, ({ m, qs, materials, dir }) => {
+    const science = mod === 'ketui';
+    m.batch_id = `ai-helium-${mod}-20261219-test`;
+    m.module = science ? '科学推理' : '图形题目';
+    m.source = `广东省考行测-${m.module}-20261219`;
+    m.generation = { pipeline: `ai-helium-${mod}-2` };
+    materials.length = 0;
+    const first = qs[science ? 3 : 2];
+    const second = { ...first, category: '判断推理', options: qs[2].options,
+      tags: [science ? '科学推理-力学-受力平衡' : '判断推理-图形推理-空间类'] };
+    qs.splice(0, qs.length, first, second);
+    qs.forEach((q, i) => { q.external_id = `${m.batch_id}-Q00${i + 1}`; });
+    edit({ m, qs, dir });
+  });
+}
+
+for (const mod of ['ketui', 'tutui']) {
+  test(`Helium ${mod} validates labels and images, imports SVGs with null or absent figure`, t => {
+    const dir = heliumImageBatch(t, mod, ({ qs }) => { qs[1].figure = null; });
+    const { rep, manifest, questions } = validateBatch(dir);
+    assert.deepEqual(rep.errors, []);
+    assert.deepEqual(rep.warnings, []);
+    const { root, db, run } = temporaryImporter(t);
+    const result = run(dir);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, /Helium.*跳过 generation_gate\.py/);
+    const temp = new Database(db, { readonly: true });
+    try {
+      const rows = temp.prepare('SELECT * FROM questions WHERE batch_id=? ORDER BY id').all(manifest.batch_id);
+      assert.equal(rows.length, 2);
+      const url = rel => `/q-images/${manifest.batch_id}/${path.basename(rel)}`;
+      rows.forEach((row, i) => {
+        const q = questions[i];
+        assert.equal(row.category, q.category);
+        assert.equal(row.sub_category, q.sub_category);
+        assert.deepEqual(JSON.parse(row.tags), mod === 'ketui' ? ['判断推理-科学推理-科学推理-物理'] : q.tags);
+        assert.deepEqual(JSON.parse(row.stem_images), q.stem_images.map(url));
+        assert.deepEqual(JSON.parse(row.options).map(o => o.images), q.options.map(o => (o.images || []).map(url)));
+        for (const rel of [...q.stem_images, ...q.options.flatMap(o => o.images || [])]) {
+          assert.deepEqual(fs.readFileSync(path.join(root, 'public', url(rel))), fs.readFileSync(path.join(dir, rel)));
+        }
+      });
+    } finally { temp.close(); }
+  });
+
+  test(`Helium ${mod} rejects missing or unsafe image paths and unrelated subcategories or tags`, t => {
+    const invalid = edit => heliumImageBatch(t, mod, ({ qs }) => edit(qs[1]));
+    fails(invalid(q => { q.stem_images = ['images/missing.svg']; }), /图片文件不存在/);
+    fails(invalid(q => { q.options[0].images = ['images/../a.svg']; }), /非法路径/);
+    fails(invalid(q => { delete q.sub_category; }), /sub_category/);
+    fails(invalid(q => { q.tags = ['判断推理-逻辑判断-翻译推理']; }), /科学推理|图形推理/);
+  });
+}
+
 test('CLI requires a real gate receipt for ordinary AI and figure_quiz even with a Helium ID', t => {
   const { root, run } = temporaryImporter(t);
   fs.symlinkSync(new URL('generation_gate.py', import.meta.url), path.join(root, 'scripts/generation_gate.py'));
@@ -2492,6 +2559,11 @@ test('CLI requires a real gate receipt for ordinary AI and figure_quiz even with
     ['ai-helium-tuxing-20261219-test', 'figure_quiz'],
     ['ai-helium-luoji-20261219-test', 'figure_quiz'],
     ['ai-helium-luoji-20261219-test', 'quiz_lite'],
+    ['ai-helium-yanyu-20261219-test', 'ai-helium-luoji-15'],
+    ['ai-helium-ketui-20261219-test', 'figure_quiz'],
+    ['ai-helium-ketui-20261219-test', 'quiz_lite'],
+    ['ai-helium-tutui-20261219-test', 'figure_quiz'],
+    ['ai-helium-tutui-20261219-test', 'quiz_lite'],
   ]) {
     const dir = logicBatch(t, ({ m, qs }) => {
       m.batch_id = batch_id;
@@ -2509,6 +2581,12 @@ test('CLI rejects undeclared figure records and non-figure gate results before H
   const { root, run } = temporaryImporter(t);
   // 模拟普通闸门通过，但没有返回图推专用复核结论。
   fs.writeFileSync(path.join(root, 'scripts/generation_gate.py'), 'print(\'{"ok": true}\')', { flag: 'wx' });
+  for (const mod of ['ketui', 'tutui']) {
+    const result = run(heliumImageBatch(t, mod, ({ qs }) => { qs[1].figure = {}; }));
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /图推入库必须声明/);
+    assert.doesNotMatch(result.stdout, /跳过 generation_gate|复制图片/);
+  }
   for (const signal of ['reviewed_id', 'figure_audit', 'figure_quiz']) {
     const dir = logicBatch(t, ({ m, qs, dir }) => {
       m.batch_id = 'ai-helium-luoji-20261219-test';

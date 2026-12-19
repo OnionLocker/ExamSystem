@@ -345,7 +345,7 @@ function main() {
   const generation = manifest.generation;
   const receipt = path.join(abs, '.gate.json');
   const figureBatch = generation?.pipeline === 'figure_quiz'
-    || questions.some(q => q.figure?.reviewed_id != null)
+    || questions.some(q => q.figure != null)
     || (fs.existsSync(receipt) && JSON.parse(fs.readFileSync(receipt, 'utf8'))?.figure_audit != null);
   if (generation?.experimental_images) {
     console.error('实验图题不得入库');
